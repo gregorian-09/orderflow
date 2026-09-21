@@ -302,6 +302,23 @@ pub enum ItchOrderBookUpdate {
     },
 }
 
+/// Complete before-and-after evidence for one accepted order transition.
+///
+/// `before` and `after` are copied fixed-width order records. This additive
+/// view preserves the price, side, symbol, and displayed quantity needed by a
+/// downstream price-level projector even when an execution or cancellation
+/// removes the order from the table. The ordinary [`ItchOrderBookUpdate`]
+/// remains available for callers that only need the compact transition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ItchOrderBookTransition {
+    /// Compact transition classification returned by [`ItchOrderBook::apply_message`].
+    pub update: ItchOrderBookUpdate,
+    /// Copied order state immediately before the transition, when an order existed.
+    pub before: Option<ItchOrder>,
+    /// Copied order state immediately after the transition, when the order remains active.
+    pub after: Option<ItchOrder>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OrderSlot {
     Empty,
@@ -456,6 +473,31 @@ impl ItchOrderBook {
                 message_type: other.message_type(),
             }),
         }
+    }
+
+    /// Applies one lifecycle message and retains copied before/after order state.
+    ///
+    /// This method is intended for price-level aggregation and audit
+    /// projection. It performs the same validation and mutation as
+    /// [`ItchOrderBook::apply_message`], but also preserves the old order when
+    /// a reduction reaches zero. It does not allocate on the message path.
+    pub fn apply_message_detailed<'a>(
+        &mut self,
+        message: &ItchMessage<'a>,
+    ) -> Result<ItchOrderBookTransition, ItchOrderBookError> {
+        let before_reference = order_reference_number(message);
+        let before = before_reference.and_then(|reference| self.get(reference).copied());
+        let update = self.apply_message(message)?;
+        let after_reference = match message {
+            ItchMessage::OrderReplace(order) => Some(order.new_order_reference_number),
+            _ => before_reference,
+        };
+        let after = after_reference.and_then(|reference| self.get(reference).copied());
+        Ok(ItchOrderBookTransition {
+            update,
+            before,
+            after,
+        })
     }
 
     /// Removes an active order outside the feed stream.
@@ -736,6 +778,19 @@ impl ItchOrderBook {
         first_deleted.ok_or(ItchOrderBookError::CapacityExceeded {
             capacity: self.capacity(),
         })
+    }
+}
+
+fn order_reference_number(message: &ItchMessage<'_>) -> Option<u64> {
+    match message {
+        ItchMessage::AddOrder(order) => Some(order.order_reference_number),
+        ItchMessage::AddOrderWithMpid(order) => Some(order.order_reference_number),
+        ItchMessage::OrderExecuted(order) => Some(order.order_reference_number),
+        ItchMessage::OrderExecutedWithPrice(order) => Some(order.order_reference_number),
+        ItchMessage::OrderCancel(order) => Some(order.order_reference_number),
+        ItchMessage::OrderDelete(order) => Some(order.order_reference_number),
+        ItchMessage::OrderReplace(order) => Some(order.original_order_reference_number),
+        _ => None,
     }
 }
 

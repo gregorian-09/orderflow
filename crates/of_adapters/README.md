@@ -40,7 +40,10 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
 - Optional Nasdaq directory: `ItchStockLocateDirectory`, `ItchInstrument`,
   `ItchDirectoryError`
 - Optional Nasdaq order state: `ItchOrderBook`, `ItchOrder`,
-  `ItchOrderBookUpdate`, `ItchOrderBookError`
+  `ItchOrderBookUpdate`, `ItchOrderBookTransition`, `ItchOrderBookError`
+- Optional Nasdaq event projection: `ItchProjectedSymbol`,
+  `ItchProjectedBookAction`, `ItchProjectedEvent`, `ItchProjectionError`,
+  `ItchEventProjector`
 - Optional composed Nasdaq profile: `NasdaqItchSoupBinTcpProfile`,
   `ItchSoupBinTcpEvent`, `ItchSoupBinTcpProfileError`
 - Optional composed Nasdaq profile: `NasdaqItchMoldUdp64Profile`,
@@ -107,6 +110,12 @@ What changes for adapter authors:
   cancellations, `D` deletions, and `U` replacements without growing or
   allocating on the message path; unsupported administrative and trade
   messages are rejected rather than silently applied to book state.
+- the same `nasdaq_itch` feature provides an allocation-free event projection
+  boundary. `ItchOrderBook::apply_message_detailed` retains copied before and
+  after order state, while `ItchEventProjector` emits explicit order, trade,
+  cross-trade, broken-trade, directory, and control events through a callback.
+  It preserves ITCH's wire-side meaning and does not guess aggressor side,
+  price-level aggregation, or canonical `SymbolId` identity.
 - the opt-in `soupbintcp` feature provides a bounded SoupBinTCP 3.0 envelope
   framer, fixed-width login codec, and synchronous session state machine. It
   owns no socket, credentials, reconnect timer, or higher-level message codec.
@@ -174,6 +183,9 @@ Public types:
 - `ItchInstrument`, `ItchDirectoryError`, `ItchStockLocateDirectory`
 - `ItchOrderSide`, `ItchOrder`, `ItchOrderBookConfigError`
 - `ItchOrderBookError`, `ItchOrderBookUpdate`, `ItchOrderBook`
+- `ItchOrderBookTransition`
+- `ItchProjectedSymbol`, `ItchProjectedBookAction`, `ItchProjectedEvent`
+- `ItchProjectionError`, `ItchEventProjector`
 - `ItchSoupBinTcpProfileError`, `ItchSoupBinTcpEvent`,
   `NasdaqItchSoupBinTcpProfile`
 - `ItchMoldUdp64ProfileError`, `ItchMoldUdp64MessageEvent`,
@@ -220,7 +232,9 @@ Public functions and methods:
 - `ItchOrderSide::from_byte`, `ItchOrderSide::as_byte`
 - `ItchOrder::side`, `ItchOrder::symbol`, `ItchOrder::attribution`
 - `ItchOrderBook::new`, `capacity`, `len`, `is_empty`, `get`, `contains`,
-  `iter`, `apply_message`, `remove`, `reset`
+  `iter`, `apply_message`, `apply_message_detailed`, `remove`, `reset`
+- `ItchProjectedSymbol::symbol`
+- `ItchEventProjector::new`, `project_message`
 - `NasdaqItchSoupBinTcpProfile::new`, `session`, `directory`, `order_book`,
   `begin_login`, `on_server_packet`, `reset_market_state`, `disconnect`
 - `NasdaqItchMoldUdp64Profile::new`, `for_session`, `receiver`, `directory`,
@@ -576,6 +590,209 @@ canonical `SymbolId`, infer trade aggressor side, or declare snapshot
 readiness. Compose it with the directory, transport sequence tracker, bounded
 recovery controller, and a venue-specific event projection before emitting
 normalized Orderflow events.
+
+## Nasdaq ITCH Event Projection
+
+The order table and the normalized Orderflow core intentionally speak different
+languages. Nasdaq TotalView-ITCH describes individual displayed orders and
+wire-level trade records. `of_core::RawEvent::Book`, by contrast, is a
+price-level update using an owned `SymbolId`, and `TradePrint` has semantics
+that can require a chosen aggressor-side policy. Treating those types as
+interchangeable would make the adapter appear convenient while silently losing
+information or inventing information that the feed does not contain.
+
+The `nasdaq_itch` projection layer provides the safe intermediate contract:
+
+1. `ItchOrderBook::apply_message_detailed` applies the same validated
+   lifecycle transition as `apply_message` and returns copied `before` and
+   `after` order records.
+2. `ItchEventProjector` resolves the day-scoped stock locate through
+   `ItchStockLocateDirectory`.
+3. The projector emits one or two copied `ItchProjectedEvent` values through a
+   caller callback. The callback can update a bounded price-level accumulator,
+   write an audit record, feed a strategy-specific symbol registry, or apply a
+   deliberate conversion into core events.
+4. No event vector, symbol string, or intermediate heap object is created by
+   the projector. The event values are fixed-width and `Copy`.
+
+```mermaid
+flowchart LR
+    Payload[Borrowed decoded ITCH message] --> State[ItchOrderBook]
+    State --> Transition[Before and after order transition]
+    Directory[Day scoped locate directory] --> Projector[ItchEventProjector]
+    Transition --> Projector
+    Payload --> Projector
+    Projector --> Callback[Caller callback]
+    Callback --> Levels[Explicit price level policy]
+    Callback --> Audit[Audit or replay record]
+    Callback --> Core[Optional owned core event conversion]
+```
+
+### What `ItchOrderBookTransition` means
+
+`ItchOrderBookTransition` is an immutable evidence record for one accepted
+order message. `update` is the existing compact classification. `before` is
+the copied order state observed before mutation, and `after` is the copied
+state that remains after mutation. A terminal execution, cancellation, or
+delete has `before: Some(order)` and `after: None`. A partial reduction has
+both values. A replace has the old reference in `before` and the new reference
+in `after`. An add has `before: None` and `after: Some(order)`.
+
+This shape matters because a terminal delete removes the order from the table.
+A caller that only reads the table after applying the message cannot discover
+the deleted order's price or side and therefore cannot decrement the correct
+price level. The detailed transition keeps that evidence available without
+retaining a second mutable order record or allocating an event object.
+
+```rust,ignore
+use of_adapters::itch::decode_itch5;
+use of_adapters::{ItchOrderBook, ItchOrderBookTransition};
+
+fn apply_lifecycle_message(
+    book: &mut ItchOrderBook,
+    payload: &[u8],
+) -> Result<ItchOrderBookTransition, Box<dyn std::error::Error>> {
+    let message = decode_itch5(payload)?;
+    Ok(book.apply_message_detailed(&message)?)
+}
+```
+
+The ordinary `apply_message` API remains unchanged. Use it when the compact
+`ItchOrderBookUpdate` is sufficient. Use `apply_message_detailed` when a
+downstream consumer must explain a mutation after the table has changed.
+
+### What `ItchProjectedEvent` means
+
+`ItchProjectedEvent` is an owned, fixed-width description of the message's
+meaning at the ITCH boundary. It is not a replacement for `RawEvent`; it is a
+loss-conscious venue event vocabulary that can be consumed before a caller
+chooses its own symbol, price-level, and trade classification policies.
+
+| Variant | Source | Meaning | State effect |
+| --- | --- | --- | --- |
+| `Book` with `Upsert` | `A`, `F`, partial `E`, `C`, or `X` | One displayed order at its current wire price and quantity | Add or replace one order-level contribution. |
+| `Book` with `Delete` | Terminal `E`, `C`, `X`, `D`, or first half of `U` | One previously displayed order is no longer present | Remove one order-level contribution. |
+| `Book` with `Upsert` after `U` | Second half of `U` | The replacement reference is now displayed | Add the replacement order contribution. |
+| `Trade` | `P` | A non-cross execution with the feed's `B` or `S` indicator | Trade history only; it does not mutate the displayed table. |
+| `CrossTrade` | `Q` | A cross print with its cross type and match number | Cross history only; it does not mutate the displayed table. |
+| `BrokenTrade` | `B` | A final correction identifying a previously published match | Consumers retract history according to their policy; no book restoration occurs. |
+| `Directory` | `R` | The copied instrument record after directory application | Refreshes metadata for the locate. |
+| `Control` | Administrative messages | A valid message with no direct book/trade projection | Preserve for supervision, audit, or a specialized handler. |
+
+`ItchProjectedSymbol::symbol()` returns the right-padding-trimmed byte slice
+from the copied eight-byte symbol. It does not allocate a Rust `String`,
+perform Unicode normalization, or claim that the display symbol is a globally
+unique identity. A caller that needs `SymbolId` must own the mapping policy and
+must define what happens when an instrument is renamed, reused, delisted, or
+absent from the directory.
+
+The `Trade.side` field deliberately means the ITCH buy/sell indicator. It does
+not mean aggressor side. A venue adapter or strategy may derive aggressor side
+using order-book context, but that derivation is a separate policy and must not
+be hidden inside a codec-level projection.
+
+### Complete projection example
+
+The following example shows the intended sequence for an application profile.
+The transport profile has already validated sequencing and decoded the
+message. Directory messages are applied to the directory; order lifecycle
+messages are applied to the book with detailed evidence; all valid messages
+are then projected through a caller-owned callback.
+
+```rust,ignore
+use of_adapters::itch::{decode_itch5, ItchMessage};
+use of_adapters::{
+    ItchEventProjector, ItchOrderBook, ItchProjectedBookAction,
+    ItchProjectedEvent, ItchStockLocateDirectory,
+};
+
+fn handle_itch_message(
+    book: &mut ItchOrderBook,
+    directory: &mut ItchStockLocateDirectory,
+    payload: &[u8],
+    sequence: u64,
+    receive_time_ns: u64,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let message = decode_itch5(payload)?;
+    if let ItchMessage::StockDirectory(directory_message) = &message {
+        directory.apply(directory_message)?;
+    }
+
+    let transition = match message {
+        ItchMessage::AddOrder(_)
+        | ItchMessage::AddOrderWithMpid(_)
+        | ItchMessage::OrderExecuted(_)
+        | ItchMessage::OrderExecutedWithPrice(_)
+        | ItchMessage::OrderCancel(_)
+        | ItchMessage::OrderDelete(_)
+        | ItchMessage::OrderReplace(_) => Some(book.apply_message_detailed(&message)?),
+        _ => None,
+    };
+
+    ItchEventProjector::new().project_message(
+        &message,
+        transition.as_ref(),
+        directory,
+        sequence,
+        receive_time_ns,
+        |event| match event {
+            ItchProjectedEvent::Book {
+                symbol,
+                action: ItchProjectedBookAction::Upsert,
+                price,
+                size,
+                ..
+            } => update_price_level(symbol.symbol(), price, size),
+            ItchProjectedEvent::Book {
+                symbol,
+                action: ItchProjectedBookAction::Delete,
+                price,
+                ..
+            } => remove_order_contribution(symbol.symbol(), price),
+            ItchProjectedEvent::Trade { .. }
+            | ItchProjectedEvent::CrossTrade { .. }
+            | ItchProjectedEvent::BrokenTrade { .. }
+            | ItchProjectedEvent::Directory { .. }
+            | ItchProjectedEvent::Control { .. } => record_non_book_event(event),
+        },
+    )?;
+    Ok(())
+}
+
+# fn update_price_level(_symbol: &[u8], _price: i64, _size: i64) {}
+# fn remove_order_contribution(_symbol: &[u8], _price: i64) {}
+# fn record_non_book_event(_event: ItchProjectedEvent) {}
+```
+
+The example uses an `Option<ItchOrderBookTransition>` because the projector
+requires evidence for order messages and does not need it for trade or control
+messages. In a hot loop, construct one `ItchEventProjector` outside the loop;
+it is zero-sized, so construction itself has no state or allocation cost. The
+caller should also keep its price-level aggregate bounded and preallocated.
+
+### Failure and readiness rules
+
+`ItchProjectionError::MissingInstrument` means that a stock-locate-dependent
+message arrived without an accepted directory mapping. This is a readiness
+failure, not a reason to invent a symbol from the payload. The host should
+stop normalized output and recover a coherent directory or snapshot according
+to its venue policy.
+
+`MissingOrderTransition` means that an order lifecycle message was passed to
+the projector without the result of `apply_message_detailed`. The projector
+does not inspect or mutate the order table itself, which keeps ownership and
+failure ordering explicit.
+
+`InvalidSide` protects the event contract if a caller constructs an `ItchOrder`
+manually or if future venue extensions carry an unsupported side byte. The
+payload decoder remains responsible for message-shape validation; the
+projector remains responsible for semantic conversion at its boundary.
+
+This layer therefore provides a reusable, low-latency projection point without
+pretending that every exchange's wire model is already the same as Orderflow's
+normalized model. A Nasdaq adapter can add a canonical-symbol registry and a
+price-level policy later while preserving this exact wire evidence for replay,
+certification, and audit.
 
 ## Composed Nasdaq ITCH over SoupBinTCP Profile
 

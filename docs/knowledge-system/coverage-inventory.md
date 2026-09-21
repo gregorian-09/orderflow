@@ -38,7 +38,7 @@ Coverage states are:
 
 | Surface | Authority | Baseline |
 | --- | --- | ---: |
-| Rust declaration candidates | Cargo package `src/` trees | `4633` |
+| Rust declaration candidates | Cargo package `src/` trees | `4644` |
 | C ABI symbol references | `bindings/api_manifest.toml` | `101` |
 | Python public classes | `bindings/python/orderflow/` | `74` |
 | Python public methods | `bindings/python/orderflow/` | `91` |
@@ -193,7 +193,7 @@ Candidate public declarations: `197`
 
 ## `of_adapters` Source Surface
 
-Candidate public declarations: `445`
+Candidate public declarations: `456`
 
 | Source file | Candidate declarations |
 | --- | ---: |
@@ -218,9 +218,10 @@ Candidate public declarations: `445`
 | `crates/of_adapters/src/itch.rs` | `35` |
 | `crates/of_adapters/src/itch_directory.rs` | `18` |
 | `crates/of_adapters/src/itch_moldupd64.rs` | `16` |
-| `crates/of_adapters/src/itch_order_book.rs` | `21` |
+| `crates/of_adapters/src/itch_order_book.rs` | `23` |
+| `crates/of_adapters/src/itch_projection.rs` | `8` |
 | `crates/of_adapters/src/itch_soupbintcp.rs` | `11` |
-| `crates/of_adapters/src/lib.rs` | `10` |
+| `crates/of_adapters/src/lib.rs` | `11` |
 | `crates/of_adapters/src/message_policy.rs` | `21` |
 | `crates/of_adapters/src/moldupd64.rs` | `44` |
 | `crates/of_adapters/src/normalization.rs` | `13` |

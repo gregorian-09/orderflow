@@ -36,7 +36,13 @@ normalized `BookUpdate` and `TradePrint` events.
 | `ItchOrderBookConfigError` | enum | Invalid fixed order-table capacity |
 | `ItchOrderBookError` | enum | Fail-closed order-state transition error |
 | `ItchOrderBookUpdate` | enum | Accepted add, execution, cancel, delete, or replace transition |
+| `ItchOrderBookTransition` | struct | Copied before-and-after evidence for one accepted order transition |
 | `ItchOrderBook` | struct | Fixed-capacity displayed-order state table |
+| `ItchProjectedSymbol` | struct | Copied day-scoped symbol key resolved from an ITCH locate |
+| `ItchProjectedBookAction` | enum | Upsert or delete action for one displayed order |
+| `ItchProjectedEvent` | enum | Owned wire-semantic event emitted from a decoded ITCH message |
+| `ItchProjectionError` | enum | Missing directory, transition evidence, or valid-side failure |
+| `ItchEventProjector` | struct | Stateless callback projector for ITCH order, trade, and control events |
 | `ItchSoupBinTcpProfileError` | enum | Composed SoupBinTCP, ITCH, directory, or order-state failure |
 | `ItchSoupBinTcpEvent` | enum | Borrowed event emitted by the composed Nasdaq profile |
 | `NasdaqItchSoupBinTcpProfile` | struct | Bounded ITCH-over-SoupBinTCP session and market-state composition |
@@ -608,6 +614,132 @@ the stock-locate directory, SoupBinTCP or MoldUDP64 delivery, sequence and
 recovery controls, and a separately tested event projection. The explicit
 separation keeps hot-path ownership bounded and makes a malformed transition
 observable instead of silently degrading book correctness.
+
+### ITCH transitions and wire-semantic event projection
+
+The compact `ItchOrderBookUpdate` is sufficient when a caller only needs to
+know which lifecycle operation was accepted. It is not sufficient for every
+downstream consumer: a terminal delete removes the order from the table, so a
+price-level accumulator needs the deleted order's old side and price in order
+to subtract the correct contribution. `ItchOrderBook::apply_message_detailed`
+adds that evidence without changing `apply_message` or the existing update
+enum.
+
+`ItchOrderBookTransition` contains three fields:
+
+| Field | Meaning |
+| --- | --- |
+| `update` | The same accepted compact transition returned by `apply_message`. |
+| `before` | A copied order record immediately before the mutation, if one existed. |
+| `after` | A copied order record immediately after the mutation, if one remains active. |
+
+The combinations are deterministic. An add is `None` to `Some`; a partial
+execution or cancellation is `Some` to `Some`; a terminal execution,
+cancellation, or delete is `Some` to `None`; and a replace is the old order in
+`before` and the new reference in `after`. The method uses the same validation
+and mutation path as `apply_message` and does not allocate on the message
+path.
+
+The transition is then consumed by `ItchEventProjector`. This projector is an
+additive boundary between the venue model and `of_core`. It deliberately does
+not manufacture `RawEvent::Book` or `TradePrint` values because ITCH order
+messages are order-level, while `RawEvent::Book` is price-level, and an ITCH
+trade's `B` or `S` indicator is not automatically a proven aggressor side.
+
+```mermaid
+flowchart LR
+    Message[Decoded borrowed ITCH message] --> Book[ItchOrderBook]
+    Book --> Evidence[ItchOrderBookTransition]
+    Directory[ItchStockLocateDirectory] --> Projector[ItchEventProjector]
+    Message --> Projector
+    Evidence --> Projector
+    Projector --> Callback[Caller callback with copied event]
+    Callback --> Aggregate[Explicit price level policy]
+    Callback --> History[Trade or audit history]
+    Callback --> Normalize[Optional canonical core conversion]
+```
+
+`ItchProjectedEvent` is `Copy` and contains fixed-width fields. It is safe to
+forward from a borrowed decode callback to a bounded queue or a preallocated
+aggregator without first allocating a `String` or a heap-backed event list.
+Its variants preserve the source classification:
+
+| Variant | Source messages | Contract |
+| --- | --- | --- |
+| `Book` with `Upsert` | `A`, `F`, partial `E`, `C`, `X`, and replacement `U` target | One displayed order is present at its current wire price and quantity. |
+| `Book` with `Delete` | Terminal reductions, `D`, and replacement `U` source | One displayed order is no longer present. |
+| `Trade` | `P` | Non-cross execution; `side` is the feed indicator, not inferred aggressor side. |
+| `CrossTrade` | `Q` | Cross print with price, quantity, cross type, and match number. |
+| `BrokenTrade` | `B` | Execution-history correction; it does not restore book state. |
+| `Directory` | `R` | Copied directory record after the caller applies it. |
+| `Control` | Other valid administrative messages | Preserve message identity and timing for a specialized consumer. |
+
+`ItchProjectedSymbol` copies the eight-byte symbol and stock-locate value from
+the day-scoped directory. Its `symbol()` method returns a borrowed slice with
+right-padding spaces removed. It does not convert the value to `SymbolId`,
+perform Unicode normalization, or assume that a display symbol is a permanent
+global identity. A host must own that mapping policy and the behavior for
+missing, changed, or reused listings.
+
+```rust,ignore
+use of_adapters::itch::{decode_itch5, ItchMessage};
+use of_adapters::{
+    ItchEventProjector, ItchOrderBook, ItchProjectedEvent,
+    ItchStockLocateDirectory,
+};
+
+fn handle_message(
+    book: &mut ItchOrderBook,
+    directory: &mut ItchStockLocateDirectory,
+    payload: &[u8],
+    sequence: u64,
+    receive_time_ns: u64,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let message = decode_itch5(payload)?;
+    if let ItchMessage::StockDirectory(record) = &message {
+        directory.apply(record)?;
+    }
+
+    let transition = match message {
+        ItchMessage::AddOrder(_)
+        | ItchMessage::AddOrderWithMpid(_)
+        | ItchMessage::OrderExecuted(_)
+        | ItchMessage::OrderExecutedWithPrice(_)
+        | ItchMessage::OrderCancel(_)
+        | ItchMessage::OrderDelete(_)
+        | ItchMessage::OrderReplace(_) => Some(book.apply_message_detailed(&message)?),
+        _ => None,
+    };
+
+    ItchEventProjector::new().project_message(
+        &message,
+        transition.as_ref(),
+        directory,
+        sequence,
+        receive_time_ns,
+        |event| match event {
+            ItchProjectedEvent::Book { .. } => update_order_level(event),
+            ItchProjectedEvent::Trade { .. }
+            | ItchProjectedEvent::CrossTrade { .. }
+            | ItchProjectedEvent::BrokenTrade { .. }
+            | ItchProjectedEvent::Directory { .. }
+            | ItchProjectedEvent::Control { .. } => record_history(event),
+        },
+    )?;
+    Ok(())
+}
+
+# fn update_order_level(_event: ItchProjectedEvent) {}
+# fn record_history(_event: ItchProjectedEvent) {}
+```
+
+The projector returns `MissingInstrument` when a stock-locate-dependent
+message arrives before the directory mapping. It returns
+`MissingOrderTransition` when an order lifecycle message is supplied without
+the detailed book result, and `InvalidSide` if a manually supplied or future
+wire-side value is not `B` or `S`. These are readiness and contract errors;
+the host must not fabricate a symbol, discard the event silently, or continue
+normalized output with an unverifiable book.
 
 ## Composed Nasdaq ITCH over SoupBinTCP Profile
 
