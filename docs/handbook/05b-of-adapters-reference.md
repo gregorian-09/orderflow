@@ -38,6 +38,12 @@ normalized `BookUpdate` and `TradePrint` events.
 | `DatagramBatchError` | enum | Datagram count or byte-budget violation |
 | `DatagramBatchLimits` | struct | Count, per-packet, and aggregate byte limits |
 | `DatagramBatch` | struct | Borrowed budget-validated datagram batch |
+| `UnknownMessagePolicy` | enum | Reject, skip, or preserve behavior for unknown IDs |
+| `MessageLengthRule` | struct | Inclusive payload bounds for one message ID |
+| `MessagePolicyError` | enum | Invalid rule, length, or unknown-message failure |
+| `MessageView` | struct | Borrowed decoded message identifier and payload |
+| `MessageDisposition` | enum | Known, skipped, or preserved message result |
+| `MessagePolicy` | struct | Borrowed allocation-free message classifier |
 | `MockAdapter` | struct | Deterministic in-memory adapter |
 | `create_adapter` | fn | Provider factory |
 | `adapter_descriptors` | fn | Returns all known provider descriptors |
@@ -418,6 +424,86 @@ does not provide ordered or duplicate-protected delivery, so a packet-oriented
 profile must apply `SequenceTracker` and its own recovery state machine before
 mutating canonical book state. The batch is only the bounded, zero-copy input
 contract that makes those later decisions explicit.
+
+## Message Policy
+
+### `UnknownMessagePolicy`
+
+`UnknownMessagePolicy` controls what happens when a decoded numeric message ID
+has no `MessageLengthRule`:
+
+| Variant | Meaning |
+| --- | --- |
+| `Reject` | Return `MessagePolicyError::UnknownMessage` so the session can fail closed or recover |
+| `Skip` | Discard the bounded message after framing validation |
+| `Preserve` | Return an opaque borrowed `MessageView` for capture, replay, or diagnostics |
+
+The default is not implicit because the correct choice depends on the venue.
+An order-book profile should generally reject unknown messages until its
+forward-compatibility behavior is proven; a capture/replay profile may prefer
+preserve; a profile with documented ignorable extensions may choose skip.
+
+### `MessageLengthRule`
+
+`MessageLengthRule::new(id, min_payload_len, max_payload_len)` creates one
+inclusive payload bound. It rejects inverted bounds before the policy is
+installed. The `id`, `min_payload_len`, and `max_payload_len` accessors expose
+the validated rule without exposing mutable configuration.
+
+### `MessagePolicy<'a>`
+
+`MessagePolicy` borrows a rule slice and an unknown-message policy. `new`
+rejects duplicate IDs, making classification deterministic. `rule_count` and
+`unknown_policy` describe the configured table. `classify(id, payload)` checks
+the matching rule, rejects short or overlong known payloads, and applies the
+unknown policy when no rule exists. The lookup is bounded and allocation-free;
+large schema owners may maintain a separate indexed table and still use these
+rules as the validation contract.
+
+### `MessageView<'a>`
+
+`MessageView` is an opaque borrowed pair of a numeric message ID and payload.
+`id()` returns the identifier, `payload()` returns the original bytes, `len()`
+returns their length, and `is_empty()` reports an empty payload. The view owns
+nothing and is valid only while the enclosing frame or datagram storage remains
+valid.
+
+### `MessageDisposition<'a>`
+
+| Variant | Meaning |
+| --- | --- |
+| `Known(MessageView)` | A registered rule accepted the payload length |
+| `UnknownSkipped { id }` | An unknown message was explicitly discarded |
+| `UnknownPreserved(MessageView)` | An unknown message was retained as an opaque view |
+
+`view()` returns a view for `Known` and `UnknownPreserved`, and `None` for a
+skipped message. `is_known()` distinguishes a registered message from a
+preserved extension.
+
+### `MessagePolicyError`
+
+| Variant | Meaning |
+| --- | --- |
+| `InvalidRule` | Minimum payload length is greater than maximum |
+| `DuplicateRule` | A policy table repeats a message identifier |
+| `PayloadTooShort` | A known message is shorter than its minimum |
+| `PayloadTooLong` | A known message exceeds its maximum |
+| `UnknownMessage` | Unknown ID encountered under `Reject` |
+
+Message policy operates after a framing layer has established a complete
+bounded range. It does not parse message fields, infer endianness, sequence
+packets, normalize events, or recover a book. Those responsibilities remain
+with the venue profile and its codec/session layers.
+
+```rust
+use of_adapters::{MessageLengthRule, MessagePolicy, UnknownMessagePolicy};
+
+let rules = [MessageLengthRule::new(7, 2, 8)?];
+let policy = MessagePolicy::new(&rules, UnknownMessagePolicy::Reject)?;
+assert_eq!(policy.rule_count(), 1);
+assert!(policy.classify(7, &[1, 2, 3]).is_ok());
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
 
 ### `AdapterDescriptor`
 

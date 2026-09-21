@@ -17,6 +17,8 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
   [`FramingError`]
 - Datagram input: [`DatagramBatch`], [`DatagramBatchLimits`],
   [`DatagramBatchError`]
+- Message policy: [`MessagePolicy`], [`MessageLengthRule`],
+  [`MessageDisposition`], [`UnknownMessagePolicy`]
 - Sequence foundation: [`SequenceDomain`], [`SequenceTracker`],
   [`SequenceObservation`]
 - Discovery: [`AdapterDescriptor`], [`AdapterQualityLevel`],
@@ -55,6 +57,9 @@ What changes for adapter authors:
   allocation.
 - packet-oriented profiles can use [`DatagramBatch`] to validate bounded
   packet count and byte budgets while retaining borrowed datagram payloads.
+- binary profiles can use [`MessagePolicy`] to validate per-message payload
+  bounds and make unknown-message handling an explicit reject, skip, or
+  preserve decision.
 
 Version policy:
 
@@ -299,6 +304,50 @@ guarantee ordered delivery or duplicate protection, and each venue protocol
 defines its own packet sequence domain and recovery service. A profile should
 pass each packet to [`SequenceTracker`] before mutating a book and should
 discard or recover according to the resulting [`SequenceObservation`].
+
+## Message-Length and Unknown-Message Policy
+
+Binary feeds evolve. A profile must reject truncated known messages, reject
+known messages that exceed their declared bound, and make a deliberate choice
+when a newer venue version introduces an identifier the current build does not
+recognize. [`MessagePolicy`] provides that decision without allocating or
+copying the borrowed payload.
+
+Each [`MessageLengthRule`] binds one numeric identifier to inclusive minimum
+and maximum payload lengths. `MessagePolicy::new` rejects inverted bounds and
+duplicate identifiers before a session starts. `classify` then returns a
+[`MessageDisposition`]: `Known` when the rule matches and the length is valid,
+`UnknownSkipped` when [`UnknownMessagePolicy::Skip`] was selected, or
+`UnknownPreserved` when [`UnknownMessagePolicy::Preserve`] was selected. The
+fail-closed [`UnknownMessagePolicy::Reject`] option returns
+`MessagePolicyError::UnknownMessage`.
+
+```rust
+use of_adapters::{
+    MessageDisposition, MessageLengthRule, MessagePolicy, UnknownMessagePolicy,
+};
+
+let rules = [MessageLengthRule::new(7, 2, 8)?];
+let policy = MessagePolicy::new(&rules, UnknownMessagePolicy::Preserve)?;
+let payload = [0x01, 0x02, 0x03];
+
+match policy.classify(7, &payload)? {
+    MessageDisposition::Known(message) => {
+        assert_eq!(message.id(), 7);
+        assert_eq!(message.payload(), &payload);
+    }
+    _ => unreachable!("registered message should be known"),
+}
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The policy is intentionally separate from framing. Framing proves that the
+enclosing byte range is complete and bounded; the profile decodes its message
+identifier; the policy validates the payload and handles extensions. A
+preserved unknown message remains opaque and borrowed, so a capture or replay
+tool can retain evidence without pretending to understand new semantics. A
+skipped message is explicitly absent from normalization, and a rejected
+message gives the session/recovery layer a chance to fail closed.
 
 ## Typed Operational Status
 

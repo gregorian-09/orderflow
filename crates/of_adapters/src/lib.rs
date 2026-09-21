@@ -20,6 +20,8 @@ mod discovery;
 mod factory;
 #[path = "framing.rs"]
 mod framing;
+#[path = "message_policy.rs"]
+mod message_policy;
 #[path = "adapter_mock.rs"]
 mod mock;
 #[path = "sequence.rs"]
@@ -38,6 +40,7 @@ pub use datagram::*;
 pub use discovery::*;
 pub use factory::*;
 pub use framing::*;
+pub use message_policy::*;
 pub use mock::*;
 pub use sequence::*;
 pub use status::*;
