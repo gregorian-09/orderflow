@@ -43,6 +43,9 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
   `ItchOrderBookUpdate`, `ItchOrderBookError`
 - Optional composed Nasdaq profile: `NasdaqItchSoupBinTcpProfile`,
   `ItchSoupBinTcpEvent`, `ItchSoupBinTcpProfileError`
+- Optional composed Nasdaq profile: `NasdaqItchMoldUdp64Profile`,
+  `ItchMoldUdp64Event`, `ItchMoldUdp64MessageEvent`,
+  `ItchMoldUdp64ProfileError`
 
 ## New In 0.5.0
 
@@ -119,6 +122,15 @@ What changes for adapter authors:
   SoupBinTCP application sequence. Malformed payloads therefore cannot consume
   a valid sequence boundary; semantic directory or order-state failures remain
   explicit errors that require controlled reset or discard by the host.
+- the same `nasdaq_itch` feature provides a composed
+  `NasdaqItchMoldUdp64Profile`. It pre-validates every variable-length ITCH
+  message in a contiguous datagram before committing the MoldUDP64 sequence,
+  then applies directory and order state through a caller callback without an
+  intermediate event vector.
+- MoldUDP64 gaps, duplicates, and overlapping packets are returned as typed
+  packet events. Only contiguous data invokes the message callback; the host
+  remains responsible for emitting `MoldUdp64Request` retransmissions and for
+  deciding when recovery has made normalized state ready.
 
 Version policy:
 
@@ -164,6 +176,8 @@ Public types:
 - `ItchOrderBookError`, `ItchOrderBookUpdate`, `ItchOrderBook`
 - `ItchSoupBinTcpProfileError`, `ItchSoupBinTcpEvent`,
   `NasdaqItchSoupBinTcpProfile`
+- `ItchMoldUdp64ProfileError`, `ItchMoldUdp64MessageEvent`,
+  `ItchMoldUdp64Event`, `NasdaqItchMoldUdp64Profile`
 - `SoupBinTcpPacketType`, `SoupBinTcpDecodeError`, `SoupBinTcpEncodeError`
 - `SoupBinTcpPacket`, `SoupBinTcpFramer`, `SoupBinTcpLoginRequest`
 - `SoupBinTcpLoginAccepted`, `SoupBinTcpLoginRejected`,
@@ -209,6 +223,10 @@ Public functions and methods:
   `iter`, `apply_message`, `remove`, `reset`
 - `NasdaqItchSoupBinTcpProfile::new`, `session`, `directory`, `order_book`,
   `begin_login`, `on_server_packet`, `reset_market_state`, `disconnect`
+- `NasdaqItchMoldUdp64Profile::new`, `for_session`, `receiver`, `directory`,
+  `order_book`, `on_datagram`, `on_packet`, `reset_market_state`,
+  `reset_session`
+- `ItchMoldUdp64Event::observation`, `is_data`, `requires_recovery`
 - `encode_soupbintcp_packet`
 - `encode_moldupd64_packet`
 - `encode_moldupd64_control`
@@ -1315,6 +1333,181 @@ or message meaning. A production Nasdaq profile still needs an ITCH message
 codec, stock-directory mapping, order-level state, gap/re-request orchestration,
 and a readiness barrier. This module supplies the transport protocol facts
 that those layers can test independently.
+
+## Composed Nasdaq ITCH over MoldUDP64 Profile
+
+`NasdaqItchMoldUdp64Profile` composes the MoldUDP64 1.00 transport boundary
+with the pinned TotalView-ITCH 5.0 decoder, stock-locate directory, and bounded
+displayed-order table. It is intended for feeds where a UDP or multicast
+datagram contains one or more ITCH messages. The profile validates the entire
+datagram and all application messages before committing its sequence boundary.
+
+```mermaid
+flowchart LR
+    Datagram[Caller-owned UDP datagram] --> Packet[MoldUdp64Packet]
+    Packet --> Candidate[Cloned sequence candidate]
+    Candidate --> Validate[Decode every ITCH block]
+    Validate --> Commit[Commit contiguous receiver state]
+    Commit --> Directory[Stock-locate directory]
+    Commit --> Book[Displayed-order state]
+    Commit --> Callback[Borrowed message callback]
+    Gap[Gap or duplicate] --> Recovery[MoldUdp64Request and host recovery]
+```
+
+The profile owns state, not the network:
+
+| Caller-owned concern | Reason |
+| --- | --- |
+| Multicast or UDP sockets | Interface binding, multicast membership, source filtering, and receive batching are deployment policy. |
+| Datagram storage | The host chooses packet-buffer pooling, NUMA placement, and capacity. |
+| Re-request socket and scheduler | The venue may provide UDP or TCP request servers and application-specific retry limits. |
+| Credentials and certificates | MoldUDP64 itself does not define authentication or TLS. |
+| Symbol-to-`SymbolId` registry | ITCH stock names are fixed-width venue identifiers, not universal Orderflow identities. |
+| Snapshot and readiness barrier | Receiving a contiguous stream does not prove that the book began from an authoritative snapshot. |
+
+### `ItchMoldUdp64ProfileError`
+
+The error retains the layer that failed:
+
+| Variant | Meaning | Required host behavior |
+| --- | --- | --- |
+| `Datagram` | The 20-byte header, block lengths, message bound, or sequence range is malformed | Discard the datagram and record a bounded protocol error. |
+| `Receiver` | Session mismatch, packet after end, or MoldUDP64 receiver failure | Stop applying the stream and follow session/reconnect policy. |
+| `ItchDecode` | One variable-length block is not a complete known ITCH 5.0 message | Do not commit the candidate receiver sequence or apply any message from that datagram. |
+| `Directory` | A valid ITCH `R` message violates directory rules | Stop normalized emission and recover the profile as an untrusted state. |
+| `OrderBook` | A valid order lifecycle message cannot be applied or capacity is exhausted | Stop normalized emission and rebuild or discard the profile. |
+| `Configuration` | The requested fixed order-table capacity is invalid | Reject startup before accepting datagrams. |
+
+Errors are `Copy` and contain no owned diagnostic text. A low-latency host can
+count each variant and attach feed/channel context outside the packet path.
+
+### `ItchMoldUdp64MessageEvent<'a>`
+
+The message callback receives this borrowed event once for each accepted data
+message, in the same order as the MoldUDP64 blocks:
+
+| Field | Meaning |
+| --- | --- |
+| `sequence` | The first packet sequence plus the block's zero-based position. |
+| `message` | Borrowed typed ITCH view. It remains valid only while the datagram buffer is retained. |
+| `directory_updated` | True only when an `R` Stock Directory update was applied. |
+| `order_update` | Accepted `A`, `F`, `E`, `C`, `X`, `D`, or `U` transition; `None` for valid non-book messages. |
+
+`P` non-cross trades, `Q` cross trades, `B` broken trades, and administrative
+messages still arrive through `message` but do not mutate `order_book`. A host
+can therefore append them to an execution-history ledger without incorrectly
+restoring or removing displayed orders.
+
+### `ItchMoldUdp64Event`
+
+The packet-level result distinguishes stream continuity from application
+content:
+
+| Variant | Meaning |
+| --- | --- |
+| `Data` | A first or contiguous data packet was admitted and every message was applied. |
+| `Heartbeat` | A control packet advertised the next sequence without application data. |
+| `EndOfSession` | The trusted end marker was admitted and market state was cleared. |
+| `Gap` | The packet starts after the next required sequence; issue a bounded re-request. |
+| `Duplicate` | The complete packet is older than the required boundary; ignore it. |
+| `OutOfOrder` | The packet overlaps or otherwise precedes the required boundary; do not apply it. |
+
+`observation()` returns the original `MoldUdp64SequenceObservation` for code
+that needs exact expected/received values. `is_data()` identifies a packet
+whose callback ran. `requires_recovery()` is true only for a detected gap; a
+duplicate or overlap is not itself evidence of a missing range.
+
+### `NasdaqItchMoldUdp64Profile`
+
+The profile contains a `MoldUdp64Receiver`, the fixed 65,536-entry stock-locate
+directory, and an `ItchOrderBook` allocated with the caller's capacity.
+
+| Method | Meaning |
+| --- | --- |
+| `new(order_capacity)` | Creates an unpinned profile that learns its session from the first packet. |
+| `for_session(session, order_capacity)` | Creates a profile that rejects packets from any other ten-byte ASCII session. |
+| `receiver()` | Returns read-only session, state, and next-sequence information. |
+| `directory()` | Returns the current day/session stock-locate mapping. |
+| `order_book()` | Returns current copied displayed-order state. |
+| `on_datagram(datagram, max_message_len, callback)` | Validates one complete datagram and forwards to `on_packet`. |
+| `on_packet(packet, callback)` | Applies an already-decoded packet without copying its bytes. |
+| `reset_market_state()` | Clears directory and order state while retaining sequence state. |
+| `reset_session()` | Clears all state and returns to session discovery. |
+
+The callback is generic and statically dispatched. That lets the compiler inline
+simple projection code and avoids an `Arc`, boxed closure, virtual dispatch, or
+temporary `Vec` on the packet path. A callback must not retain the borrowed
+message after the receive buffer is reused. If a consumer needs cross-thread
+ownership, it should copy only the normalized fields or an explicitly bounded
+audit record at that boundary.
+
+### Candidate sequence commit
+
+MoldUDP64 packets can aggregate many variable-length application messages. A
+naive implementation would call `observe_packet` first and then discover that
+the second ITCH block is malformed, leaving the receiver sequence advanced for
+a packet that was never safely applied. This profile avoids that failure mode:
+
+1. Decode the MoldUDP64 envelope and validate every block length.
+2. Clone the fixed-size receiver and classify the packet on the candidate.
+3. If the packet is contiguous data, decode every ITCH block without mutating
+   the live directory or order table.
+4. Commit the candidate receiver only after all ITCH payloads pass.
+5. Apply each decoded message in wire order and invoke the callback.
+
+The candidate prevents malformed application data from consuming a sequence
+boundary. A directory or order-book failure can still occur after protocol
+admission because semantic state cannot be rolled back cheaply without
+duplicating the entire book. Such a failure is intentionally fail-closed: stop
+normalized output, retain the error, and reset or discard the profile according
+to the venue's snapshot/recovery procedure.
+
+### Complete host-side composition
+
+The host owns the UDP receive loop and re-request policy. The following example
+shows the profile boundary without selecting a socket library:
+
+```rust,ignore
+use of_adapters::{
+    ItchMoldUdp64Event, ItchMoldUdp64MessageEvent, NasdaqItchMoldUdp64Profile,
+};
+
+fn apply_datagram(
+    profile: &mut NasdaqItchMoldUdp64Profile,
+    datagram: &[u8],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let event = profile.on_datagram(datagram, 4096, |message: ItchMoldUdp64MessageEvent<'_>| {
+        if message.directory_updated {
+            // Resolve the updated locate in the host's canonical symbol registry.
+        }
+        if let Some(update) = message.order_update {
+            // Project displayed-order state into the host's depth/audit model.
+            let _ = update;
+        }
+        // Trade and broken-trade messages can be written to a separate ledger.
+        let _ = message.message;
+    })?;
+
+    if event.requires_recovery() {
+        // Read expected and received from event.observation(), split a bounded
+        // MoldUdp64Request range, and wait for recovery packets before live use.
+    }
+    if matches!(event, ItchMoldUdp64Event::EndOfSession { .. }) {
+        // A new session requires an explicit reset and a new readiness barrier.
+    }
+    Ok(())
+}
+
+fn build_profile() -> Result<NasdaqItchMoldUdp64Profile, Box<dyn std::error::Error>> {
+    Ok(NasdaqItchMoldUdp64Profile::for_session(b"SESSION   ", 1 << 20)?)
+}
+```
+
+This profile emits typed ITCH message events rather than pretending that every
+ITCH message is already a normalized `BookUpdate` or `TradePrint`. Symbol
+mapping, price scale, trade classification, snapshot readiness, and recovery
+audit are intentionally visible host decisions. The profile supplies the
+protocol-correct, bounded, low-latency foundation those decisions require.
 
 ## Bounded Datagram Input
 
