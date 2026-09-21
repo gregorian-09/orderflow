@@ -294,8 +294,8 @@ Validation functions and methods:
 
 Calibration functions and methods:
 
-- `SignalCalibrationConfig::new(bin_width_bps) -> SignalCalibrationConfig` — Creates a context from analytics and data-quality state.
-- `SignalCalibrationPoint::new(raw_confidence_bps, calibrated_confidence_bps) -> SignalCalibrationPoint` — Creates a context from analytics and data-quality state.
+- `SignalCalibrationConfig::new(bin_width_bps) -> SignalCalibrationConfig` — Creates a new signal with absolute delta threshold.
+- `SignalCalibrationPoint::new(raw_confidence_bps, calibrated_confidence_bps) -> SignalCalibrationPoint` — Creates a new signal with absolute delta threshold.
 - `SignalCalibrationCurve::new(points) -> SignalCalibrationCurve` — Creates a curve from calibration points sorted by raw confidence.
 - `SignalConfidenceCalibrator::calibrate_confidence_bps(raw_confidence_bps) -> u16` — Maps a raw confidence value through the configured calibration curve.
 - `SignalOutcomeRecord::new(module_id, state, confidence_bps, predicted_direction, markout_direction, correct) -> SignalOutcomeRecord` — Creates a signal outcome record.
@@ -317,8 +317,8 @@ Ensemble functions and methods:
 - `SignalEnsemblePolicy::weighted(min_score_bps) -> SignalEnsemblePolicy` — Creates a weighted-score ensemble policy.
 - `SignalEnsemblePolicy::with_conflict_policy(policy) -> SignalEnsemblePolicy` — Returns this policy with a different conflict policy.
 - `SignalEnsemblePolicy::with_veto_policy(policy) -> SignalEnsemblePolicy` — Returns this policy with a different veto policy.
-- `SignalEnsemblePolicy::with_min_confidence_bps(min_confidence_bps) -> SignalEnsemblePolicy` — Returns config with a minimum confidence threshold.
-- `SignalEnsembleVote::new(module_id, state, confidence_bps) -> SignalEnsembleVote` — Creates a context from analytics and data-quality state.
+- `SignalEnsemblePolicy::with_min_confidence_bps(min_confidence_bps) -> SignalEnsemblePolicy` — Returns this policy with a minimum child confidence.
+- `SignalEnsembleVote::new(module_id, state, confidence_bps) -> SignalEnsembleVote` — Creates a new signal with absolute delta threshold.
 - `SignalEnsembleVote::from_snapshot(&SignalSnapshot) -> SignalEnsembleVote` — Creates an ensemble vote from a signal snapshot.
 - `SignalEnsembleVote::from_explanation(&SignalExplanation) -> SignalEnsembleVote` — Creates an ensemble vote from a signal explanation.
 - `SignalEnsembleVote::with_weight_bps(weight_bps) -> SignalEnsembleVote` — Returns this vote with a different child weight.
@@ -331,7 +331,7 @@ Checkpoint and shadow-mode functions and methods:
 
 - `SignalCheckpoint::new(module_id, signal_version, state) -> SignalCheckpoint` — Creates checkpoint metadata for a signal state.
 - `SignalCheckpoint::from_snapshot(&SignalSnapshot, signal_version) -> SignalCheckpoint` — Creates checkpoint metadata from a signal snapshot.
-- `SignalCheckpointRestorePolicy::new() -> SignalCheckpointRestorePolicy` — Creates a context from analytics and data-quality state.
+- `SignalCheckpointRestorePolicy::new() -> SignalCheckpointRestorePolicy` — Creates a new signal with absolute delta threshold.
 - `validate_signal_checkpoint_restore(&SignalCheckpoint, &SignalCheckpointRestorePolicy) -> SignalCheckpointValidationReport` — Validates checkpoint metadata against a restore policy.
 - `CheckpointableSignal::checkpoint() -> SignalCheckpoint` — Captures the component state needed for deterministic restart.
 - `CheckpointableSignal::restore_checkpoint(&SignalCheckpoint) -> Result<(), SignalCheckpointRestoreError>` — Validates and restores a previously captured component state.
@@ -348,14 +348,14 @@ Checkpoint and shadow-mode functions and methods:
 
 Feature vector and model-support functions and methods:
 
-- `FeatureQualityFlags::bits() -> u32` — Returns the raw bit representation.
-- `FeatureQualityFlags::from_bits_truncate(bits) -> FeatureQualityFlags` — Builds an input mask from raw bits, preserving unknown future bits.
+- `FeatureQualityFlags::bits() -> u32` — Returns raw flag bits.
+- `FeatureQualityFlags::from_bits_truncate(bits) -> FeatureQualityFlags` — Creates flags from raw bits, ignoring unknown bits.
 - `FeatureDescriptor::new(id, value_kind) -> FeatureDescriptor` — Creates a feature descriptor with conservative defaults.
 - `FeatureSchema::new(id, version) -> FeatureSchema` — Creates an empty feature schema.
 - `FeatureSchema::with_feature(feature) -> FeatureSchema` — Returns this schema with an appended feature descriptor.
 - `FeatureSchema::feature_index(id) -> Option<usize>` — Returns the index for a feature id.
 - `FeatureSchema::feature(id) -> Option<&FeatureDescriptor>` — Returns a feature descriptor by id.
-- `FeatureVectorView::new(schema, values, quality, timestamp_ns) -> FeatureVectorView` — Creates a context from analytics and data-quality state.
+- `FeatureVectorView::new(schema, values, quality, timestamp_ns) -> FeatureVectorView` — Creates a new signal with absolute delta threshold.
 - `FeatureVectorView::value(id) -> Option<f64>` — Returns a feature value by id.
 - `FeatureVectorView::quality(id) -> Option<FeatureQualityFlags>` — Returns feature quality flags by id.
 - `FeatureVectorView::validate(now_ns) -> FeatureVectorValidationReport` — Validates this feature vector against its schema.
@@ -437,8 +437,8 @@ Public constructor/build/config functions:
 Public runtime methods:
 
 - `with_persistence(Option<RollingStore>)` — Injects optional persistence backend.
-- `start()` — Connects adapter and marks runtime as started.
-- `stop()` — Stops runtime state and emits health transition.
+- `start()` — Starts an asynchronous supervisor on the currently entered Tokio runtime.
+- `stop()` — Drains ready adapter events, then stops runtime state and emits a health transition.
 - `subscribe(SymbolId, depth_levels)` — Subscribes to symbol stream through adapter.
 - `unsubscribe(SymbolId)` — Unsubscribes symbol from adapter stream.
 - `reset_symbol_session(SymbolId)` — Resets per-symbol analytics/session state.
@@ -1151,8 +1151,8 @@ Public FIX codec functions:
 - `parse_business_message_reject(message) -> FixBusinessMessageRejectView` — Parses a validated BusinessMessageReject `<j>` message into a borrowed view.
 - `encode_message(out, begin_string, msg_type, fields)` — Encodes a FIX tag-value message into `out`.
 - `encode_poss_dup_replay(out, source, sending_time)` — Encodes a retained source message as a possible-duplicate resend.
-- `checksum(bytes) -> u8` — Returns the stored snapshot checksum.
-- `debug_render(raw) -> String` — Renders a debug string with `\|` separators instead of SOH.
+- `checksum(bytes) -> u8` — Computes a FIX modulo-256 checksum.
+- `debug_render(raw) -> String` — Renders a FIX frame with `\|` in place of SOH.
 - `encode_logon(out, version, header, heartbeat_interval_secs, reset_seq_num)` — Encodes a Logon `<A>` admin message.
 - `encode_heartbeat(out, version, header, test_req_id)` — Encodes a Heartbeat `<0>` admin message.
 - `encode_test_request(out, version, header, test_req_id)` — Encodes a TestRequest `<1>` admin message.

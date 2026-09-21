@@ -44,6 +44,13 @@ signals, book state, persistence, health reporting, and external ingest flows.
 | `validate_startup_config` | fn | Validates config and env prerequisites |
 | `adapter_inventory_json` | fn | Lists known adapter descriptors for this build |
 
+| RuntimeFault | enum | Deterministic poll-boundary fault action for validation |
+| RuntimeFaultPlan | struct | Validated one-based fault schedule |
+| RuntimeFaultPlanError | enum | Invalid fault schedule or parameter |
+| RuntimeFaultReport | struct | Cumulative evidence of injected fault actions |
+| RuntimeStateHash | struct | Versioned SHA-256 digest of canonical replay state |
+| RUNTIME_STATE_HASH_SCHEMA_VERSION | constant | Canonical state-hash encoding version |
+
 ## Configuration Types
 
 ### `EngineConfig`
@@ -233,6 +240,17 @@ so tests can advance time without sleeping or taking a mutex.
 | `signal_explanation_json(symbol)` | `Option<String>` | Latest signal explanation JSON |
 | `signal_metrics_json()` | `String` | Signal state and explanation coverage metrics |
 
+### Fault injection and state validation methods
+
+| Method | Returns | Meaning |
+| --- | --- | --- |
+| with_fault_plan(plan) | Engine | Installs an explicit deterministic poll-boundary fault schedule |
+| set_fault_plan(plan) | () | Replaces the schedule and resets its cursor and report |
+| fault_plan() | &RuntimeFaultPlan | Reads the currently configured schedule |
+| fault_injection_report() | RuntimeFaultReport | Reads cumulative injected-fault evidence |
+| state_hash() | RuntimeStateHash | Computes the canonical replay-state digest |
+| state_hash_hex() | String | Returns the canonical digest as lowercase hexadecimal |
+
 ### Health, metrics, and diagnostics
 
 | Method | Returns | Meaning |
@@ -255,6 +273,67 @@ so tests can advance time without sleeping or taking a mutex.
 | `ingress_policy()` | `IngressPolicy` | Returns the configured overload behavior |
 | `with_clock(clock)` | `Engine` | Injects a custom supervision clock without changing engine type parameters |
 | `with_circuit_breaker(failure_threshold, cooldown_ms)` | `Engine` | Enables or disables adapter poll circuit breaking |
+
+## Deterministic Fault Injection and State Validation
+
+RuntimeFaultPlan is an opt-in replay and recovery harness. An empty plan is
+the default, and the runtime never reads a plan from environment variables or
+market-data input. Hosts install it with Engine::with_fault_plan or
+Engine::set_fault_plan. This makes failure testing explicit and prevents a
+production adapter from accidentally entering a synthetic failure mode.
+
+Poll numbers start at one. Multiple actions may be attached to one poll and
+are applied in insertion order. A reconnect storm is represented by placing
+AdapterPollFailure on consecutive poll numbers. The schedule is deterministic:
+the same plan and same adapter batch produce the same injected behavior without
+sleeping, random seeds, or network access.
+
+| Fault | Runtime behavior |
+| --- | --- |
+| AdapterPollFailure | Returns a deterministic adapter error before the adapter is called |
+| DuplicateEvents | Appends a copy of the drained adapter batch |
+| OutOfOrderEvents | Reverses the batch and raises OUT_OF_ORDER |
+| DropEvents | Removes a bounded suffix and raises ADAPTER_DEGRADED |
+| QueueSaturation | Truncates the synthetic queue and records dropped events |
+| SequenceGap | Raises SEQUENCE_GAP without rewriting provider sequence values |
+| StaleTimestamp | Raises STALE_FEED without waiting for a real timeout |
+| PersistenceFailure | Returns an I/O error before the first event mutates state |
+
+Plan construction rejects poll zero, zero drop counts, zero sequence advances,
+and zero stale ages. RuntimeFaultReport records plan polls, actions, injected
+poll failures, duplicated events, dropped events, queue saturation,
+persistence failures, and quality flags. Replacing a plan resets its report
+and its poll cursor.
+
+~~~rust
+let plan = RuntimeFaultPlan::new()
+    .with_fault(1, RuntimeFault::DuplicateEvents)?;
+let mut engine = Engine::new(config, adapter, signal).with_fault_plan(plan);
+engine.start()?;
+engine.subscribe(symbol, 10)?;
+let processed = engine.poll_once(DataQualityFlags::NONE)?;
+assert_eq!(processed, 2);
+~~~
+
+RuntimeStateHash validates canonical replay state at an explicit boundary. The
+engine sorts symbols and external sequence maps before hashing, encodes lengths
+and numbers explicitly, and includes readiness, quality, counters, books,
+canonical analytics, session candles, signals, explanations, and the last
+normalized event batch. It excludes the runtime clock, latency metrics,
+adapter identity, persistence queues, audit fingerprints, and fault-plan
+counters because those operational observations can legitimately differ between
+equivalent live and replay executions.
+
+The digest is SHA-256 and can be read as raw bytes or lowercase hexadecimal.
+RUNTIME_STATE_HASH_SCHEMA_VERSION is part of the canonical input and must be
+stored with any fixture, checkpoint report, or replay evidence. A schema
+version change requires an explicit comparison migration; old digest strings
+must not be silently compared to a new encoding.
+
+Hashing is a control-plane operation. It walks current state and may allocate
+temporary sorted symbol storage, so it is not performed after every event.
+Hosts should choose poll, checkpoint, or recovery boundaries and record the WAL
+cursor, fault report, and hash schema with the resulting digest.
 
 ## Lifecycle Rules
 

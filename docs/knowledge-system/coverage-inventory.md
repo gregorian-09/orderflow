@@ -38,7 +38,7 @@ Coverage states are:
 
 | Surface | Authority | Baseline |
 | --- | --- | ---: |
-| Rust declaration candidates | Cargo package `src/` trees | `4284` |
+| Rust declaration candidates | Cargo package `src/` trees | `4303` |
 | C ABI symbol references | `bindings/api_manifest.toml` | `101` |
 | Python public classes | `bindings/python/orderflow/` | `74` |
 | Python public methods | `bindings/python/orderflow/` | `91` |
@@ -262,7 +262,7 @@ Candidate public declarations: `30`
 
 ## `of_runtime` Source Surface
 
-Candidate public declarations: `187`
+Candidate public declarations: `206`
 
 | Source file | Candidate declarations |
 | --- | ---: |
@@ -270,10 +270,11 @@ Candidate public declarations: `187`
 | `crates/of_runtime/src/checkpoint.rs` | `1` |
 | `crates/of_runtime/src/clock.rs` | `7` |
 | `crates/of_runtime/src/config.rs` | `6` |
-| `crates/of_runtime/src/engine_core.rs` | `98` |
+| `crates/of_runtime/src/engine_core.rs` | `104` |
 | `crates/of_runtime/src/engine_types.rs` | `11` |
 | `crates/of_runtime/src/metrics.rs` | `7` |
 | `crates/of_runtime/src/supervisor.rs` | `39` |
+| `crates/of_runtime/src/validation.rs` | `13` |
 
 ## `of_ffi_c` Source Surface
 

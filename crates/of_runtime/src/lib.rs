@@ -13,9 +13,11 @@ pub use engine::{
     AdapterSupervisor, AdapterSupervisorConfig, AdapterSupervisorError, AdapterSupervisorSnapshot,
     DefaultEngine, Engine, EngineConfig, ExternalFeedPolicy, IngressPolicy, ManualRuntimeClock,
     PrometheusTextExporter, RuntimeAdapterStatus, RuntimeCheckpointReport, RuntimeClock,
-    RuntimeError, RuntimeLatencyHistogramSnapshot, RuntimeMetricsExporter, RuntimeMetricsSnapshot,
-    RuntimeReadiness, SupervisedAdapterEvent, SupervisedAdapterState, SupervisedAdapterStatus,
-    SystemRuntimeClock, RUNTIME_LATENCY_BUCKETS_NS,
+    RuntimeError, RuntimeFault, RuntimeFaultPlan, RuntimeFaultPlanError, RuntimeFaultReport,
+    RuntimeLatencyHistogramSnapshot, RuntimeMetricsExporter, RuntimeMetricsSnapshot,
+    RuntimeReadiness, RuntimeStateHash, SupervisedAdapterEvent, SupervisedAdapterState,
+    SupervisedAdapterStatus, SystemRuntimeClock, RUNTIME_LATENCY_BUCKETS_NS,
+    RUNTIME_STATE_HASH_SCHEMA_VERSION,
 };
 #[cfg(feature = "async-supervisor")]
 pub use engine::{

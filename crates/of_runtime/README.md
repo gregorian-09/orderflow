@@ -52,6 +52,11 @@ What changes for runtime users:
   `RuntimeMetricsExporter` or the built-in Prometheus text exporter. Metric
   recording is bounded and label-free on the event path.
 
+ - Rust replay and recovery harnesses can install a RuntimeFaultPlan for
+   deterministic adapter, ordering, quality, queue, and persistence failures;
+   the plan is empty by default and never changes live behavior unless a host
+   explicitly installs it.
+
 Version policy:
 
 - `of_runtime` publishes as `0.5.0`;
@@ -98,6 +103,12 @@ Version policy:
 - [`PrometheusTextExporter`] - label-free Prometheus text exposition exporter.
 - [`RUNTIME_LATENCY_BUCKETS_NS`] - finite nanosecond bounds shared by the
   latency snapshots and exporters.
+- RuntimeFault - one deterministic poll-boundary failure or delivery
+  distortion used by replay and recovery validation.
+- RuntimeFaultPlan - validated one-based schedule of runtime faults.
+- RuntimeFaultReport - cumulative evidence of injected fault actions.
+- RuntimeStateHash - versioned SHA-256 digest of canonical replay state.
+- RUNTIME_STATE_HASH_SCHEMA_VERSION - encoding version for state hashes.
 - Snapshot accessors:
   - [`Engine::book_snapshot`]
   - [`Engine::analytics_snapshot`]
@@ -204,6 +215,15 @@ Public `Engine<A, S>` methods:
 - [`Engine::ingress_policy`]
 - [`Engine::with_clock`]
 - [`Engine::with_circuit_breaker`]
+
+Public validation methods:
+
+- Engine::with_fault_plan
+- Engine::set_fault_plan
+- Engine::fault_plan
+- Engine::fault_injection_report
+- Engine::state_hash
+- Engine::state_hash_hex
 
 Public supervisor methods:
 
@@ -432,6 +452,110 @@ Return behavior:
 - [`Engine::with_max_events_per_poll`] optionally enables a per-poll drain limit
   for hosts that need explicit backpressure. The same limit can be set for
   default engines with `OF_RUNTIME_MAX_EVENTS_PER_POLL`.
+
+## Deterministic Fault Injection and State Validation
+
+RuntimeFaultPlan is an explicit test and replay harness. It is not enabled by
+default, it is not read from environment variables, and it cannot be activated
+by an adapter or an incoming market-data message. A host must construct a plan
+and pass it to Engine::with_fault_plan, or install one later with
+Engine::set_fault_plan. This keeps production deployments on the existing
+behavior while allowing recovery drills to exercise the same Engine boundary
+used by live and replay workflows.
+
+Poll numbers are one-based and deterministic. Multiple faults can be attached
+to one poll, and they are applied in insertion order. A repeated failure
+sequence is represented by scheduling the same fault at consecutive polls;
+this models a reconnect storm without adding sleeps, randomness, or a second
+adapter implementation.
+
+| Fault | Effect |
+| --- | --- |
+| AdapterPollFailure | Returns an adapter error before the wrapped adapter is called and exercises circuit-breaker handling |
+| DuplicateEvents | Appends a copy of the drained batch to test duplicate delivery and idempotency assumptions |
+| OutOfOrderEvents | Reverses the drained batch and raises the OUT_OF_ORDER quality flag |
+| DropEvents | Removes a bounded number of events and raises ADAPTER_DEGRADED |
+| QueueSaturation | Truncates the synthetic queue to a configured capacity and records the dropped count |
+| SequenceGap | Raises SEQUENCE_GAP without rewriting the source event sequence |
+| StaleTimestamp | Raises STALE_FEED without waiting for wall-clock time |
+| PersistenceFailure | Returns a deterministic I/O error before the first polled event mutates state |
+
+The plan builder rejects poll number zero, zero drop counts, zero sequence
+advances, and zero stale ages. Invalid plans therefore fail before a test
+starts. RuntimeFaultReport is cumulative for the installed plan and records
+polls, fault actions, injected failures, duplicated and dropped events, queue
+saturation, persistence failures, and quality flags. Replacing a plan resets
+its report and poll cursor.
+
+~~~rust
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+use of_adapters::MockAdapter;
+use of_core::{DataQualityFlags, Side, SymbolId, TradePrint};
+use of_runtime::{Engine, EngineConfig, RuntimeFault, RuntimeFaultPlan};
+use of_signals::DeltaMomentumSignal;
+
+let symbol = SymbolId {
+    venue: String::from("CME"),
+    symbol: String::from("ESM6"),
+};
+let mut adapter = MockAdapter::default();
+adapter.push_event(of_adapters::RawEvent::Trade(TradePrint {
+    symbol: symbol.clone(),
+    price: 505000,
+    size: 1,
+    aggressor_side: Side::Ask,
+    sequence: 1,
+    ts_exchange_ns: 1,
+    ts_recv_ns: 2,
+}));
+
+let plan = RuntimeFaultPlan::new()
+    .with_fault(1, RuntimeFault::DuplicateEvents)?;
+let mut engine = Engine::new(
+    EngineConfig::default(),
+    adapter,
+    DeltaMomentumSignal::new(5),
+)
+.with_fault_plan(plan);
+engine.start()?;
+engine.subscribe(symbol, 10)?;
+let processed = engine.poll_once(DataQualityFlags::NONE)?;
+assert_eq!(processed, 2);
+assert_eq!(engine.fault_injection_report().duplicated_events, 1);
+Ok(())
+}
+~~~
+
+State validation is separate from fault scheduling. Engine::state_hash computes
+the versioned canonical digest after a poll or replay step. It sorts symbols
+and external sequence maps before encoding them, writes lengths and numeric
+values explicitly, and hashes the canonical book, analytics, session-candle,
+signal, explanation, readiness, quality, counter, and last-event state. The
+hash does not include the runtime clock, latency observations, adapter
+identity, persistence queues, audit fingerprints, or fault-plan counters.
+Those values are operational observations and can legitimately differ between
+two equivalent executions.
+
+RuntimeStateHash uses SHA-256 and exposes both raw bytes and lowercase
+hexadecimal output. RUNTIME_STATE_HASH_SCHEMA_VERSION is part of the encoded
+input and must be recorded with any fixture or replay report. A schema version
+change means that old digest strings must not be compared with new ones without
+an explicit migration or compatibility rule.
+
+~~~rust
+use of_runtime::RuntimeStateHash;
+
+fn compare_replay_hashes(live_hash: RuntimeStateHash, replay_hash: RuntimeStateHash) {
+    assert_eq!(live_hash, replay_hash);
+    println!("state_hash={}", live_hash.to_hex());
+}
+~~~
+
+Hashing is a control-plane operation. It walks current state and may allocate
+temporary sorted symbol storage; it is deliberately not performed after every
+event. Hosts that need continuous evidence should choose explicit poll,
+checkpoint, or recovery boundaries and record the poll sequence, WAL cursor,
+fault report, and state-hash schema alongside the digest.
 
 Compatibility rule:
 

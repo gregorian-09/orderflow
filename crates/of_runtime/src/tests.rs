@@ -404,6 +404,100 @@ mod tests {
     }
 
     #[test]
+    fn deterministic_fault_plan_injects_duplicate_batch_and_reports_it() {
+        let symbol = SymbolId {
+            venue: "CME".to_string(),
+            symbol: "ESM6".to_string(),
+        };
+        let mut adapter = MockAdapter::default();
+        adapter.push_event(RawEvent::Trade(TradePrint {
+            symbol: symbol.clone(),
+            price: 505000,
+            size: 1,
+            aggressor_side: Side::Ask,
+            sequence: 1,
+            ts_exchange_ns: 1,
+            ts_recv_ns: 2,
+        }));
+        let plan = RuntimeFaultPlan::new()
+            .with_fault(1, RuntimeFault::DuplicateEvents)
+            .expect("valid fault plan");
+        let mut engine = Engine::new(
+            EngineConfig::default(),
+            adapter,
+            DeltaMomentumSignal::new(5),
+        )
+        .with_fault_plan(plan);
+        engine.start().expect("start");
+        engine.subscribe(symbol, 10).expect("subscribe");
+
+        assert_eq!(engine.poll_once(DataQualityFlags::NONE).expect("poll"), 2);
+        let report = engine.fault_injection_report();
+        assert_eq!(report.polls, 1);
+        assert_eq!(report.faults_applied, 1);
+        assert_eq!(report.duplicated_events, 1);
+        assert_eq!(engine.runtime_metrics().processed_events, 2);
+    }
+
+    #[test]
+    fn state_hash_is_stable_and_excludes_runtime_clock_observations() {
+        let symbol = SymbolId {
+            venue: "CME".to_string(),
+            symbol: "ESM6".to_string(),
+        };
+        let build_engine = |clock_ns| {
+            let mut adapter = MockAdapter::default();
+            adapter.push_event(RawEvent::Trade(TradePrint {
+                symbol: symbol.clone(),
+                price: 505000,
+                size: 1,
+                aggressor_side: Side::Ask,
+                sequence: 1,
+                ts_exchange_ns: 1,
+                ts_recv_ns: 2,
+            }));
+            let mut engine = Engine::new(
+                EngineConfig::default(),
+                adapter,
+                DeltaMomentumSignal::new(5),
+            )
+            .with_clock(ManualRuntimeClock::new(clock_ns));
+            engine.start().expect("start");
+            engine.subscribe(symbol.clone(), 10).expect("subscribe");
+            engine.poll_once(DataQualityFlags::NONE).expect("poll");
+            engine
+        };
+
+        let first = build_engine(100);
+        let second = build_engine(200);
+        assert_eq!(first.state_hash(), second.state_hash());
+        assert_eq!(first.state_hash().to_hex().len(), 64);
+        assert_eq!(first.state_hash_hex(), first.state_hash().to_hex());
+    }
+
+    #[test]
+    fn fault_plan_rejects_ambiguous_zero_values() {
+        assert_eq!(
+            RuntimeFaultPlan::new().with_fault(0, RuntimeFault::AdapterPollFailure),
+            Err(RuntimeFaultPlanError::ZeroPoll)
+        );
+        assert_eq!(
+            RuntimeFaultPlan::new().with_fault(
+                1,
+                RuntimeFault::SequenceGap { advance_by: 0 }
+            ),
+            Err(RuntimeFaultPlanError::ZeroSequenceAdvance)
+        );
+        assert_eq!(
+            RuntimeFaultPlan::new().with_fault(
+                1,
+                RuntimeFault::StaleTimestamp { age_ns: 0 }
+            ),
+            Err(RuntimeFaultPlanError::ZeroStaleAge)
+        );
+    }
+
+    #[test]
     fn engine_ingests_external_events_and_updates_snapshots() {
         let symbol = SymbolId {
             venue: "CME".to_string(),

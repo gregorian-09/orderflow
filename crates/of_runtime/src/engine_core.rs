@@ -1,4 +1,5 @@
 use super::*;
+use of_core::{BookAction, Side};
 use std::sync::Arc;
 
 /// Runtime engine over a market-data adapter and signal module.
@@ -13,6 +14,7 @@ pub struct Engine<A: MarketDataAdapter, S: SignalModule> {
     latest_signal_explanations: HashMap<SymbolId, String>,
     processed_events: u64,
     runtime_metrics: RuntimeMetrics,
+    fault_injection: RuntimeFaultController,
     readiness: RuntimeReadiness,
     clock: Arc<dyn RuntimeClock>,
     persistence: Option<RollingStore>,
@@ -114,6 +116,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             latest_signal_explanations: HashMap::new(),
             processed_events: 0,
             runtime_metrics: RuntimeMetrics::default(),
+            fault_injection: RuntimeFaultController::new(RuntimeFaultPlan::default()),
             readiness: RuntimeReadiness::Stopped,
             clock: Arc::new(SystemRuntimeClock::default()),
             persistence: None,
@@ -174,6 +177,31 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
     pub fn with_clock<C: RuntimeClock + 'static>(mut self, clock: C) -> Self {
         self.clock = Arc::new(clock);
         self
+    }
+
+    /// Installs an opt-in deterministic fault plan for poll-boundary testing.
+    ///
+    /// The default plan is empty. Fault injection is intended for replay,
+    /// recovery drills, and integration tests; it does not alter adapter
+    /// implementations or the default live path.
+    pub fn with_fault_plan(mut self, plan: RuntimeFaultPlan) -> Self {
+        self.fault_injection.replace_plan(plan);
+        self
+    }
+
+    /// Replaces the deterministic fault plan and resets its report.
+    pub fn set_fault_plan(&mut self, plan: RuntimeFaultPlan) {
+        self.fault_injection.replace_plan(plan);
+    }
+
+    /// Returns the currently configured deterministic fault plan.
+    pub fn fault_plan(&self) -> &RuntimeFaultPlan {
+        self.fault_injection.plan()
+    }
+
+    /// Returns cumulative fault-injection counters for the current plan.
+    pub fn fault_injection_report(&self) -> RuntimeFaultReport {
+        self.fault_injection.report()
     }
 
     /// Injects optional persistence backend.
@@ -721,9 +749,11 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         }
 
         let now_ns = self.clock.now_ns();
+        let faults = self.fault_injection.begin_poll();
         self.runtime_metrics.record_poll();
         if self.circuit_breaker.is_open_at(now_ns) {
             self.runtime_metrics.record_poll_error();
+            self.fault_injection.finish_poll();
             let effective_quality =
                 combine_quality_flags(quality_flags, DataQualityFlags::ADAPTER_DEGRADED);
             self.update_health_state(effective_quality);
@@ -733,12 +763,30 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             )));
         }
 
+        if faults
+            .iter()
+            .any(|fault| matches!(fault, RuntimeFault::AdapterPollFailure))
+        {
+            self.fault_injection
+                .apply_batch_faults(&faults, &mut Vec::new());
+            self.runtime_metrics.record_poll_error();
+            self.runtime_metrics
+                .record_poll_latency(self.clock.now_ns().saturating_sub(now_ns));
+            self.circuit_breaker.record_failure(now_ns);
+            self.fault_injection.finish_poll();
+            let effective_quality =
+                combine_quality_flags(quality_flags, DataQualityFlags::ADAPTER_DEGRADED);
+            self.update_health_state(effective_quality);
+            return Err(RuntimeError::Adapter(injected_poll_error().to_string()));
+        }
+
         let mut events = Vec::new();
         if let Err(err) = self.adapter.poll(&mut events) {
             self.runtime_metrics.record_poll_error();
             self.runtime_metrics
                 .record_poll_latency(self.clock.now_ns().saturating_sub(now_ns));
             self.circuit_breaker.record_failure(now_ns);
+            self.fault_injection.finish_poll();
             let effective_quality =
                 combine_quality_flags(quality_flags, DataQualityFlags::ADAPTER_DEGRADED);
             self.update_health_state(effective_quality);
@@ -748,8 +796,11 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             .record_poll_latency(self.clock.now_ns().saturating_sub(now_ns));
         self.circuit_breaker.record_success();
 
+        let injected_quality = self
+            .fault_injection
+            .apply_batch_faults(&faults, &mut events);
         let drained_events = events.len();
-        let mut effective_quality = quality_flags;
+        let mut effective_quality = combine_quality_flags(quality_flags, injected_quality);
         let backpressure = self
             .max_events_per_poll
             .filter(|max| drained_events > *max)
@@ -783,9 +834,13 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
 
         if !fail_closed {
             for event in events {
-                self.process_event(event, effective_quality, true)?;
+                if let Err(error) = self.process_event(event, effective_quality, true) {
+                    self.fault_injection.finish_poll();
+                    return Err(error);
+                }
             }
         }
+        self.fault_injection.finish_poll();
         self.update_health_state(effective_quality);
 
         if let Some(dropped) = backpressure {
@@ -1428,6 +1483,76 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         self.runtime_metrics().prometheus_text()
     }
 
+    /// Computes a deterministic digest of canonical replay state.
+    ///
+    /// The digest includes readiness, quality, event counters, external
+    /// sequence continuity, books, canonical analytics, session candles,
+    /// signals, explanations, and the last normalized event batch. It excludes
+    /// clocks, latency metrics, adapter identity, persistence queues, and other
+    /// operational observations that legitimately differ between runs.
+    pub fn state_hash(&self) -> RuntimeStateHash {
+        let mut hasher = RuntimeStateHasher::new();
+        hasher.tag(b"orderflow-runtime-state");
+        hasher.u32(RuntimeStateHash::schema_version());
+        hasher.bool(self.started);
+        hasher.string(self.readiness.id());
+        hasher.u32(self.last_quality_flags_bits);
+        hasher.u64(self.processed_events);
+        hasher.u64(self.backpressure_dropped_events);
+        hasher.bool(self.external.enabled);
+        hasher.bool(self.external.reconnecting);
+        hasher.u64(self.external.policy.stale_after_ms);
+        hasher.bool(self.external.policy.enforce_sequence);
+        hasher.u64(
+            self.max_events_per_poll
+                .map(|value| value as u64)
+                .unwrap_or(u64::MAX),
+        );
+        hasher.string(self.ingress_policy.id());
+        hash_sequence_map(&mut hasher, &self.external.trade_seq);
+        hash_sequence_map(&mut hasher, &self.external.book_seq);
+
+        let mut symbols = self
+            .books
+            .keys()
+            .chain(self.analytics.keys())
+            .chain(self.latest_signals.keys())
+            .chain(self.latest_signal_explanations.keys())
+            .cloned()
+            .collect::<Vec<_>>();
+        symbols.sort_by(|left, right| {
+            left.venue
+                .cmp(&right.venue)
+                .then_with(|| left.symbol.cmp(&right.symbol))
+        });
+        symbols.dedup();
+        hasher.u64(symbols.len() as u64);
+        for symbol in &symbols {
+            hasher.tag(b"symbol");
+            hash_symbol(&mut hasher, symbol);
+            hash_optional_book(&mut hasher, self.books.get(symbol), symbol);
+            hash_optional_analytics(&mut hasher, self.analytics.get(symbol));
+            hash_optional_signal(&mut hasher, self.latest_signals.get(symbol));
+            match self.latest_signal_explanations.get(symbol) {
+                Some(explanation) => {
+                    hasher.bool(true);
+                    hasher.string(explanation);
+                }
+                None => hasher.bool(false),
+            }
+        }
+        hasher.u64(self.last_events.len() as u64);
+        for event in &self.last_events {
+            hash_event(&mut hasher, event);
+        }
+        hasher.finish()
+    }
+
+    /// Computes the canonical state digest as lowercase hexadecimal.
+    pub fn state_hash_hex(&self) -> String {
+        self.state_hash().to_hex()
+    }
+
     /// Returns monotonic health sequence number.
     pub fn health_seq(&self) -> u64 {
         self.health_seq
@@ -1643,6 +1768,11 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         quality_flags: DataQualityFlags,
         persist_to_wal: bool,
     ) -> Result<(), RuntimeError> {
+        if persist_to_wal && self.fault_injection.persistence_failure_active() {
+            return Err(RuntimeError::Io(
+                "deterministic fault: persistence failure".to_owned(),
+            ));
+        }
         if persist_to_wal
             && self
                 .market_data_persistence
@@ -2111,6 +2241,147 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         }
     }
 }
+
+fn hash_symbol(hasher: &mut RuntimeStateHasher, symbol: &SymbolId) {
+    hasher.string(&symbol.venue);
+    hasher.string(&symbol.symbol);
+}
+
+fn hash_sequence_map(hasher: &mut RuntimeStateHasher, values: &HashMap<SymbolId, u64>) {
+    let mut entries = values.iter().collect::<Vec<_>>();
+    entries.sort_by(|(left, _), (right, _)| {
+        left.venue
+            .cmp(&right.venue)
+            .then_with(|| left.symbol.cmp(&right.symbol))
+    });
+    hasher.u64(entries.len() as u64);
+    for (symbol, sequence) in entries {
+        hash_symbol(hasher, symbol);
+        hasher.u64(*sequence);
+    }
+}
+
+fn hash_optional_book(
+    hasher: &mut RuntimeStateHasher,
+    book: Option<&BookState>,
+    symbol: &SymbolId,
+) {
+    match book {
+        Some(book) => {
+            hasher.bool(true);
+            let snapshot = book.snapshot(symbol);
+            hasher.u64(snapshot.bids.len() as u64);
+            for level in snapshot.bids {
+                hasher.u64(level.level as u64);
+                hasher.i64(level.price);
+                hasher.i64(level.size);
+            }
+            hasher.u64(snapshot.asks.len() as u64);
+            for level in snapshot.asks {
+                hasher.u64(level.level as u64);
+                hasher.i64(level.price);
+                hasher.i64(level.size);
+            }
+            hasher.u64(snapshot.last_sequence);
+            hasher.u64(snapshot.ts_exchange_ns);
+            hasher.u64(snapshot.ts_recv_ns);
+        }
+        None => hasher.bool(false),
+    }
+}
+
+fn hash_optional_analytics(
+    hasher: &mut RuntimeStateHasher,
+    analytics: Option<&AnalyticsAccumulator>,
+) {
+    match analytics {
+        Some(analytics) => {
+            hasher.bool(true);
+            let snapshot = analytics.snapshot();
+            hasher.i64(snapshot.delta);
+            hasher.i64(snapshot.cumulative_delta);
+            hasher.i64(snapshot.buy_volume);
+            hasher.i64(snapshot.sell_volume);
+            hasher.i64(snapshot.last_price);
+            hasher.i64(snapshot.point_of_control);
+            hasher.i64(snapshot.value_area_low);
+            hasher.i64(snapshot.value_area_high);
+
+            let derived = analytics.derived_snapshot();
+            hasher.i64(derived.total_volume);
+            hasher.u64(derived.trade_count);
+            hasher.i64(derived.vwap);
+            hasher.i64(derived.average_trade_size);
+            hasher.i64(derived.imbalance_bps);
+
+            let session = analytics.session_candle_snapshot();
+            hasher.i64(session.open);
+            hasher.i64(session.high);
+            hasher.i64(session.low);
+            hasher.i64(session.close);
+            hasher.u64(session.trade_count);
+            hasher.u64(session.first_ts_exchange_ns);
+            hasher.u64(session.last_ts_exchange_ns);
+        }
+        None => hasher.bool(false),
+    }
+}
+
+fn hash_optional_signal(hasher: &mut RuntimeStateHasher, signal: Option<&SignalSnapshot>) {
+    match signal {
+        Some(signal) => {
+            hasher.bool(true);
+            hasher.string(signal.module_id);
+            hasher.u32(match signal.state {
+                SignalState::Neutral => 0,
+                SignalState::LongBias => 1,
+                SignalState::ShortBias => 2,
+                SignalState::Blocked => 3,
+            });
+            hasher.u64(u64::from(signal.confidence_bps));
+            hasher.u32(signal.quality_flags);
+            hasher.string(&signal.reason);
+        }
+        None => hasher.bool(false),
+    }
+}
+
+fn hash_event(hasher: &mut RuntimeStateHasher, event: &RawEvent) {
+    match event {
+        RawEvent::Trade(trade) => {
+            hasher.tag(b"trade");
+            hash_symbol(hasher, &trade.symbol);
+            hasher.i64(trade.price);
+            hasher.i64(trade.size);
+            hasher.u32(match trade.aggressor_side {
+                Side::Bid => 0,
+                Side::Ask => 1,
+            });
+            hasher.u64(trade.sequence);
+            hasher.u64(trade.ts_exchange_ns);
+            hasher.u64(trade.ts_recv_ns);
+        }
+        RawEvent::Book(book) => {
+            hasher.tag(b"book");
+            hash_symbol(hasher, &book.symbol);
+            hasher.u32(match book.side {
+                Side::Bid => 0,
+                Side::Ask => 1,
+            });
+            hasher.u32(book.level as u32);
+            hasher.i64(book.price);
+            hasher.i64(book.size);
+            hasher.u32(match book.action {
+                BookAction::Upsert => 0,
+                BookAction::Delete => 1,
+            });
+            hasher.u64(book.sequence);
+            hasher.u64(book.ts_exchange_ns);
+            hasher.u64(book.ts_recv_ns);
+        }
+    }
+}
+
 /// Builds the default runtime engine using configured provider and signal module.
 pub fn build_default_engine(cfg: EngineConfig) -> Result<DefaultEngine, RuntimeError> {
     validate_startup_config(&cfg)?;

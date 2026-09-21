@@ -17,6 +17,8 @@ mod async_supervisor;
 mod metrics;
 #[path = "supervisor.rs"]
 mod supervisor;
+#[path = "validation.rs"]
+mod validation;
 #[cfg(feature = "async-supervisor")]
 pub use async_supervisor::*;
 pub(crate) use metrics::RuntimeMetrics;
@@ -61,6 +63,11 @@ pub(crate) use of_signals::{
     SignalExplanation, SignalGateDecision, SignalModule, SignalReasonCode,
 };
 pub use supervisor::*;
+pub(crate) use validation::{injected_poll_error, RuntimeFaultController, RuntimeStateHasher};
+pub use validation::{
+    RuntimeFault, RuntimeFaultPlan, RuntimeFaultPlanError, RuntimeFaultReport, RuntimeStateHash,
+    RUNTIME_STATE_HASH_SCHEMA_VERSION,
+};
 
 #[path = "clock.rs"]
 mod clock;
