@@ -11,6 +11,10 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
 - Config: [`AdapterConfig`], [`ProviderKind`], [`CredentialsRef`]
 - Health: [`AdapterHealth`], [`AdapterOperationalStatus`],
   [`AdapterRuntimeMode`], [`AdapterConnectionState`]
+- Binary foundation: [`ByteCursor`], [`BinaryByteOrder`],
+  [`BinaryDecodeError`]
+- Sequence foundation: [`SequenceDomain`], [`SequenceTracker`],
+  [`SequenceObservation`]
 - Discovery: [`AdapterDescriptor`], [`AdapterQualityLevel`],
   [`adapter_descriptors`], [`compiled_adapter_descriptors`],
   [`describe_adapter`], [`adapter_feature_enabled`]
@@ -38,6 +42,10 @@ What changes for adapter authors:
   to scheme plus authority before they enter diagnostics;
 - the handbook now separates market-data provider authoring from execution
   adapter authoring so developers can build the right integration boundary.
+- binary protocol authors can use the bounded [`ByteCursor`] and explicit
+  [`BinaryByteOrder`] without allocating or copying variable-length payloads;
+- sequence-aware profiles can use [`SequenceTracker`] to classify gaps,
+  duplicates, and older packets without advancing state unsafely.
 
 Version policy:
 
@@ -107,6 +115,88 @@ what is compiled and what is actually supported before an adapter is created.
 implementation. Factory and discovery calls are control-plane operations;
 event normalization and `poll` are the latency-sensitive path and must remain
 bounded, allocation-aware, and explicit about loss or reordering.
+
+## Shared Binary Foundation
+
+Binary venue protocols are not safe to parse by indexing a slice and assuming
+that a complete message arrived. TCP can split one message across reads, UDP
+can deliver a truncated or duplicated datagram, and schema-driven formats can
+extend a message while preserving its older prefix. The shared binary
+foundation gives codec authors two small building blocks without choosing a
+transport or a venue profile.
+
+[`ByteCursor`] borrows one frame and tracks an offset. It checks every read
+before advancing, returns borrowed slices for variable-length payloads, and
+never allocates. A failed read leaves the offset unchanged, so a caller can
+classify `UnexpectedEof` as an incomplete frame and retry after collecting more
+bytes. [`BinaryByteOrder`] is passed explicitly to each multi-byte read; the
+decoder therefore cannot accidentally inherit the host machine's native byte
+order.
+
+```rust
+use of_adapters::{BinaryByteOrder, ByteCursor};
+
+let frame = [0x00, 0x2a, 0x03, 0x00, b'E', b'S', b'M'];
+let mut cursor = ByteCursor::new(&frame);
+let sequence = cursor.read_u16(BinaryByteOrder::BigEndian)?;
+let symbol_len = cursor.read_u16(BinaryByteOrder::LittleEndian)? as usize;
+let symbol = cursor.read_bytes(symbol_len)?;
+
+assert_eq!(sequence, 42);
+assert_eq!(symbol, b"ESM");
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The cursor is intentionally a primitive, not a protocol decoder. It does not
+interpret message types, silently clamp lengths, skip unknown fields, or
+normalize provider semantics. A profile must make those decisions explicitly
+after it has checked the frame boundary. `BinaryDecodeError::UnexpectedEof`
+means that more bytes may be needed; `LengthOverflow` means the requested
+range cannot be represented; `InvalidValue` is for a complete field whose
+value violates a profile rule.
+
+## Explicit Sequence Domains
+
+Market-data feeds do not all sequence the same thing. A sequence may belong to
+a UDP packet, a decoded application message, a channel, a partition, or one
+instrument. [`SequenceDomain`] records that distinction so a profile does not
+pretend that every provider has one global counter.
+
+[`SequenceTracker`] accepts only the first value and the next contiguous value.
+It does not advance on a gap, duplicate, or older out-of-order value. This is
+important for order-book correctness: a caller can stop applying incrementals,
+recover the missing range, and retry the boundary value after the recovery
+barrier. `SequenceObservation::Gap` and `Exhausted` require recovery; a
+duplicate can normally be dropped; an older out-of-order value must be handled
+according to the venue's duplicate/reordering policy.
+
+```rust
+use of_adapters::{SequenceDomain, SequenceObservation, SequenceTracker};
+
+let mut tracker = SequenceTracker::new(SequenceDomain::Channel);
+assert!(matches!(
+    tracker.observe(100),
+    SequenceObservation::First { received: 100 }
+));
+assert!(matches!(
+    tracker.observe(101),
+    SequenceObservation::Next { received: 101 }
+));
+assert!(matches!(
+    tracker.observe(103),
+    SequenceObservation::Gap {
+        expected: 102,
+        received: 103
+    }
+));
+assert_eq!(tracker.last(), Some(101));
+```
+
+These types are deliberately independent of `MarketDataAdapter`, sockets,
+Tokio, JSON, and persistence. They can be used by a synchronous poll adapter,
+an externally managed async transport, a replay tool, or a future ITCH/SBE
+profile. They do not make a gap safe by themselves; the profile still owns the
+venue-specific retransmission, snapshot, or fail-closed recovery action.
 
 ## Typed Operational Status
 

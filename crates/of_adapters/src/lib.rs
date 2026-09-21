@@ -6,6 +6,8 @@ pub(crate) use std::fmt;
 #[cfg(any(feature = "binance", feature = "cqg", feature = "rithmic"))]
 pub(crate) use std::{env, path::Path};
 
+#[path = "binary.rs"]
+mod binary;
 #[path = "adapter_config.rs"]
 mod config;
 #[path = "adapter_contract.rs"]
@@ -16,6 +18,8 @@ mod discovery;
 mod factory;
 #[path = "adapter_mock.rs"]
 mod mock;
+#[path = "sequence.rs"]
+mod sequence;
 #[path = "adapter_status.rs"]
 mod status;
 
@@ -23,11 +27,13 @@ mod status;
 pub(crate) use config::openssl_s_client_args;
 #[cfg(any(feature = "binance", feature = "rithmic"))]
 mod websocket;
+pub use binary::*;
 pub use config::*;
 pub use contract::*;
 pub use discovery::*;
 pub use factory::*;
 pub use mock::*;
+pub use sequence::*;
 pub use status::*;
 #[cfg(any(feature = "binance", feature = "rithmic"))]
 pub(crate) use websocket::TextWebSocket;

@@ -25,6 +25,12 @@ normalized `BookUpdate` and `TradePrint` events.
 | `AdapterConformanceReport` | struct | Provider quality-gate result |
 | `AdapterConfig` | struct | Adapter factory configuration |
 | `CredentialsRef` | struct | Environment-variable references for secrets |
+| `BinaryByteOrder` | enum | Explicit byte order for binary fields |
+| `BinaryDecodeError` | enum | Bounded binary read failure |
+| `ByteCursor` | struct | Borrowed allocation-free binary frame cursor |
+| `SequenceDomain` | enum | Scope of a provider sequence number |
+| `SequenceObservation` | enum | Classification of an observed sequence value |
+| `SequenceTracker` | struct | Allocation-free contiguous-sequence tracker |
 | `MockAdapter` | struct | Deterministic in-memory adapter |
 | `create_adapter` | fn | Provider factory |
 | `adapter_descriptors` | fn | Returns all known provider descriptors |
@@ -136,6 +142,127 @@ Adapters do not emit provider-native payloads across the public boundary.
 Quality levels are descriptive and conservative. They are not a claim that an
 adapter is certified for a venue or suitable for live capital without user
 validation.
+
+## Binary Foundation
+
+### `BinaryByteOrder`
+
+`BinaryByteOrder` makes endianness an explicit decoder input. `BigEndian` reads
+the most-significant byte first; `LittleEndian` reads the least-significant
+byte first. A codec should select the order from its protocol/profile contract,
+not from the host architecture.
+
+### `BinaryDecodeError`
+
+`BinaryDecodeError` distinguishes three safe failure classes:
+
+| Variant | Meaning |
+| --- | --- |
+| `UnexpectedEof` | The borrowed frame does not contain enough bytes for the requested read; the cursor remains at the failed read offset |
+| `LengthOverflow` | Adding the requested length to the cursor offset overflowed `usize` |
+| `InvalidValue` | The bytes were present, but a profile rule rejected their decoded value |
+
+The first two variants are structural errors. A streaming framer may treat
+`UnexpectedEof` as an incomplete frame and wait for more input; it should not
+interpret it as a malformed complete message. `InvalidValue` is available to
+profile decoders after they apply venue-specific validation.
+
+### `ByteCursor<'a>`
+
+`ByteCursor` borrows a single frame and advances through it with checked reads.
+It never allocates and it returns borrowed slices from `read_bytes`. The
+following methods are the complete primitive surface:
+
+| Method | Meaning |
+| --- | --- |
+| `new(bytes)` | Creates a cursor at offset zero |
+| `position()` | Returns the current offset |
+| `remaining()` | Returns unread byte count |
+| `is_empty()` | Reports whether the frame is fully consumed |
+| `peek_u8()` | Reads the next byte without advancing |
+| `read_u8()` / `read_i8()` | Reads one-byte integer values |
+| `read_bytes(length)` | Returns a borrowed range and advances by `length` |
+| `skip(length)` | Validates and advances by `length` without copying |
+| `read_array::<N>()` | Reads exactly `N` bytes into a fixed array |
+| `read_u16`, `read_u32`, `read_u64` | Reads unsigned integers in an explicit byte order |
+| `read_i16`, `read_i32`, `read_i64` | Reads signed integers in an explicit byte order |
+
+Every failed operation leaves the cursor unchanged. That invariant lets a
+stream decoder retry an incomplete frame and lets a profile report the exact
+offset of a malformed field. `ByteCursor` does not decide message boundaries;
+the framing layer must supply one bounded frame at a time.
+
+```rust
+use of_adapters::{BinaryByteOrder, ByteCursor};
+
+let bytes = [0x12, 0x34, 0x05, b'H', b'E', b'L', b'L', b'O'];
+let mut cursor = ByteCursor::new(&bytes);
+assert_eq!(cursor.read_u16(BinaryByteOrder::BigEndian)?, 0x1234);
+let length = cursor.read_u8()? as usize;
+assert_eq!(cursor.read_bytes(length)?, b"HELLO");
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+## Sequence Foundation
+
+### `SequenceDomain`
+
+`SequenceDomain` documents what a provider sequence counts. `Packet` is useful
+for UDP or multicast datagrams, `Message` for application messages, `Channel`
+for a provider channel, `Partition` for a shard, and `Instrument` for a
+per-symbol stream. The enum is descriptive metadata; it does not change the
+sequence arithmetic.
+
+### `SequenceObservation`
+
+`SequenceObservation` is the result of passing one value to a
+`SequenceTracker`:
+
+| Variant | Meaning | Tracker advances? |
+| --- | --- | --- |
+| `First` | First accepted value in an empty domain | Yes |
+| `Next` | Exactly the next contiguous value | Yes |
+| `Duplicate` | Exactly the last accepted value | No |
+| `Gap` | A value greater than the next expected value | No |
+| `OutOfOrder` | An older value that is not the exact duplicate | No |
+| `Exhausted` | The last accepted value was `u64::MAX` | No |
+
+`is_contiguous()` is the safe admission test for normal incremental mutation.
+`requires_recovery()` identifies a gap or sequence exhaustion. Duplicate and
+out-of-order policy remains profile-specific because some venues provide
+redundant feeds while others require an immediate snapshot.
+
+### `SequenceTracker`
+
+`SequenceTracker` stores one optional last-accepted value and one
+`SequenceDomain`. It has no heap allocation and no locking. `new` creates an
+empty domain, `with_last` restores a known boundary, `last` reads the accepted
+boundary, `next_expected` returns the next representable contiguous value,
+`reset` clears the boundary, and `observe` classifies and conditionally accepts
+one value.
+
+The tracker intentionally does not advance after `Gap`, `Duplicate`, or
+`OutOfOrder`. This prevents a decoder from silently making an incomplete book
+look continuous. The recovery layer should repair or replace the affected
+state, then call `reset` or observe the correct post-recovery boundary according
+to the venue profile.
+
+```rust
+use of_adapters::{SequenceDomain, SequenceObservation, SequenceTracker};
+
+let mut tracker = SequenceTracker::new(SequenceDomain::Partition);
+assert!(tracker.observe(7).is_contiguous());
+assert!(tracker.observe(8).is_contiguous());
+let observation = tracker.observe(10);
+assert!(matches!(observation, SequenceObservation::Gap { .. }));
+assert!(observation.requires_recovery());
+assert_eq!(tracker.last(), Some(8));
+```
+
+The cursor and sequence tracker are protocol-neutral. They do not establish
+sockets, perform retries, recover snapshots, or emit normalized events. A
+venue profile remains responsible for applying the provider's exact framing,
+sequence scope, duplicate policy, recovery service, and readiness barrier.
 
 ### `AdapterDescriptor`
 
