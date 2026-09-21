@@ -16,6 +16,8 @@ mod contract;
 mod discovery;
 #[path = "adapter_factory.rs"]
 mod factory;
+#[path = "framing.rs"]
+mod framing;
 #[path = "adapter_mock.rs"]
 mod mock;
 #[path = "sequence.rs"]
@@ -32,6 +34,7 @@ pub use config::*;
 pub use contract::*;
 pub use discovery::*;
 pub use factory::*;
+pub use framing::*;
 pub use mock::*;
 pub use sequence::*;
 pub use status::*;

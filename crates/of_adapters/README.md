@@ -13,6 +13,8 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
   [`AdapterRuntimeMode`], [`AdapterConnectionState`]
 - Binary foundation: [`ByteCursor`], [`BinaryByteOrder`],
   [`BinaryDecodeError`]
+- Framing: [`LengthPrefixedFramer`], [`LengthPrefixedFrame`],
+  [`FramingError`]
 - Sequence foundation: [`SequenceDomain`], [`SequenceTracker`],
   [`SequenceObservation`]
 - Discovery: [`AdapterDescriptor`], [`AdapterQualityLevel`],
@@ -46,6 +48,9 @@ What changes for adapter authors:
   [`BinaryByteOrder`] without allocating or copying variable-length payloads;
 - sequence-aware profiles can use [`SequenceTracker`] to classify gaps,
   duplicates, and older packets without advancing state unsafely.
+- stream-oriented profiles can use [`LengthPrefixedFramer`] with caller-owned
+  scratch storage to reassemble fragmented frames without per-frame heap
+  allocation.
 
 Version policy:
 
@@ -197,6 +202,60 @@ Tokio, JSON, and persistence. They can be used by a synchronous poll adapter,
 an externally managed async transport, a replay tool, or a future ITCH/SBE
 profile. They do not make a gap safe by themselves; the profile still owns the
 venue-specific retransmission, snapshot, or fail-closed recovery action.
+
+## Incremental Length-Prefixed Framing
+
+[`LengthPrefixedFramer`] handles a common stream boundary without pretending
+that all binary protocols have the same message layout. It expects a fixed
+1-, 2-, 4-, or 8-byte integer prefix whose value is the payload length. The
+byte order is explicit and the maximum payload length is required at
+construction time. A profile that counts total frame bytes, uses a sentinel,
+or has a more complex session envelope should implement that rule separately
+or translate it into a bounded payload before invoking this framer.
+
+The framer borrows a caller-owned scratch slice. `push` copies an input chunk
+into available capacity and either accepts the complete chunk or returns
+`FramingError::BufferFull` without changing the buffer. `next_frame` returns
+`None` when the prefix or payload is incomplete, and returns a
+[`LengthPrefixedFrame`] when a complete payload is present. The payload remains
+borrowed from scratch storage, so the caller must finish decoding it before
+calling `push`, `reset`, or another mutating method. The framer does not
+allocate per frame and never silently truncates input.
+
+```rust
+use of_adapters::{BinaryByteOrder, LengthPrefixedFramer};
+
+let mut scratch = [0_u8; 32];
+let mut framer = LengthPrefixedFramer::new(
+    &mut scratch,
+    2,
+    BinaryByteOrder::BigEndian,
+    30,
+)?;
+
+framer.push(&[0, 3, b'E'])?;
+assert!(framer.next_frame()?.is_none());
+framer.push(b"SM")?;
+let frame = framer.next_frame()?.expect("complete frame");
+assert_eq!(frame.payload(), b"ESM");
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The error contract is intentionally fail-closed:
+
+| Error | Meaning | Recommended action |
+| --- | --- | --- |
+| `InvalidPrefixWidth` | The protocol configuration is unsupported | Reject configuration before connecting |
+| `ZeroCapacity` | No scratch storage was supplied | Allocate a bounded buffer or fail startup |
+| `MaxFrameTooLarge` | The configured limit cannot fit in scratch storage | Increase bounded capacity or reduce the profile limit |
+| `LengthOverflow` | The wire length cannot fit in `usize` | Reject the frame and mark the source malformed |
+| `FrameTooLarge` | The complete prefix exceeds the profile limit | Reject the frame and recover according to the venue policy |
+| `BufferFull` | A caller chunk would exceed bounded storage | Process a frame, use smaller reads, or reset the session |
+
+`LengthPrefixedFrame` exposes only `payload()`, `len()`, and `is_empty()`.
+It does not retain a copy of the prefix, infer a message type, or parse fields.
+That keeps framing reusable for SoupBinTCP-like envelopes, provider sessions,
+and future binary profiles while leaving codec and session policy explicit.
 
 ## Typed Operational Status
 

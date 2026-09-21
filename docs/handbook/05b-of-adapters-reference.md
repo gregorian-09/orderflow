@@ -31,6 +31,9 @@ normalized `BookUpdate` and `TradePrint` events.
 | `SequenceDomain` | enum | Scope of a provider sequence number |
 | `SequenceObservation` | enum | Classification of an observed sequence value |
 | `SequenceTracker` | struct | Allocation-free contiguous-sequence tracker |
+| `FramingError` | enum | Bounded length-prefix configuration or input failure |
+| `LengthPrefixedFrame` | struct | Borrowed complete payload returned by a framer |
+| `LengthPrefixedFramer` | struct | Caller-buffered incremental length-prefix framer |
 | `MockAdapter` | struct | Deterministic in-memory adapter |
 | `create_adapter` | fn | Provider factory |
 | `adapter_descriptors` | fn | Returns all known provider descriptors |
@@ -263,6 +266,84 @@ The cursor and sequence tracker are protocol-neutral. They do not establish
 sockets, perform retries, recover snapshots, or emit normalized events. A
 venue profile remains responsible for applying the provider's exact framing,
 sequence scope, duplicate policy, recovery service, and readiness barrier.
+
+## Incremental Framing
+
+### `LengthPrefixedFramer<'a>`
+
+`LengthPrefixedFramer` reconstructs payloads from a stream whose next frame is
+encoded as a fixed-width integer payload length followed by that many bytes.
+It supports 1-, 2-, 4-, and 8-byte prefixes in either `BinaryByteOrder`. The
+caller supplies scratch storage and a maximum payload length at construction.
+The maximum is checked against the scratch capacity before the framer exists,
+so a peer cannot force an unbounded allocation through a wire length.
+
+| Method | Meaning |
+| --- | --- |
+| `new(storage, prefix_width, byte_order, max_payload_len)` | Validates framing configuration and borrows caller-owned scratch |
+| `prefix_width()` | Returns the configured prefix size |
+| `max_payload_len()` | Returns the configured payload limit |
+| `buffered_len()` | Returns bytes retained across input chunks |
+| `capacity()` | Returns scratch capacity |
+| `has_complete_frame()` | Checks whether the next prefix and payload are already buffered |
+| `push(input)` | Copies an entire bounded input chunk or returns `BufferFull` without mutation |
+| `next_frame()` | Returns a complete borrowed frame or `None` for incomplete input |
+| `reset()` | Discards buffered bytes while retaining configuration |
+
+`push` may compact bytes that were already returned by `next_frame`; it does
+not allocate. `next_frame` advances the read boundary only after the complete
+prefix and payload are present. An incomplete frame is therefore retained for
+the next `push`, while a malformed length returns a typed error without
+silently truncating the stream.
+
+The prefix counts payload bytes, not prefix-plus-payload bytes. This distinction
+must be checked against the venue specification before using the type. A
+protocol with total-length prefixes, sentinel framing, nested envelopes, or
+session headers should keep that interpretation in its own framing layer.
+
+### `LengthPrefixedFrame<'a>`
+
+`LengthPrefixedFrame` is a short-lived borrowed view returned by
+`LengthPrefixedFramer::next_frame`. `payload()` returns the bytes after the
+prefix, `len()` returns the payload length, and `is_empty()` identifies a valid
+zero-length payload. The view is `Copy` because it contains only a slice; it
+does not own or extend the framer's scratch storage. Decode the view before
+calling another mutating framer method.
+
+### `FramingError`
+
+`FramingError` keeps configuration, wire, and capacity failures distinct:
+
+| Variant | Meaning |
+| --- | --- |
+| `InvalidPrefixWidth` | Prefix width is not 1, 2, 4, or 8 bytes |
+| `ZeroCapacity` | Caller supplied an empty scratch slice |
+| `MaxFrameTooLarge` | Prefix plus configured maximum cannot fit in scratch |
+| `LengthOverflow` | Decoded wire length cannot fit in target `usize` |
+| `FrameTooLarge` | Decoded payload exceeds configured maximum |
+| `BufferFull` | An input chunk cannot fit after bounded compaction |
+
+`next_frame()` does not return an error for an incomplete network read. It
+returns `Ok(None)` so TCP/WebSocket owners can read more bytes. A complete but
+unsafe length is an error and should normally close or recover the session
+according to the provider profile. The framer does not perform I/O, retries,
+message decoding, or recovery decisions.
+
+```rust
+use of_adapters::{BinaryByteOrder, LengthPrefixedFramer};
+
+let mut storage = [0_u8; 16];
+let mut framer = LengthPrefixedFramer::new(
+    &mut storage,
+    2,
+    BinaryByteOrder::LittleEndian,
+    14,
+)?;
+framer.push(&[2, 0, b'O', b'K'])?;
+let frame = framer.next_frame()?.expect("complete payload");
+assert_eq!(frame.payload(), b"OK");
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
 
 ### `AdapterDescriptor`
 
