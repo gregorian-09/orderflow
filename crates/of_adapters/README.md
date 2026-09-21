@@ -28,6 +28,9 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
 - Discovery: [`AdapterDescriptor`], [`AdapterQualityLevel`],
   [`adapter_descriptors`], [`compiled_adapter_descriptors`],
   [`describe_adapter`], [`adapter_feature_enabled`]
+- Protocol profiles: [`AdapterProfileDescriptor`], [`AdapterEvidence`],
+  [`AdapterEvidenceKind`], [`adapter_profile_descriptors`],
+  [`compiled_adapter_profile_descriptors`], [`describe_adapter_profile`]
 
 ## New In 0.5.0
 
@@ -73,6 +76,10 @@ What changes for adapter authors:
 - snapshot/incremental profiles can use [`RecoveryController`] to make the
   initial snapshot barrier, gap detection, bounded buffering, replay, and
   live-readiness transition explicit.
+- hosts can use [`AdapterProfileDescriptor`] to distinguish multiple wire
+  profiles under one provider and inspect transport, message coverage,
+  sequence scope, wire precision, recovery support, and evidence without
+  constructing a network session.
 
 Version policy:
 
@@ -97,6 +104,9 @@ Public types:
 - [`ProviderKind`]
 - [`AdapterQualityLevel`]
 - [`AdapterDescriptor`]
+- [`AdapterEvidenceKind`]
+- [`AdapterEvidence`]
+- [`AdapterProfileDescriptor`]
 - [`AdapterConfig`]
 - [`CredentialsRef`]
 - [`TimestampUnit`]
@@ -117,6 +127,9 @@ Public functions and methods:
 - [`compiled_adapter_descriptors`]
 - [`describe_adapter`]
 - [`adapter_feature_enabled`]
+- [`adapter_profile_descriptors`]
+- [`compiled_adapter_profile_descriptors`]
+- [`describe_adapter_profile`]
 - [`redact_adapter_endpoint`]
 - [`combine_timestamp_parts`]
 - [`parse_fixed_point`]
@@ -678,6 +691,139 @@ The conformance report is deliberately fail-closed. `Certified` requires
 certification evidence, and `ProductionObserved` requires both certification and
 production evidence. The built-in provider descriptors currently do not claim
 either level.
+
+## Protocol Profile Registry
+
+`AdapterDescriptor` answers a provider-level question: which provider adapters
+are known to this crate, what broad capabilities do they advertise, and what
+quality level do they claim? That is not enough when one provider has several
+wire contracts. A provider can expose a binary market-data feed, a JSON
+WebSocket stream, a recovery channel, and a paper-trading endpoint at the same
+time. Those profiles can differ in message identifiers, transport behavior,
+sequence scope, timestamp units, decimal precision, and recovery guarantees.
+
+`AdapterProfileDescriptor` is the additive registry for those rules of
+engagement. It is static metadata intended for startup screens, configuration
+validation, diagnostics, generated documentation, certification tooling, and
+binding control planes. It does not open a socket, read credentials, make a
+network request, or change the hot path used by `poll()`.
+
+The distinction is deliberate:
+
+```mermaid
+flowchart LR
+    Provider[Provider-level AdapterDescriptor] --> Profiles[One or more protocol profiles]
+    Profiles --> Transport[Transport and session contract]
+    Profiles --> Messages[Supported message identifiers]
+    Profiles --> Sequence[Sequence and recovery contract]
+    Profiles --> Normalize[Wire timestamp and decimal normalization]
+    Profiles --> Evidence[Evidence and explicit limitations]
+```
+
+### Profile fields
+
+| Field | Meaning | Why it matters |
+| --- | --- | --- |
+| `profile_id` | Stable profile identifier | Configuration and diagnostics can refer to an exact profile rather than an ambiguous provider name. |
+| `provider` and `provider_id` | Provider identity | The profile can be joined to the existing provider discovery and factory APIs. |
+| `feature` and `compiled` | Build feature and availability | A host can show known profiles separately from profiles available in this binary. |
+| `protocol` and `transport` | Wire encoding and session stack | Operators can verify that the selected endpoint matches the implementation. |
+| `specification_version` | Contract or specification revision | Protocol revisions can change message layouts and semantics even when the provider name is unchanged. |
+| `quality` | Conservative implementation maturity | A profile does not appear production-ready merely because it is listed. |
+| `supported_message_types` | Message identifiers currently understood | Hosts can reject an incompatible configuration before opening a session. |
+| `unknown_message_policy` | Reject, skip, or preserve behavior | Forward-compatible messages must not be silently mistaken for supported semantics. |
+| `sequence_domain` | Scope of sequence numbers | A channel, instrument, or session sequence must not be compared as if it had another scope. |
+| `wire_timestamp_unit` | Source timestamp unit before canonical conversion | The profile identifies the exact integer conversion expected by the decoder. |
+| `wire_price_decimal_places` and `wire_size_decimal_places` | Source decimal precision | Fixed-point normalization can be checked against the venue contract without floating-point assumptions. |
+| `supports_snapshot_recovery` | Adapter can invoke a documented snapshot/retransmission path | Gap detection alone is not advertised as recovery. |
+| `supports_replay` | Profile-specific deterministic replay exists | Incident reproduction and certification tests can be tied to the same profile. |
+| `evidence` | Non-secret references supporting claims | Reviewers can trace a capability to a specification, fixture, conformance result, benchmark, or observation. |
+| `limitations` | Explicit known boundaries | Hosts and operators see what the descriptor does not promise. |
+
+`wire_*` fields describe the provider representation, not the normalized
+Orderflow representation. A `None` value means that the profile is already
+using normalized values, the provider does not define a fixed decimal scale, or
+the current implementation has not established the value. It is safer to leave
+an unknown scale unset than to invent a conversion factor.
+
+### Evidence is not certification
+
+`AdapterEvidence` deliberately stores references and short summaries rather
+than credentials, tokens, captured private messages, or claims that cannot be
+verified. `AdapterEvidenceKind` distinguishes the type of support:
+
+- `Specification` points to the provider or standards-body wire contract.
+- `FixtureReplay` points to deterministic raw fixtures or parser replay tests.
+- `Conformance` points to a certification or conformance result.
+- `Benchmark` points to measured throughput, latency, or allocation evidence.
+- `ProductionObservation` points to an operator-owned record of observed
+  behavior for a specific deployment and profile.
+
+An empty evidence list is meaningful. It means the repository has not attached
+an evidence artifact for that claim; it does not mean the venue has no
+specification. The descriptor's `quality` and `limitations` remain the source
+of the conservative readiness message.
+
+### Querying profiles
+
+Use `adapter_profile_descriptors()` when a UI or tool needs the complete
+registry, including profiles that are known but feature-disabled. Use
+`compiled_adapter_profile_descriptors()` when presenting choices that this
+binary can actually construct. Use `describe_adapter_profile()` when a config
+file names one profile and the host needs deterministic validation before
+factory creation.
+
+```rust
+use of_adapters::{describe_adapter_profile, AdapterEvidenceKind};
+
+let profile = describe_adapter_profile("binance-json-websocket-market")
+    .expect("profile id is stable and known");
+
+assert!(profile.compiled == cfg!(feature = "binance"));
+assert!(profile.supports_message_type("depthUpdate"));
+assert_eq!(profile.wire_price_decimal_places, Some(6));
+assert!(profile.has_evidence(AdapterEvidenceKind::FixtureReplay));
+assert!(!profile.supports_snapshot_recovery);
+```
+
+The lookup is a control-plane operation and returns an owned descriptor clone
+so callers can retain it independently of the static registry. The registry
+does not grant credentials or bypass provider entitlements. A venue integration
+still needs its own endpoint, authentication, symbol mapping, session rules,
+recovery implementation, and operator validation.
+
+### Profile authoring rules
+
+When adding a profile, keep the descriptor next to the adapter registry and
+make each claim traceable:
+
+1. Pin the exact wire specification or internal contract revision.
+2. List only message identifiers that the current decoder validates and maps.
+3. State the unknown-message policy implemented by the codec.
+4. Identify sequence scope and source timestamp/decimal units, or leave them
+   unset when the contract does not establish them.
+5. Set `supports_snapshot_recovery` only when the adapter can execute the
+   recovery path, not merely because gap detection exists.
+6. Add fixture, conformance, benchmark, or production evidence as it becomes
+   available; never use the field to store secrets.
+7. Add a test for stable identity, feature compilation, message coverage, and
+   every capability claim that could affect startup behavior.
+
+The registry currently includes conservative profiles for the normalized mock
+adapter, the Rithmic JSON bridge scaffold, the CQG WebAPI protobuf adapter, and
+the Binance JSON WebSocket market stream. It does not claim to cover every API
+or endpoint offered by those providers. For example, the Binance profile
+records millisecond timestamps and fixed decimal metadata for the implemented
+market stream, but its current `supports_snapshot_recovery` value is `false`
+because the adapter detects continuity gaps while snapshot acquisition remains
+a host/provider integration responsibility.
+
+For protocol work, the profile should be reviewed together with the exact venue
+specification. Nasdaq TotalView-ITCH, for example, defines its own binary
+message and transport contracts; FIX Orchestra similarly models machine-
+readable rules of engagement for FIX implementations. These external contracts
+are evidence inputs for a future venue profile, not assumptions that the
+generic registry can infer.
 
 Current provider notes:
 

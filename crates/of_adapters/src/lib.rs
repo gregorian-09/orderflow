@@ -26,6 +26,8 @@ mod message_policy;
 mod mock;
 #[path = "normalization.rs"]
 mod normalization;
+#[path = "profile.rs"]
+mod profile;
 #[path = "recovery.rs"]
 mod recovery;
 #[path = "sequence.rs"]
@@ -47,6 +49,7 @@ pub use framing::*;
 pub use message_policy::*;
 pub use mock::*;
 pub use normalization::*;
+pub use profile::*;
 pub use recovery::*;
 pub use sequence::*;
 pub use status::*;
