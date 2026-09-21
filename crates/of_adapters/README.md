@@ -19,6 +19,8 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
   [`DatagramBatchError`]
 - Message policy: [`MessagePolicy`], [`MessageLengthRule`],
   [`MessageDisposition`], [`UnknownMessagePolicy`]
+- Recovery: [`RecoveryController`], [`RecoveryState`],
+  [`RecoveryDecision`], [`RecoveryError`]
 - Sequence foundation: [`SequenceDomain`], [`SequenceTracker`],
   [`SequenceObservation`]
 - Discovery: [`AdapterDescriptor`], [`AdapterQualityLevel`],
@@ -60,6 +62,9 @@ What changes for adapter authors:
 - binary profiles can use [`MessagePolicy`] to validate per-message payload
   bounds and make unknown-message handling an explicit reject, skip, or
   preserve decision.
+- snapshot/incremental profiles can use [`RecoveryController`] to make the
+  initial snapshot barrier, gap detection, bounded buffering, replay, and
+  live-readiness transition explicit.
 
 Version policy:
 
@@ -86,6 +91,11 @@ Public types:
 - [`AdapterDescriptor`]
 - [`AdapterConfig`]
 - [`CredentialsRef`]
+- [`RecoveryController`]
+- [`RecoveryState`]
+- [`RecoveryOperation`]
+- [`RecoveryDecision`]
+- [`RecoveryError`]
 - [`MockAdapter`]
 
 Public functions and methods:
@@ -211,6 +221,91 @@ Tokio, JSON, and persistence. They can be used by a synchronous poll adapter,
 an externally managed async transport, a replay tool, or a future ITCH/SBE
 profile. They do not make a gap safe by themselves; the profile still owns the
 venue-specific retransmission, snapshot, or fail-closed recovery action.
+
+## Snapshot and Incremental Recovery
+
+Many order-book feeds do not become trustworthy merely because a socket is
+connected. The consumer first needs an authoritative snapshot, then a
+contiguous sequence of incremental updates that starts immediately after the
+snapshot boundary. A missing packet, a reconnect without a fresh book, or an
+incremental received before the snapshot can otherwise produce a book that
+looks valid while representing a state the venue never published.
+
+[`RecoveryController`] provides the control-plane state machine for this
+barrier. It is intentionally separate from transport and payload storage. The
+controller records the sequence domain, the last accepted sequence, the
+number of incrementals awaiting replay, and a configured maximum. The adapter
+or runtime retains the associated decoded messages in its own bounded storage.
+This keeps the shared primitive allocation-free and lets each venue choose the
+right payload representation, such as a fixed slot array, an arena owned by a
+session, or a replay file offset.
+
+The states have operational meaning:
+
+| State | Meaning | Accepted work |
+| --- | --- | --- |
+| `AwaitingSnapshot` | No trusted book boundary is installed. | Buffer incrementals or install a verified snapshot. |
+| `Live` | The last accepted sequence is a contiguous book boundary. | Apply contiguous updates; classify duplicates, older values, and gaps. |
+| `GapDetected` | An update skipped the next expected sequence. | Request a snapshot and retain bounded input. |
+| `Replaying` | A snapshot is installed and retained incrementals are being reapplied. | Apply only contiguous replay input, then complete replay. |
+| `Failed` | The configured buffer was exceeded or the sequence domain exhausted. | Reset explicitly before accepting new input. |
+
+The normal flow is `AwaitingSnapshot -> Replaying -> Live`. A live gap moves
+to `GapDetected`; the adapter requests a snapshot, transitions to
+`AwaitingSnapshot`, installs the verified snapshot, replays retained
+incrementals, and calls `complete_replay` only when the retained count reaches
+zero. A full buffer fails closed. It does not silently discard the oldest
+update, because doing that would make the resulting book unknowable.
+
+```rust
+use of_adapters::{
+    RecoveryController, RecoveryDecision, RecoveryState, SequenceDomain,
+    SequenceObservation,
+};
+
+let mut recovery = RecoveryController::new(SequenceDomain::Channel, 1024)?;
+
+// Messages received before the first snapshot are retained by the caller.
+let first = recovery.observe_incremental(101)?;
+assert!(matches!(
+    first,
+    RecoveryDecision::Buffered {
+        sequence: 101,
+        buffered: 1
+    }
+));
+
+// The venue's snapshot says that sequence 100 is already represented.
+recovery.install_snapshot(100)?;
+assert_eq!(recovery.state(), RecoveryState::Replaying);
+
+// The caller now decodes and replays its retained message for sequence 101.
+assert!(matches!(
+    recovery.observe_incremental(101)?,
+    RecoveryDecision::Applied(SequenceObservation::Next { received: 101 })
+));
+recovery.complete_replay()?;
+assert_eq!(recovery.state(), RecoveryState::Live);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+`observe_incremental` never stores the payload and never advances past a gap,
+duplicate, older value, or exhausted sequence. `Buffered` and `Gap` decisions
+tell the caller which sequence must be retained. While `Replaying`, a
+contiguous observation decrements the controller's pending count; therefore
+the caller must feed retained messages in sequence and must not call
+`complete_replay` while any retained message remains. `Duplicate` and
+`OutOfOrder` are reported without triggering a snapshot by default because
+they do not prove that a sequence range is missing. A venue profile may still
+escalate them according to its own contract.
+
+`mark_live` is an explicit escape hatch for feeds whose initial stream is
+already an authoritative boundary and does not provide a separate snapshot.
+It must not be used to bypass a detected gap. `reset` returns a failed or
+completed controller to the initial snapshot barrier. All transitions return a
+typed [`RecoveryError`] when the caller attempts an operation that is unsafe
+for the current state, making accidental readiness promotion visible in tests
+and operational logs.
 
 ## Incremental Length-Prefixed Framing
 
