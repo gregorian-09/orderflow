@@ -37,6 +37,8 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
   [`compiled_adapter_profile_descriptors`], [`describe_adapter_profile`]
 - Optional Nasdaq codec: `NasdaqItch5Codec`, `ItchMessage`, `decode_itch5`,
   `itch5_message_length`
+- Optional Nasdaq GLIMPSE codec: `NasdaqGlimpse5Codec`, `ItchGlimpseMessage`,
+  `ItchGlimpseDecodeError`, `decode_glimpse5`
 - Optional Nasdaq directory: `ItchStockLocateDirectory`, `ItchInstrument`,
   `ItchDirectoryError`
 - Optional Nasdaq order state: `ItchOrderBook`, `ItchOrder`,
@@ -178,6 +180,7 @@ Public types:
 - `ItchHeader`
 - `ItchMessage`
 - `NasdaqItch5Codec`
+- `ItchGlimpseDecodeError`, `ItchGlimpseMessage`, `NasdaqGlimpse5Codec`
 - `ItchSystemEvent`, `ItchStockDirectory`, `ItchStockTradingAction`
 - `ItchRegShoRestriction`, `ItchMarketParticipantPosition`
 - `ItchMwcbDeclineLevel`, `ItchMwcbStatus`
@@ -232,6 +235,7 @@ Public functions and methods:
 - [`describe_adapter_profile`]
 - `decode_itch5`
 - `itch5_message_length`
+- `decode_glimpse5`
 - `ItchInstrument::stock`, `ItchInstrument::symbol`,
   `ItchInstrument::issue_sub_type`
 - `ItchStockLocateDirectory::new`, `capacity`, `len`, `is_empty`, `get`,
@@ -372,6 +376,58 @@ sequence tracking, GLIMPSE or retransmission recovery, stock-directory
 management, order-level state, and canonical event emission are separate
 layers. Keeping those layers separate prevents a valid payload from being
 mistaken for a ready market-data feed.
+
+### Nasdaq GLIMPSE 5.0 snapshot payloads
+
+The optional GLIMPSE codec is enabled by the same `nasdaq_itch` feature. Nasdaq
+documents GLIMPSE as a point-to-point SoupBinTCP complement to TotalView-ITCH:
+the snapshot stream uses the regular ITCH message layouts and ends with a
+`G` Snapshot message. The `G` payload is one byte of message type followed by
+20 ASCII decimal digits. Those digits identify the last TotalView-ITCH
+sequence represented when the snapshot was taken; they are not a new live
+sequence to apply as an incremental.
+
+`decode_glimpse5` recognizes `G` and delegates every other message to
+`decode_itch5`. It returns `ItchGlimpseMessage::Itch` for borrowed regular
+messages and `ItchGlimpseMessage::SnapshotEnd { sequence }` for the terminal
+marker. The decoder does not allocate, request a snapshot, log in, or own a
+socket. A caller can therefore use it with the existing `SoupBinTcpFramer`, a
+replay file, or a certification fixture while retaining its own credentials and
+TLS policy.
+
+```rust,ignore
+use of_adapters::{decode_glimpse5, ItchGlimpseMessage, ItchOrderBookSnapshot};
+
+fn consume_glimpse_payload(
+    snapshot: &mut ItchOrderBookSnapshot,
+    payload: &[u8],
+) -> Result<Option<u64>, Box<dyn std::error::Error>> {
+    match decode_glimpse5(payload)? {
+        ItchGlimpseMessage::Itch(message) => {
+            // Directory and administrative messages are routed to their own
+            // state machines. The order snapshot retains only A/F messages.
+            if matches!(
+                message,
+                of_adapters::ItchMessage::AddOrder(_)
+                    | of_adapters::ItchMessage::AddOrderWithMpid(_)
+            ) {
+                snapshot.push_message(&message)?;
+            }
+            Ok(None)
+        }
+        ItchGlimpseMessage::SnapshotEnd { sequence } => Ok(Some(sequence)),
+    }
+}
+```
+
+The host must reject any snapshot that never produces `SnapshotEnd`, verify
+that its directory and order entries belong to the same provider snapshot,
+install the completed [`ItchOrderBookSnapshot`] atomically, and pass the
+reported sequence to [`RecoveryController`] before replaying retained
+incrementals. The codec intentionally does not silently apply non-order
+messages to the order table or declare the feed live. Those decisions require
+the venue's complete recovery procedure and remain auditable at the host
+composition boundary.
 
 ### Message coverage
 

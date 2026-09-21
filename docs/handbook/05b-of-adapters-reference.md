@@ -28,6 +28,9 @@ normalized `BookUpdate` and `TradePrint` events.
 | `ItchHeader` | struct | Common ITCH message type, locate, tracking, and timestamp fields |
 | `ItchMessage` | enum | Borrowed typed view of one ITCH payload message |
 | `NasdaqItch5Codec` | struct | Stateless decoder for the pinned ITCH 5.0 payload contract |
+| `ItchGlimpseDecodeError` | enum | Fail-closed GLIMPSE snapshot payload validation error |
+| `ItchGlimpseMessage` | enum | Borrowed ITCH message or terminal snapshot boundary |
+| `NasdaqGlimpse5Codec` | struct | Stateless decoder for GLIMPSE 5.0 payloads |
 | `ItchInstrument` | struct | Copied day-scoped instrument metadata keyed by stock-locate |
 | `ItchDirectoryError` | enum | Invalid locate or non-directory update failure |
 | `ItchStockLocateDirectory` | struct | Preallocated day/session stock-locate mapping |
@@ -466,6 +469,51 @@ borrow the input for the lifetime of the returned message and perform no
 filesystem, network, JSON, or floating-point work. `itch5_message_length` is a
 constant-time lookup for a type byte and returns `None` rather than guessing an
 unknown message's size.
+
+### `ItchGlimpseMessage` and `NasdaqGlimpse5Codec`
+
+Nasdaq GLIMPSE 5.0 is the point-to-point snapshot complement to TotalView-ITCH.
+The regular snapshot messages use the same ITCH layouts, while the terminal
+`G` message contains one type byte followed by a 20-byte ASCII decimal
+sequence. That sequence is the last TotalView-ITCH sequence represented by the
+snapshot at the provider's snapshot boundary.
+
+`decode_glimpse5` recognizes this one additional message and delegates every
+other payload to `decode_itch5`. `ItchGlimpseMessage::Itch` therefore preserves
+the same borrowed lifetime and typed message semantics as the regular codec.
+`ItchGlimpseMessage::SnapshotEnd { sequence }` carries the parsed boundary.
+`is_snapshot_end`, `snapshot_sequence`, and `as_itch` are constant-time helpers
+for dispatch code. `NasdaqGlimpse5Codec` is a zero-sized wrapper with the same
+behavior for callers that inject codecs into a composition object.
+
+The decoder rejects a short or long `G`, non-digit sequence bytes, and decimal
+overflow. It performs no allocation, does not request the snapshot, and does
+not authenticate a SoupBinTCP connection. The caller still owns the framer,
+credentials, TLS policy, snapshot completeness check, directory handling, and
+order-book installation.
+
+```rust,ignore
+use of_adapters::{decode_glimpse5, ItchGlimpseMessage};
+
+fn observe_snapshot_payload(payload: &[u8]) -> Result<Option<u64>, Box<dyn std::error::Error>> {
+    match decode_glimpse5(payload)? {
+        ItchGlimpseMessage::Itch(message) => {
+            // Route A/F messages to ItchOrderBookSnapshot and R messages to
+            // ItchStockLocateDirectory. Other valid messages belong to their
+            // own ledger or control-plane policy.
+            let _ = message.message_type();
+            Ok(None)
+        }
+        ItchGlimpseMessage::SnapshotEnd { sequence } => Ok(Some(sequence)),
+    }
+}
+```
+
+The `G` sequence is not itself the next live sequence. A host should verify
+that the snapshot ended, install its copied orders atomically, call
+`RecoveryController::install_snapshot(sequence)`, and replay retained
+incrementals starting at the following sequence. This ordering is explicit so
+the decoder cannot accidentally declare a partial snapshot ready.
 
 ### `ItchStockLocateDirectory` and `ItchInstrument`
 
