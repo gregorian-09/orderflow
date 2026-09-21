@@ -39,6 +39,8 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
   `itch5_message_length`
 - Optional Nasdaq directory: `ItchStockLocateDirectory`, `ItchInstrument`,
   `ItchDirectoryError`
+- Optional Nasdaq order state: `ItchOrderBook`, `ItchOrder`,
+  `ItchOrderBookUpdate`, `ItchOrderBookError`
 
 ## New In 0.5.0
 
@@ -95,6 +97,11 @@ What changes for adapter authors:
   for decoded `R` Stock Directory messages. It replaces entries in place, keeps
   the day/session boundary explicit, and does not claim that a locate code is a
   permanent symbol identity.
+- the same `nasdaq_itch` feature provides a fixed-capacity displayed-order
+  state table. It applies `A`/`F` adds, cumulative `E`/`C` executions, `X`
+  cancellations, `D` deletions, and `U` replacements without growing or
+  allocating on the message path; unsupported administrative and trade
+  messages are rejected rather than silently applied to book state.
 - the opt-in `soupbintcp` feature provides a bounded SoupBinTCP 3.0 envelope
   framer, fixed-width login codec, and synchronous session state machine. It
   owns no socket, credentials, reconnect timer, or higher-level message codec.
@@ -142,6 +149,8 @@ Public types:
 - `ItchTrade`, `ItchCrossTrade`, `ItchBrokenTrade`
 - `ItchNoii`, `ItchRpii`
 - `ItchInstrument`, `ItchDirectoryError`, `ItchStockLocateDirectory`
+- `ItchOrderSide`, `ItchOrder`, `ItchOrderBookConfigError`
+- `ItchOrderBookError`, `ItchOrderBookUpdate`, `ItchOrderBook`
 - `SoupBinTcpPacketType`, `SoupBinTcpDecodeError`, `SoupBinTcpEncodeError`
 - `SoupBinTcpPacket`, `SoupBinTcpFramer`, `SoupBinTcpLoginRequest`
 - `SoupBinTcpLoginAccepted`, `SoupBinTcpLoginRejected`,
@@ -181,6 +190,10 @@ Public functions and methods:
   `ItchInstrument::issue_sub_type`
 - `ItchStockLocateDirectory::new`, `capacity`, `len`, `is_empty`, `get`,
   `contains`, `iter`, `apply`, `apply_message`, `remove`, `reset`
+- `ItchOrderSide::from_byte`, `ItchOrderSide::as_byte`
+- `ItchOrder::side`, `ItchOrder::symbol`, `ItchOrder::attribution`
+- `ItchOrderBook::new`, `capacity`, `len`, `is_empty`, `get`, `contains`,
+  `iter`, `apply_message`, `remove`, `reset`
 - `encode_soupbintcp_packet`
 - `encode_moldupd64_packet`
 - `encode_moldupd64_control`
@@ -445,6 +458,91 @@ delivery, sequence/recovery policy, an order-level state machine, and an
 explicit canonical-symbol registry. This separation keeps the directory
 reusable for replay and certification tooling and prevents a metadata update
 from being mistaken for a market-data event.
+
+### Fixed-capacity displayed-order state
+
+The ITCH payload decoder produces typed messages, but decoding alone does not
+reconstruct a displayed book. `ItchOrderBook` is the next stateful layer: it
+owns the current state of each displayed order identified by its day-unique
+order reference. It uses an open-addressed table with caller-selected,
+power-of-two capacity. The table is allocated once by `new`; probing,
+replacement, execution, cancellation, deletion, lookup, and reset do not
+allocate or use a general-purpose map.
+
+The capacity is a deliberate operational limit. Select it from the venue's
+maximum expected live displayed-order count with headroom for a burst. When no
+slot is available, `CapacityExceeded` is returned and the previous state is
+left unchanged. A profile must treat that as a readiness failure or trigger a
+controlled rebuild; silently evicting an order would make every subsequent
+book result unverifiable.
+
+The lifecycle rules follow the official Nasdaq specification:
+
+| ITCH message | State transition | Result |
+| --- | --- | --- |
+| `A` / `F` | Insert a new displayed order. | `Added` with copied symbol, side, price, quantity, locate, and optional MPID. |
+| `E` | Reduce displayed quantity at the original price. | `Executed` with match number and remaining quantity. |
+| `C` | Reduce displayed quantity at an execution price. | `Executed` preserving execution price and printable flag. |
+| `X` | Reduce displayed quantity because of a partial cancel. | `Canceled` with remaining quantity. |
+| `D` | Remove all remaining displayed quantity. | `Deleted` with the final order state. |
+| `U` | Retire the old reference and install the new reference. | `Replaced`, retaining side, symbol, and attribution. |
+
+Execution and cancellation quantities are cumulative only through the state
+transition: the table subtracts each accepted message from the current
+quantity, rejects zero or excessive reductions, and removes the order exactly
+when the remaining quantity reaches zero. A locate mismatch is also rejected,
+so a malformed cross-symbol update cannot mutate an order that happens to
+share a reference value in a corrupted input stream. Adds reject zero locate,
+zero quantity, invalid side bytes, duplicate references, and malformed public
+field widths.
+
+```rust,ignore
+use of_adapters::itch::{decode_itch5, ItchMessage};
+use of_adapters::{ItchOrderBook, ItchOrderBookUpdate};
+
+fn apply_itch_frame(
+    book: &mut ItchOrderBook,
+    payload: &[u8],
+) -> Result<ItchOrderBookUpdate, Box<dyn std::error::Error>> {
+    let message = decode_itch5(payload)?;
+    Ok(book.apply_message(&message)?)
+}
+
+fn inspect_order(book: &ItchOrderBook, reference: u64) {
+    if let Some(order) = book.get(reference) {
+        println!(
+            "{} {:?} {} @ {}",
+            order.order_reference_number,
+            order.side(),
+            order.shares,
+            order.price
+        );
+    }
+}
+```
+
+`ItchOrder` copies the fixed-width fields because a decoded message borrows a
+transport buffer. Its `shares` field always means current displayed shares;
+the original add quantity is intentionally not retained as a second mutable
+truth. `symbol()` trims only right-padding spaces, and `attribution()` returns
+an MPID only for `F` orders. `ItchOrderBookUpdate` carries the exact accepted
+transition so a higher layer can update price-level aggregates, execution
+statistics, audit records, or a replay checksum without rereading the table.
+
+`P` non-cross trades, `Q` cross trades, `B` broken trades, directory messages,
+and administrative messages are rejected by `apply_message`. Nasdaq documents
+that non-cross trade messages do not change the displayed book and broken
+trades are final execution-history corrections rather than order restoration.
+Those messages belong in a separate execution/trade ledger. Keeping that
+ledger separate avoids the dangerous assumption that every trade print can be
+applied as a displayed-order mutation.
+
+The order table is still not a complete venue adapter. It does not aggregate
+price levels, maintain FIFO queues after a replace, join a locate to a
+canonical `SymbolId`, infer trade aggressor side, or declare snapshot
+readiness. Compose it with the directory, transport sequence tracker, bounded
+recovery controller, and a venue-specific event projection before emitting
+normalized Orderflow events.
 
 ## Canonical Timestamp and Fixed-Point Normalization
 

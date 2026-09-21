@@ -31,6 +31,12 @@ normalized `BookUpdate` and `TradePrint` events.
 | `ItchInstrument` | struct | Copied day-scoped instrument metadata keyed by stock-locate |
 | `ItchDirectoryError` | enum | Invalid locate or non-directory update failure |
 | `ItchStockLocateDirectory` | struct | Preallocated day/session stock-locate mapping |
+| `ItchOrderSide` | enum | Typed Nasdaq buy or sell indicator |
+| `ItchOrder` | struct | Copied current displayed-order state |
+| `ItchOrderBookConfigError` | enum | Invalid fixed order-table capacity |
+| `ItchOrderBookError` | enum | Fail-closed order-state transition error |
+| `ItchOrderBookUpdate` | enum | Accepted add, execution, cancel, delete, or replace transition |
+| `ItchOrderBook` | struct | Fixed-capacity displayed-order state table |
 | `SoupBinTcpPacketType` | enum | SoupBinTCP 3.0 packet identifier, including unknown extensions |
 | `SoupBinTcpDecodeError` | enum | Fail-closed framing and typed-packet validation error |
 | `SoupBinTcpEncodeError` | enum | Bounded output, field-width, and ASCII encoding error |
@@ -513,6 +519,88 @@ and recovery controls, order-level state, and a separately configured symbol
 registry. Keeping those responsibilities separate makes the directory useful
 for live sessions, deterministic replay, and certification fixtures without
 adding hidden allocation or semantic guesses to the payload decoder.
+
+### `ItchOrderBook` and displayed-order state
+
+The payload codec provides a borrowed message view and the directory provides
+the day-specific locate metadata. Neither one reconstructs the displayed
+order book. `ItchOrderBook` is the bounded state layer that owns one copied
+record per active Nasdaq displayed order, indexed by its day-unique order
+reference number.
+
+The implementation uses a power-of-two open-addressed table. `new(capacity)`
+allocates the table once and rejects zero or non-power-of-two capacities. The
+caller chooses the capacity from the venue's expected maximum live order
+count with burst headroom. Every subsequent lookup and transition uses
+bounded linear probing. There is no `HashMap` growth, per-message allocation,
+or hidden eviction on the feed path. `CapacityExceeded` is an explicit error;
+it is never converted into removal of an unrelated order.
+
+`ItchOrder` is an owned copy of the fields needed to continue tracking an
+order after the transport buffer is reused. Its `shares` field is the current
+displayed quantity. Its `stock` and `attribution` fields preserve the exact
+fixed-width wire values, while `symbol()` removes only trailing ASCII spaces
+and `attribution()` reports whether the original add used MPID attribution.
+`ItchOrderSide` converts the raw `B`/`S` field to a typed value without
+changing the stored wire byte.
+
+The state transitions are:
+
+| Message | Transition | Validation |
+| --- | --- | --- |
+| `A` / `F` | Insert an order with its initial displayed quantity. | Locate must be nonzero, side must be `B` or `S`, quantity must be nonzero, references must be unique, and fixed fields must have their documented widths. |
+| `E` | Subtract executed shares at the displayed price. | The order must exist, the locate must match, and the reduction cannot exceed current shares. |
+| `C` | Subtract executed shares and preserve execution price/printability. | The same order, locate, and quantity checks apply. |
+| `X` | Subtract canceled shares. | Zero and excessive reductions are rejected. |
+| `D` | Remove all remaining shares. | The order and locate must match. |
+| `U` | Replace the old reference with a new reference and new quantity/price. | The old order must exist, the new reference must be unused, and the transition is atomic. |
+
+When an execution or cancellation reaches zero, the order is removed and the
+returned `ItchOrderBookUpdate` reports zero remaining shares. When a replace is
+accepted, side, symbol, locate, and MPID attribution are retained from the
+old order because Nasdaq does not include those fields in the replace message.
+If the new reference is already active, the old order remains untouched.
+
+```rust,ignore
+use of_adapters::itch::decode_itch5;
+use of_adapters::{ItchOrderBook, ItchOrderBookUpdate};
+
+fn apply_frame(
+    book: &mut ItchOrderBook,
+    payload: &[u8],
+) -> Result<ItchOrderBookUpdate, Box<dyn std::error::Error>> {
+    let message = decode_itch5(payload)?;
+    Ok(book.apply_message(&message)?)
+}
+
+fn inspect(book: &ItchOrderBook, reference: u64) {
+    if let Some(order) = book.get(reference) {
+        println!(
+            "order={} side={:?} shares={} price={}",
+            order.order_reference_number,
+            order.side(),
+            order.shares,
+            order.price
+        );
+    }
+}
+```
+
+`apply_message` accepts only `A`, `F`, `E`, `C`, `X`, `D`, and `U`. It returns
+`UnsupportedMessageType` for directory, administrative, trade, cross-trade,
+and broken-trade messages. This is intentional. Nasdaq documents that `P`
+non-cross trades do not alter the displayed book and that `B` broken trades
+are final execution-history corrections, not instructions to restore an order.
+Those messages belong in a separate trade or execution ledger; applying them
+to this table would create a false displayed state.
+
+The order table does not aggregate price levels, infer aggressor side, join a
+locate to a canonical `SymbolId`, maintain a venue snapshot barrier, or emit
+normalized `BookUpdate` events. A production Nasdaq profile composes it with
+the stock-locate directory, SoupBinTCP or MoldUDP64 delivery, sequence and
+recovery controls, and a separately tested event projection. The explicit
+separation keeps hot-path ownership bounded and makes a malformed transition
+observable instead of silently degrading book correctness.
 
 ## Canonical Timestamp and Fixed-Point Normalization
 
