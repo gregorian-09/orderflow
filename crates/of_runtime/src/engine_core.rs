@@ -357,11 +357,15 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         Ok(())
     }
 
-    /// Stops runtime state and emits health transition.
+    /// Drains ready adapter events, then stops runtime state and emits a health transition.
+    ///
+    /// Events already available from the adapter are routed through the normal ingestion
+    /// path before new ingestion is disabled. The operation remains best effort because the
+    /// existing public signature does not return an error.
     pub fn stop(&mut self) {
-        self.started = false;
         let _ = self.audit_event("engine_stopping", "{\"draining\":true}");
-        // Drain remaining adapter events
+        // Drain while started so the normal ingestion path can process the
+        // final adapter events before the runtime rejects new input.
         let mut drain_buf = Vec::new();
         let _ = self.adapter.poll(&mut drain_buf);
         for event in drain_buf {
@@ -370,6 +374,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
                 RawEvent::Book(b) => self.ingest_book(b, DataQualityFlags::NONE),
             };
         }
+        self.started = false;
         self.update_health_state(DataQualityFlags::NONE);
         let details = format!("{{\"processed_events\":{}}}", self.processed_events);
         let _ = self.audit_event("engine_stopped", &details);

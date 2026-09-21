@@ -931,6 +931,58 @@ secret_env = "OF_STRICT_SECRET"
     }
 
     #[test]
+    fn stop_drains_adapter_events_before_disabling_runtime() {
+        let symbol = SymbolId {
+            venue: "CME".to_string(),
+            symbol: "ESM6".to_string(),
+        };
+        let mut adapter = MockAdapter::default();
+        adapter.push_event(RawEvent::Book(BookUpdate {
+            symbol: symbol.clone(),
+            side: Side::Bid,
+            level: 0,
+            price: 505000,
+            size: 12,
+            action: BookAction::Upsert,
+            sequence: 1,
+            ts_exchange_ns: 10,
+            ts_recv_ns: 11,
+        }));
+        adapter.push_event(RawEvent::Trade(TradePrint {
+            symbol: symbol.clone(),
+            price: 505000,
+            size: 3,
+            aggressor_side: Side::Ask,
+            sequence: 1,
+            ts_exchange_ns: 12,
+            ts_recv_ns: 13,
+        }));
+
+        let mut engine = Engine::new(
+            EngineConfig::default(),
+            adapter,
+            DeltaMomentumSignal::new(5),
+        );
+        engine.start().expect("start");
+        engine.subscribe(symbol.clone(), 10).expect("subscribe");
+
+        engine.stop();
+
+        assert_eq!(engine.last_events().len(), 1);
+        match &engine.last_events()[0] {
+            RawEvent::Trade(trade) => {
+                assert_eq!(trade.symbol, symbol);
+                assert_eq!(trade.price, 505000);
+                assert_eq!(trade.size, 3);
+            }
+            RawEvent::Book(_) => panic!("book event should have been replaced by the trade event"),
+        }
+        assert_eq!(engine.analytics_snapshot(&symbol).unwrap().delta, 3);
+        assert_eq!(engine.book_snapshot(&symbol).unwrap().bids[0].size, 12);
+        assert!(engine.health_json().contains("\"started\":false"));
+    }
+
+    #[test]
     fn circuit_breaker_opens_after_repeated_adapter_failures() {
         let symbol = SymbolId {
             venue: "CME".to_string(),
