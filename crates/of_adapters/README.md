@@ -31,6 +31,8 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
 - Protocol profiles: [`AdapterProfileDescriptor`], [`AdapterEvidence`],
   [`AdapterEvidenceKind`], [`adapter_profile_descriptors`],
   [`compiled_adapter_profile_descriptors`], [`describe_adapter_profile`]
+- Optional Nasdaq codec: `NasdaqItch5Codec`, `ItchMessage`, `decode_itch5`,
+  `itch5_message_length`
 
 ## New In 0.5.0
 
@@ -80,6 +82,9 @@ What changes for adapter authors:
   profiles under one provider and inspect transport, message coverage,
   sequence scope, wire precision, recovery support, and evidence without
   constructing a network session.
+- the opt-in `nasdaq_itch` feature provides a complete borrowed payload decoder
+  for the pinned Nasdaq TotalView-ITCH 5.0 message set; it does not silently
+  add a transport, order book, or recovery implementation.
 
 Version policy:
 
@@ -107,6 +112,19 @@ Public types:
 - [`AdapterEvidenceKind`]
 - [`AdapterEvidence`]
 - [`AdapterProfileDescriptor`]
+- `ItchMessageType`
+- `ItchDecodeError`
+- `ItchHeader`
+- `ItchMessage`
+- `NasdaqItch5Codec`
+- `ItchSystemEvent`, `ItchStockDirectory`, `ItchStockTradingAction`
+- `ItchRegShoRestriction`, `ItchMarketParticipantPosition`
+- `ItchMwcbDeclineLevel`, `ItchMwcbStatus`
+- `ItchIpoQuotingPeriodUpdate`, `ItchAddOrder`, `ItchAddOrderWithMpid`
+- `ItchOrderExecuted`, `ItchOrderExecutedWithPrice`
+- `ItchOrderCancel`, `ItchOrderDelete`, `ItchOrderReplace`
+- `ItchTrade`, `ItchCrossTrade`, `ItchBrokenTrade`
+- `ItchNoii`, `ItchRpii`
 - [`AdapterConfig`]
 - [`CredentialsRef`]
 - [`TimestampUnit`]
@@ -130,6 +148,8 @@ Public functions and methods:
 - [`adapter_profile_descriptors`]
 - [`compiled_adapter_profile_descriptors`]
 - [`describe_adapter_profile`]
+- `decode_itch5`
+- `itch5_message_length`
 - [`redact_adapter_endpoint`]
 - [`combine_timestamp_parts`]
 - [`parse_fixed_point`]
@@ -206,6 +226,128 @@ after it has checked the frame boundary. `BinaryDecodeError::UnexpectedEof`
 means that more bytes may be needed; `LengthOverflow` means the requested
 range cannot be represented; `InvalidValue` is for a complete field whose
 value violates a profile rule.
+
+## Nasdaq TotalView-ITCH 5.0 Payload Codec
+
+The optional `nasdaq_itch` feature provides `NasdaqItch5Codec`, a borrowed
+decoder for the complete Nasdaq TotalView-ITCH 5.0 payload message set. Enable
+it explicitly:
+
+```toml
+[dependencies]
+of_adapters = { version = "0.5", features = ["nasdaq_itch"] }
+```
+
+The codec is pinned to the official [Nasdaq TotalView-ITCH 5.0
+specification](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHSpecification_5.0.pdf).
+The specification defines a sequence of variable-length binary messages,
+big-endian integer fields, ASCII fields padded with spaces, nanoseconds since
+midnight timestamps, and fixed-point prices. `decode_itch5` checks the first
+message byte, requires the exact message length, reads all numeric values in
+network byte order, and returns borrowed slices for symbols, MPIDs, reasons,
+and attribution fields.
+
+The module intentionally ends at the payload boundary:
+
+```mermaid
+flowchart LR
+    Bytes[Complete ITCH payload] --> Codec[NasdaqItch5Codec]
+    Codec --> View[Borrowed ItchMessage view]
+    View --> Session[SoupBinTCP or MoldUDP64 session]
+    Session --> Sequence[Sequence and recovery policy]
+    Sequence --> Book[Venue book and symbol mapping]
+    Book --> Events[Normalized BookUpdate or TradePrint]
+```
+
+A successful decode does not prove that the message arrived in sequence, that
+the stock-locate code is mapped for the current trading day, or that a local
+book is synchronized. SoupBinTCP and MoldUDP64 delivery, packet/application
+sequence tracking, GLIMPSE or retransmission recovery, stock-directory
+management, order-level state, and canonical event emission are separate
+layers. Keeping those layers separate prevents a valid payload from being
+mistaken for a ready market-data feed.
+
+### Message coverage
+
+`ItchMessageType` maps the 20 message identifiers documented by ITCH 5.0:
+
+| Type | Rust variant | Meaning | Exact bytes |
+| --- | --- | --- | ---: |
+| `S` | `SystemEvent` | Feed and market lifecycle event | 12 |
+| `R` | `StockDirectory` | Instrument and listing metadata | 39 |
+| `H` | `StockTradingAction` | Halt, pause, quotation, or trading state | 26 |
+| `Y` | `RegShoRestriction` | Regulation SHO restriction status | 20 |
+| `L` | `MarketParticipantPosition` | MPID status and market-maker attributes | 26 |
+| `V` | `MwcbDeclineLevel` | Market-wide circuit-breaker levels | 35 |
+| `W` | `MwcbStatus` | Market-wide circuit-breaker breach | 12 |
+| `K` | `IpoQuotingPeriodUpdate` | IPO quotation release timing and price | 28 |
+| `A` | `AddOrder` | Displayable order without attribution | 36 |
+| `F` | `AddOrderWithMpid` | Displayable order with MPID attribution | 40 |
+| `E` | `OrderExecuted` | Execution at the displayed price | 31 |
+| `C` | `OrderExecutedWithPrice` | Execution with printable flag and price | 36 |
+| `X` | `OrderCancel` | Partial displayed-quantity cancellation | 23 |
+| `D` | `OrderDelete` | Full displayed-order deletion | 19 |
+| `U` | `OrderReplace` | Cancel-replace with a new order reference | 35 |
+| `P` | `Trade` | Non-cross trade print | 44 |
+| `Q` | `CrossTrade` | Opening, closing, IPO, or halted cross | 40 |
+| `B` | `BrokenTrade` | Previously published execution break | 19 |
+| `I` | `Noii` | Net order imbalance indicator | 50 |
+| `N` | `Rpii` | Retail price improvement indication | 20 |
+
+The decoder returns raw one-byte code fields for venue-defined flags. This is
+intentional: the payload codec validates structure and ASCII representation,
+while the venue profile decides whether a code is known, actionable, reserved,
+or safe to ignore. That allows a caller to preserve a newly introduced code in
+capture/replay without silently assigning it an incorrect meaning.
+
+### Decoding a message
+
+```rust,ignore
+// Requires the `nasdaq_itch` Cargo feature.
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    use of_adapters::{decode_itch5, ItchMessage};
+
+    let mut frame = vec![0_u8; 36];
+    frame[0] = b'A';
+    frame[1..5].copy_from_slice(&[0, 7, 0, 8]);
+    frame[5..11].copy_from_slice(&[0, 0, 0, 1, 2, 3]);
+    frame[11..19].copy_from_slice(&42_u64.to_be_bytes());
+    frame[19] = b'B';
+    frame[20..24].copy_from_slice(&100_u32.to_be_bytes());
+    frame[24..32].copy_from_slice(b"AAPL    ");
+    frame[32..36].copy_from_slice(&1_234_500_u32.to_be_bytes());
+
+    let message = decode_itch5(&frame)?;
+    let ItchMessage::AddOrder(add) = message else {
+        unreachable!("message type was set to A");
+    };
+    assert_eq!(add.order_reference_number, 42);
+    assert_eq!(add.stock, b"AAPL    ");
+    assert_eq!(add.price, 1_234_500);
+    Ok(())
+}
+```
+
+`ItchHeader::timestamp_ns` is the provider's nanoseconds-since-midnight value;
+it is not a Unix timestamp and must be combined with a trading-date policy by
+the session/profile layer. Prices are returned as unsigned wire integers. A
+price field documented as `Price (4)` therefore represents `raw / 10_000`, but
+the codec does not convert it to floating point or select a global tick size.
+The caller can use the shared fixed-point primitives after it has selected the
+instrument's normalization policy.
+
+`ItchDecodeError::InvalidLength` is fail-closed and exact. A stream framer
+should establish one complete payload before calling the codec; a truncated
+stream unit is a framing/incomplete-input event, not an unknown ITCH message.
+`ItchDecodeError::UnknownMessageType` allows the session to apply the profile's
+unknown-message policy. `NonAscii` rejects malformed alpha fields without
+allocating a replacement string.
+
+`itch5_message_length` is useful when a higher-level batch parser has already
+read the type byte and needs to validate a bounded message slice. It returns
+`None` for an unknown type and never guesses a length. `ItchMessage::header`
+and `ItchMessage::message_type` expose common metadata without reparsing the
+borrowed payload.
 
 ## Canonical Timestamp and Fixed-Point Normalization
 
@@ -605,6 +747,8 @@ The crate is built around a feature-gated provider model:
 
 - Always available: `Mock` provider
 - Optional: `Rithmic`, `CQG`, `Binance` (enable via Cargo features)
+- Optional protocol codec: `nasdaq_itch` (payload decoding only; enable via
+  Cargo feature)
 
 This keeps the default build deterministic while allowing production adapters where needed.
 

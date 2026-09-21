@@ -23,6 +23,11 @@ normalized `BookUpdate` and `TradePrint` events.
 | `AdapterEvidenceKind` | enum | Kind of artifact supporting a profile claim |
 | `AdapterEvidence` | struct | Non-secret evidence reference and summary |
 | `AdapterProfileDescriptor` | struct | Static rules-of-engagement descriptor for one provider profile |
+| `ItchMessageType` | enum | Known Nasdaq TotalView-ITCH 5.0 message identifier |
+| `ItchDecodeError` | enum | Fail-closed ITCH payload validation error |
+| `ItchHeader` | struct | Common ITCH message type, locate, tracking, and timestamp fields |
+| `ItchMessage` | enum | Borrowed typed view of one ITCH payload message |
+| `NasdaqItch5Codec` | struct | Stateless decoder for the pinned ITCH 5.0 payload contract |
 | `AdapterConformanceRequirement` | enum | SDK checklist requirement |
 | `AdapterConformanceFailure` | struct | Failed requirement detail |
 | `AdapterConformanceReport` | struct | Provider quality-gate result |
@@ -68,6 +73,8 @@ normalized `BookUpdate` and `TradePrint` events.
 | `adapter_profile_descriptors` | fn | Returns all known protocol profiles |
 | `compiled_adapter_profile_descriptors` | fn | Returns profiles enabled in this build |
 | `describe_adapter_profile` | fn | Finds one profile by stable profile id |
+| `decode_itch5` | fn | Decodes one complete ITCH 5.0 payload without allocation |
+| `itch5_message_length` | fn | Returns the exact length for a known ITCH type byte |
 | `redact_adapter_endpoint` | fn | Removes credential-bearing endpoint components |
 
 ## Core Types
@@ -231,6 +238,187 @@ assert_eq!(cursor.read_bytes(length)?, b"HELLO");
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+## Nasdaq TotalView-ITCH 5.0 Payload Codec
+
+The optional Cargo feature `nasdaq_itch` exposes a concrete payload codec for
+the pinned Nasdaq TotalView-ITCH 5.0 specification:
+
+```toml
+[dependencies]
+of_adapters = { version = "0.5", features = ["nasdaq_itch"] }
+```
+
+The official [Nasdaq TotalView-ITCH 5.0
+specification](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHSpecification_5.0.pdf)
+defines variable-length binary payload messages. Integer fields are
+big-endian, alpha fields are ASCII and right-padded with spaces, timestamps are
+nanoseconds since midnight, and price fields carry an implied decimal
+precision. The implementation preserves those representations as integers and
+borrowed byte slices.
+
+The module is intentionally a payload boundary, not a complete feed handler:
+
+```mermaid
+flowchart LR
+    Payload[Complete ITCH payload] --> Codec[NasdaqItch5Codec]
+    Codec --> View[Borrowed ItchMessage]
+    View --> Delivery[SoupBinTCP or MoldUDP64]
+    Delivery --> Recovery[Sequence and recovery]
+    Recovery --> Semantics[Stock locate and order state]
+    Semantics --> Normalized[BookUpdate or TradePrint]
+```
+
+A decoded message can still be unusable for book reconstruction if its
+delivery sequence has a gap, its stock-locate code is not present in the
+current day's directory, or the local snapshot barrier has not completed.
+Those concerns belong to delivery, recovery, and venue-profile layers. The
+codec does not open sockets, maintain an order map, request GLIMPSE data, or
+emit normalized runtime events.
+
+### `ItchMessageType`
+
+`ItchMessageType` maps each known ITCH 5.0 message byte to a typed Rust
+variant. `from_byte` returns `None` for an unknown identifier, `as_byte` returns
+the wire byte, and `expected_length` returns the exact complete-message length.
+The known message set is:
+
+| Byte | Variant | Meaning | Length |
+| --- | --- | --- | ---: |
+| `S` | `SystemEvent` | Feed and market lifecycle event | 12 |
+| `R` | `StockDirectory` | Instrument and listing metadata | 39 |
+| `H` | `StockTradingAction` | Trading state change | 26 |
+| `Y` | `RegShoRestriction` | Regulation SHO status | 20 |
+| `L` | `MarketParticipantPosition` | MPID and market-maker state | 26 |
+| `V` | `MwcbDeclineLevel` | Circuit-breaker decline levels | 35 |
+| `W` | `MwcbStatus` | Circuit-breaker breach | 12 |
+| `K` | `IpoQuotingPeriodUpdate` | IPO quotation release update | 28 |
+| `A` | `AddOrder` | Unattributed displayable order | 36 |
+| `F` | `AddOrderWithMpid` | MPID-attributed displayable order | 40 |
+| `E` | `OrderExecuted` | Execution at displayed price | 31 |
+| `C` | `OrderExecutedWithPrice` | Execution with explicit price | 36 |
+| `X` | `OrderCancel` | Partial displayed-quantity cancel | 23 |
+| `D` | `OrderDelete` | Full order deletion | 19 |
+| `U` | `OrderReplace` | Cancel-replace | 35 |
+| `P` | `Trade` | Non-cross trade | 44 |
+| `Q` | `CrossTrade` | Cross transaction | 40 |
+| `B` | `BrokenTrade` | Broken previous execution | 19 |
+| `I` | `Noii` | Net order imbalance indicator | 50 |
+| `N` | `Rpii` | Retail price-improvement indicator | 20 |
+
+`expected_length` is a contract check, not a framing operation. A caller must
+first obtain a complete message from SoupBinTCP, MoldUDP64, or a replay fixture.
+If the supplied slice is shorter or longer than the exact value, decoding
+returns `ItchDecodeError::InvalidLength` and does not attempt field recovery.
+
+### `ItchDecodeError`
+
+`ItchDecodeError` is fail-closed and allocation-free:
+
+| Variant | Meaning |
+| --- | --- |
+| `Binary` | The shared cursor could not read a complete field |
+| `UnknownMessageType` | The first byte is not documented by the pinned profile |
+| `InvalidLength` | Known message length does not exactly match the frame |
+| `NonAscii` | A fixed-width alpha field contains a non-ASCII byte |
+
+An incomplete TCP stream unit should normally be reported by the framing layer
+as incomplete input and retried after more bytes arrive. It should not be
+converted into an unknown message or partially applied to an order book.
+
+### `ItchHeader`
+
+`ItchHeader` is embedded in every typed message and contains the fields shared
+by the ITCH layouts:
+
+| Field | Meaning |
+| --- | --- |
+| `message_type` | Typed message identifier |
+| `stock_locate` | Day-specific two-byte locate code, or zero for non-stock messages |
+| `tracking_number` | Nasdaq internal tracking number |
+| `timestamp_ns` | Nanoseconds since midnight in the feed's exchange clock domain |
+
+`timestamp_ns` is not a Unix timestamp. A session/profile layer must combine it
+with a trading-date policy before writing a canonical event timestamp. The
+stock-locate value is also day-scoped; it must be joined with the current
+Stock Directory messages rather than treated as a stable symbol identifier.
+
+### Typed message structs
+
+Each `Itch*` message struct contains the common `header` plus the fields in its
+corresponding official layout. Alpha fields are borrowed `&[u8]` slices, so the
+decoder does not allocate or create temporary strings.
+
+| Type | Important fields and meaning |
+| --- | --- |
+| `ItchSystemEvent` | `event_code` identifies start/end-of-feed and market-hour transitions. |
+| `ItchStockDirectory` | `stock`, market/status codes, round-lot data, issue classification, IPO/LULD/ETP flags, and leverage metadata. |
+| `ItchStockTradingAction` | `stock`, `trading_state`, reserved byte, and four-byte `reason`. |
+| `ItchRegShoRestriction` | `stock` and the restriction action code. |
+| `ItchMarketParticipantPosition` | `mpid`, `stock`, primary-market-maker, market-maker-mode, and participant-state codes. |
+| `ItchMwcbDeclineLevel` | Three integer prices with eight implied decimal places. |
+| `ItchMwcbStatus` | The breached circuit-breaker level. |
+| `ItchIpoQuotingPeriodUpdate` | `stock`, release time in seconds since midnight, qualifier, and four-decimal IPO price. |
+| `ItchAddOrder` | Order reference, side, shares, `stock`, and four-decimal display price. |
+| `ItchAddOrderWithMpid` | Add-order fields plus four-byte `attribution`. |
+| `ItchOrderExecuted` | Order reference, executed shares, and match number. |
+| `ItchOrderExecutedWithPrice` | Execution fields plus printable flag and four-decimal execution price. |
+| `ItchOrderCancel` | Order reference and canceled shares. |
+| `ItchOrderDelete` | Order reference for a full deletion. |
+| `ItchOrderReplace` | Original/new references, new shares, and four-decimal price. |
+| `ItchTrade` | Order reference, side, shares, `stock`, four-decimal price, and match number. |
+| `ItchCrossTrade` | Shares, `stock`, four-decimal cross price, match number, and cross type. |
+| `ItchBrokenTrade` | Match number of the execution that was broken. |
+| `ItchNoii` | Paired/imbalance shares, direction, `stock`, far/near/current prices, cross type, and variation bucket. |
+| `ItchRpii` | `stock` and retail-interest flag. |
+
+Code fields remain raw bytes instead of being prematurely converted to enums.
+The payload codec validates structure and ASCII, while a versioned venue
+profile decides whether a flag is known, reserved, actionable, or an extension.
+This preserves forward-compatible capture and lets certification tooling reject
+unsupported semantics explicitly.
+
+### `ItchMessage` and `NasdaqItch5Codec`
+
+`ItchMessage<'a>` is the borrowed enum returned by the decoder. Its `header()`
+method returns common metadata and `message_type()` returns the variant's
+identifier without reparsing. `NasdaqItch5Codec` is a stateless zero-sized
+wrapper with `new()` and `decode()` methods; it exists for composition APIs
+that prefer a codec value over a free function.
+
+```rust
+#[cfg(feature = "nasdaq_itch")]
+{
+    use of_adapters::{decode_itch5, ItchMessage};
+
+    let mut frame = vec![0_u8; 36];
+    frame[0] = b'A';
+    frame[1..5].copy_from_slice(&[0, 7, 0, 8]);
+    frame[5..11].copy_from_slice(&[0, 0, 0, 1, 2, 3]);
+    frame[11..19].copy_from_slice(&42_u64.to_be_bytes());
+    frame[19] = b'B';
+    frame[20..24].copy_from_slice(&100_u32.to_be_bytes());
+    frame[24..32].copy_from_slice(b"AAPL    ");
+    frame[32..36].copy_from_slice(&1_234_500_u32.to_be_bytes());
+
+    let message = decode_itch5(&frame)?;
+    let ItchMessage::AddOrder(add) = message else {
+        unreachable!("message type was set to A");
+    };
+    assert_eq!(add.order_reference_number, 42);
+    assert_eq!(add.stock, b"AAPL    ");
+}
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+`decode_itch5` and `NasdaqItch5Codec::decode` have the same behavior. Both
+borrow the input for the lifetime of the returned message and perform no
+filesystem, network, JSON, or floating-point work. `itch5_message_length` is a
+constant-time lookup for a type byte and returns `None` rather than guessing an
+unknown message's size.
+
+## Canonical Timestamp and Fixed-Point Normalization
+
+### Why protocol conversion needs a shared boundary
 ## Canonical Timestamp and Fixed-Point Normalization
 
 ### Why protocol conversion needs a shared boundary

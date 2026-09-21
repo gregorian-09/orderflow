@@ -20,6 +20,8 @@ mod discovery;
 mod factory;
 #[path = "framing.rs"]
 mod framing;
+#[cfg(feature = "nasdaq_itch")]
+pub mod itch;
 #[path = "message_policy.rs"]
 mod message_policy;
 #[path = "adapter_mock.rs"]

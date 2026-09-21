@@ -18,6 +18,7 @@ multiline declarations, and implementation-specific detail.
 - `cqg`: empty feature
 - `cqg_proto`: `cqg`
 - `binance`: empty feature
+- `nasdaq_itch`: empty feature
 
 ## Local Dependencies
 
@@ -184,9 +185,45 @@ multiline declarations, and implementation-specific detail.
 | `fn` | `push` | Appends one input chunk, returning the number of bytes accepted | [`crates/of_adapters/src/framing.rs:211`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/framing.rs#L211) | `present` |
 | `fn` | `next_frame` | Returns the next complete borrowed frame, or `None` when more bytes are needed | [`crates/of_adapters/src/framing.rs:231`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/framing.rs#L231) | `present` |
 | `fn` | `reset` | Clears all buffered bytes without changing framing configuration | [`crates/of_adapters/src/framing.rs:260`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/framing.rs#L260) | `present` |
-| `mod` | `rithmic` | Rithmic adapter implementation (feature-gated) | [`crates/of_adapters/src/lib.rs:61`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/lib.rs#L61) | `present` |
-| `mod` | `cqg` | CQG adapter implementation (feature-gated) | [`crates/of_adapters/src/lib.rs:65`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/lib.rs#L65) | `present` |
-| `mod` | `binance` | Binance adapter implementation (feature-gated) | [`crates/of_adapters/src/lib.rs:69`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/lib.rs#L69) | `present` |
+| `const` | `NASDAQ_TOTALVIEW_ITCH_5_SPECIFICATION` | Official specification identifier implemented by [`NasdaqItch5Codec`] | [`crates/of_adapters/src/itch.rs:14`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L14) | `present` |
+| `enum` | `ItchMessageType` | Message identifier defined by the Nasdaq TotalView-ITCH 5 | [`crates/of_adapters/src/itch.rs:22`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L22) | `present` |
+| `fn` | `from_byte` | Converts a wire message-type byte to a known ITCH message type | [`crates/of_adapters/src/itch.rs:67`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L67) | `present` |
+| `fn` | `as_byte` | Returns the one-byte wire identifier for this message type | [`crates/of_adapters/src/itch.rs:94`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L94) | `present` |
+| `fn` | `expected_length` | Returns the exact payload length for this ITCH message type | [`crates/of_adapters/src/itch.rs:120`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L120) | `present` |
+| `enum` | `ItchDecodeError` | Failure returned when an ITCH payload violates the pinned message contract | [`crates/of_adapters/src/itch.rs:176`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L176) | `present` |
+| `struct` | `ItchHeader` | Common fields present at the beginning of every stock-related ITCH message | [`crates/of_adapters/src/itch.rs:241`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L241) | `present` |
+| `struct` | `ItchSystemEvent` | System event message (`S`) | [`crates/of_adapters/src/itch.rs:255`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L255) | `present` |
+| `struct` | `ItchStockDirectory` | Stock directory message (`R`) | [`crates/of_adapters/src/itch.rs:265`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L265) | `present` |
+| `struct` | `ItchStockTradingAction` | Stock trading action message (`H`) | [`crates/of_adapters/src/itch.rs:301`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L301) | `present` |
+| `struct` | `ItchRegShoRestriction` | Regulation SHO restriction message (`Y`) | [`crates/of_adapters/src/itch.rs:317`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L317) | `present` |
+| `struct` | `ItchMarketParticipantPosition` | Market participant position message (`L`) | [`crates/of_adapters/src/itch.rs:329`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L329) | `present` |
+| `struct` | `ItchMwcbDeclineLevel` | Market-wide circuit-breaker decline-level message (`V`) | [`crates/of_adapters/src/itch.rs:347`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L347) | `present` |
+| `struct` | `ItchMwcbStatus` | Market-wide circuit-breaker status message (`W`) | [`crates/of_adapters/src/itch.rs:361`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L361) | `present` |
+| `struct` | `ItchIpoQuotingPeriodUpdate` | IPO quoting-period update message (`K`) | [`crates/of_adapters/src/itch.rs:371`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L371) | `present` |
+| `struct` | `ItchAddOrder` | Add-order message (`A`) | [`crates/of_adapters/src/itch.rs:387`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L387) | `present` |
+| `struct` | `ItchAddOrderWithMpid` | Add-order message with MPID attribution (`F`) | [`crates/of_adapters/src/itch.rs:405`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L405) | `present` |
+| `struct` | `ItchOrderExecuted` | Order-executed message (`E`) | [`crates/of_adapters/src/itch.rs:425`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L425) | `present` |
+| `struct` | `ItchOrderExecutedWithPrice` | Order-executed-with-price message (`C`) | [`crates/of_adapters/src/itch.rs:439`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L439) | `present` |
+| `struct` | `ItchOrderCancel` | Partial order-cancel message (`X`) | [`crates/of_adapters/src/itch.rs:457`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L457) | `present` |
+| `struct` | `ItchOrderDelete` | Full order-delete message (`D`) | [`crates/of_adapters/src/itch.rs:469`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L469) | `present` |
+| `struct` | `ItchOrderReplace` | Order-replace message (`U`) | [`crates/of_adapters/src/itch.rs:479`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L479) | `present` |
+| `struct` | `ItchTrade` | Non-cross trade message (`P`) | [`crates/of_adapters/src/itch.rs:495`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L495) | `present` |
+| `struct` | `ItchCrossTrade` | Cross-trade message (`Q`) | [`crates/of_adapters/src/itch.rs:515`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L515) | `present` |
+| `struct` | `ItchBrokenTrade` | Broken-trade message (`B`) | [`crates/of_adapters/src/itch.rs:533`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L533) | `present` |
+| `struct` | `ItchNoii` | Net order imbalance indicator message (`I`) | [`crates/of_adapters/src/itch.rs:543`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L543) | `present` |
+| `struct` | `ItchRpii` | Retail price improvement indicator message (`N`) | [`crates/of_adapters/src/itch.rs:569`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L569) | `present` |
+| `enum` | `ItchMessage` | Borrowed typed view of one complete TotalView-ITCH 5 | [`crates/of_adapters/src/itch.rs:581`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L581) | `present` |
+| `fn` | `header` | Returns the common header for the decoded message | [`crates/of_adapters/src/itch.rs:626`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L626) | `present` |
+| `fn` | `message_type` | Returns the message type without inspecting the borrowed payload again | [`crates/of_adapters/src/itch.rs:652`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L652) | `present` |
+| `struct` | `NasdaqItch5Codec` | Zero-sized decoder for the pinned Nasdaq TotalView-ITCH 5 | [`crates/of_adapters/src/itch.rs:659`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L659) | `present` |
+| `fn` | `new` | Creates the payload decoder | [`crates/of_adapters/src/itch.rs:663`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L663) | `present` |
+| `fn` | `decode` | Decodes one complete ITCH message without allocating or copying alpha fields | [`crates/of_adapters/src/itch.rs:668`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L668) | `present` |
+| `fn` | `itch5_message_length` | Returns the exact length for a known ITCH message-type byte | [`crates/of_adapters/src/itch.rs:674`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L674) | `present` |
+| `fn` | `decode_itch5` | Decodes one complete Nasdaq TotalView-ITCH 5 | [`crates/of_adapters/src/itch.rs:682`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L682) | `present` |
+| `mod` | `itch` | (no source summary) | [`crates/of_adapters/src/lib.rs:24`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/lib.rs#L24) | `review` |
+| `mod` | `rithmic` | Rithmic adapter implementation (feature-gated) | [`crates/of_adapters/src/lib.rs:63`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/lib.rs#L63) | `present` |
+| `mod` | `cqg` | CQG adapter implementation (feature-gated) | [`crates/of_adapters/src/lib.rs:67`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/lib.rs#L67) | `present` |
+| `mod` | `binance` | Binance adapter implementation (feature-gated) | [`crates/of_adapters/src/lib.rs:71`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/lib.rs#L71) | `present` |
 | `enum` | `UnknownMessagePolicy` | Policy applied when a decoded message identifier has no registered rule | [`crates/of_adapters/src/message_policy.rs:8`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/message_policy.rs#L8) | `present` |
 | `struct` | `MessageLengthRule` | Inclusive payload-length bounds for one message identifier | [`crates/of_adapters/src/message_policy.rs:19`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/message_policy.rs#L19) | `present` |
 | `fn` | `new` | Creates a rule for `id` with inclusive payload bounds | [`crates/of_adapters/src/message_policy.rs:27`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/message_policy.rs#L27) | `present` |
@@ -421,6 +458,155 @@ multiline declarations, and implementation-specific detail.
 | `field` | `MockTransport` | `sent_frames` | `: Vec<Vec<u8>>` | [`crates/of_adapters/src/cqg/transport.rs:25`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/cqg/transport.rs#L25) |
 | `variant` | `DatagramBatchError` | `TotalBytesOverflow` | `TotalBytesOverflow` | [`crates/of_adapters/src/datagram.rs:103`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/datagram.rs#L103) |
 | `variant` | `FramingError` | `ZeroCapacity` | `ZeroCapacity` | [`crates/of_adapters/src/framing.rs:18`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/framing.rs#L18) |
+| `const` | `-` | `NASDAQ_TOTALVIEW_ITCH_5_SPECIFICATION` | `: &str = "Nasdaq TotalView-ITCH 5.0 (2015-03-06)"` | [`crates/of_adapters/src/itch.rs:14`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L14) |
+| `variant` | `ItchMessageType` | `SystemEvent` | `SystemEvent` | [`crates/of_adapters/src/itch.rs:24`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L24) |
+| `variant` | `ItchMessageType` | `StockDirectory` | `StockDirectory` | [`crates/of_adapters/src/itch.rs:26`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L26) |
+| `variant` | `ItchMessageType` | `StockTradingAction` | `StockTradingAction` | [`crates/of_adapters/src/itch.rs:28`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L28) |
+| `variant` | `ItchMessageType` | `RegShoRestriction` | `RegShoRestriction` | [`crates/of_adapters/src/itch.rs:30`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L30) |
+| `variant` | `ItchMessageType` | `MarketParticipantPosition` | `MarketParticipantPosition` | [`crates/of_adapters/src/itch.rs:32`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L32) |
+| `variant` | `ItchMessageType` | `MwcbDeclineLevel` | `MwcbDeclineLevel` | [`crates/of_adapters/src/itch.rs:34`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L34) |
+| `variant` | `ItchMessageType` | `MwcbStatus` | `MwcbStatus` | [`crates/of_adapters/src/itch.rs:36`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L36) |
+| `variant` | `ItchMessageType` | `IpoQuotingPeriodUpdate` | `IpoQuotingPeriodUpdate` | [`crates/of_adapters/src/itch.rs:38`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L38) |
+| `variant` | `ItchMessageType` | `AddOrder` | `AddOrder` | [`crates/of_adapters/src/itch.rs:40`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L40) |
+| `variant` | `ItchMessageType` | `AddOrderWithMpid` | `AddOrderWithMpid` | [`crates/of_adapters/src/itch.rs:42`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L42) |
+| `variant` | `ItchMessageType` | `OrderExecuted` | `OrderExecuted` | [`crates/of_adapters/src/itch.rs:44`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L44) |
+| `variant` | `ItchMessageType` | `OrderExecutedWithPrice` | `OrderExecutedWithPrice` | [`crates/of_adapters/src/itch.rs:46`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L46) |
+| `variant` | `ItchMessageType` | `OrderCancel` | `OrderCancel` | [`crates/of_adapters/src/itch.rs:48`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L48) |
+| `variant` | `ItchMessageType` | `OrderDelete` | `OrderDelete` | [`crates/of_adapters/src/itch.rs:50`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L50) |
+| `variant` | `ItchMessageType` | `OrderReplace` | `OrderReplace` | [`crates/of_adapters/src/itch.rs:52`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L52) |
+| `variant` | `ItchMessageType` | `Trade` | `Trade` | [`crates/of_adapters/src/itch.rs:54`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L54) |
+| `variant` | `ItchMessageType` | `CrossTrade` | `CrossTrade` | [`crates/of_adapters/src/itch.rs:56`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L56) |
+| `variant` | `ItchMessageType` | `BrokenTrade` | `BrokenTrade` | [`crates/of_adapters/src/itch.rs:58`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L58) |
+| `variant` | `ItchMessageType` | `Noii` | `Noii` | [`crates/of_adapters/src/itch.rs:60`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L60) |
+| `variant` | `ItchMessageType` | `Rpii` | `Rpii` | [`crates/of_adapters/src/itch.rs:62`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L62) |
+| `variant` | `ItchDecodeError` | `Binary` | `Binary(BinaryDecodeError)` | [`crates/of_adapters/src/itch.rs:178`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L178) |
+| `field` | `ItchHeader` | `message_type` | `: ItchMessageType` | [`crates/of_adapters/src/itch.rs:243`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L243) |
+| `field` | `ItchHeader` | `stock_locate` | `: u16` | [`crates/of_adapters/src/itch.rs:245`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L245) |
+| `field` | `ItchHeader` | `tracking_number` | `: u16` | [`crates/of_adapters/src/itch.rs:247`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L247) |
+| `field` | `ItchHeader` | `timestamp_ns` | `: u64` | [`crates/of_adapters/src/itch.rs:249`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L249) |
+| `field` | `ItchSystemEvent` | `header` | `: ItchHeader` | [`crates/of_adapters/src/itch.rs:257`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L257) |
+| `field` | `ItchSystemEvent` | `event_code` | `: u8` | [`crates/of_adapters/src/itch.rs:259`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L259) |
+| `field` | `ItchStockDirectory` | `header` | `: ItchHeader` | [`crates/of_adapters/src/itch.rs:267`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L267) |
+| `field` | `ItchStockDirectory` | `stock` | `: &'a [u8]` | [`crates/of_adapters/src/itch.rs:269`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L269) |
+| `field` | `ItchStockDirectory` | `market_category` | `: u8` | [`crates/of_adapters/src/itch.rs:271`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L271) |
+| `field` | `ItchStockDirectory` | `financial_status` | `: u8` | [`crates/of_adapters/src/itch.rs:273`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L273) |
+| `field` | `ItchStockDirectory` | `round_lot_size` | `: u32` | [`crates/of_adapters/src/itch.rs:275`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L275) |
+| `field` | `ItchStockDirectory` | `round_lots_only` | `: u8` | [`crates/of_adapters/src/itch.rs:277`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L277) |
+| `field` | `ItchStockDirectory` | `issue_classification` | `: u8` | [`crates/of_adapters/src/itch.rs:279`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L279) |
+| `field` | `ItchStockDirectory` | `issue_sub_type` | `: &'a [u8]` | [`crates/of_adapters/src/itch.rs:281`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L281) |
+| `field` | `ItchStockDirectory` | `authenticity` | `: u8` | [`crates/of_adapters/src/itch.rs:283`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L283) |
+| `field` | `ItchStockDirectory` | `short_sale_threshold_indicator` | `: u8` | [`crates/of_adapters/src/itch.rs:285`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L285) |
+| `field` | `ItchStockDirectory` | `ipo_flag` | `: u8` | [`crates/of_adapters/src/itch.rs:287`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L287) |
+| `field` | `ItchStockDirectory` | `luld_reference_price_tier` | `: u8` | [`crates/of_adapters/src/itch.rs:289`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L289) |
+| `field` | `ItchStockDirectory` | `etp_flag` | `: u8` | [`crates/of_adapters/src/itch.rs:291`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L291) |
+| `field` | `ItchStockDirectory` | `etp_leverage_factor` | `: u32` | [`crates/of_adapters/src/itch.rs:293`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L293) |
+| `field` | `ItchStockDirectory` | `inverse_indicator` | `: u8` | [`crates/of_adapters/src/itch.rs:295`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L295) |
+| `field` | `ItchStockTradingAction` | `header` | `: ItchHeader` | [`crates/of_adapters/src/itch.rs:303`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L303) |
+| `field` | `ItchStockTradingAction` | `stock` | `: &'a [u8]` | [`crates/of_adapters/src/itch.rs:305`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L305) |
+| `field` | `ItchStockTradingAction` | `trading_state` | `: u8` | [`crates/of_adapters/src/itch.rs:307`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L307) |
+| `field` | `ItchStockTradingAction` | `reserved` | `: u8` | [`crates/of_adapters/src/itch.rs:309`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L309) |
+| `field` | `ItchStockTradingAction` | `reason` | `: &'a [u8]` | [`crates/of_adapters/src/itch.rs:311`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L311) |
+| `field` | `ItchRegShoRestriction` | `header` | `: ItchHeader` | [`crates/of_adapters/src/itch.rs:319`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L319) |
+| `field` | `ItchRegShoRestriction` | `stock` | `: &'a [u8]` | [`crates/of_adapters/src/itch.rs:321`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L321) |
+| `field` | `ItchRegShoRestriction` | `reg_sho_action` | `: u8` | [`crates/of_adapters/src/itch.rs:323`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L323) |
+| `field` | `ItchMarketParticipantPosition` | `header` | `: ItchHeader` | [`crates/of_adapters/src/itch.rs:331`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L331) |
+| `field` | `ItchMarketParticipantPosition` | `mpid` | `: &'a [u8]` | [`crates/of_adapters/src/itch.rs:333`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L333) |
+| `field` | `ItchMarketParticipantPosition` | `stock` | `: &'a [u8]` | [`crates/of_adapters/src/itch.rs:335`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L335) |
+| `field` | `ItchMarketParticipantPosition` | `primary_market_maker` | `: u8` | [`crates/of_adapters/src/itch.rs:337`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L337) |
+| `field` | `ItchMarketParticipantPosition` | `market_maker_mode` | `: u8` | [`crates/of_adapters/src/itch.rs:339`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L339) |
+| `field` | `ItchMarketParticipantPosition` | `market_participant_state` | `: u8` | [`crates/of_adapters/src/itch.rs:341`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L341) |
+| `field` | `ItchMwcbDeclineLevel` | `header` | `: ItchHeader` | [`crates/of_adapters/src/itch.rs:349`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L349) |
+| `field` | `ItchMwcbDeclineLevel` | `level_one_price` | `: u64` | [`crates/of_adapters/src/itch.rs:351`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L351) |
+| `field` | `ItchMwcbDeclineLevel` | `level_two_price` | `: u64` | [`crates/of_adapters/src/itch.rs:353`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L353) |
+| `field` | `ItchMwcbDeclineLevel` | `level_three_price` | `: u64` | [`crates/of_adapters/src/itch.rs:355`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L355) |
+| `field` | `ItchMwcbStatus` | `header` | `: ItchHeader` | [`crates/of_adapters/src/itch.rs:363`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L363) |
+| `field` | `ItchMwcbStatus` | `breached_level` | `: u8` | [`crates/of_adapters/src/itch.rs:365`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L365) |
+| `field` | `ItchIpoQuotingPeriodUpdate` | `header` | `: ItchHeader` | [`crates/of_adapters/src/itch.rs:373`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L373) |
+| `field` | `ItchIpoQuotingPeriodUpdate` | `stock` | `: &'a [u8]` | [`crates/of_adapters/src/itch.rs:375`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L375) |
+| `field` | `ItchIpoQuotingPeriodUpdate` | `ipo_quotation_release_time` | `: u32` | [`crates/of_adapters/src/itch.rs:377`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L377) |
+| `field` | `ItchIpoQuotingPeriodUpdate` | `ipo_quotation_release_qualifier` | `: u8` | [`crates/of_adapters/src/itch.rs:379`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L379) |
+| `field` | `ItchIpoQuotingPeriodUpdate` | `ipo_price` | `: u32` | [`crates/of_adapters/src/itch.rs:381`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L381) |
+| `field` | `ItchAddOrder` | `header` | `: ItchHeader` | [`crates/of_adapters/src/itch.rs:389`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L389) |
+| `field` | `ItchAddOrder` | `order_reference_number` | `: u64` | [`crates/of_adapters/src/itch.rs:391`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L391) |
+| `field` | `ItchAddOrder` | `buy_sell_indicator` | `: u8` | [`crates/of_adapters/src/itch.rs:393`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L393) |
+| `field` | `ItchAddOrder` | `shares` | `: u32` | [`crates/of_adapters/src/itch.rs:395`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L395) |
+| `field` | `ItchAddOrder` | `stock` | `: &'a [u8]` | [`crates/of_adapters/src/itch.rs:397`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L397) |
+| `field` | `ItchAddOrder` | `price` | `: u32` | [`crates/of_adapters/src/itch.rs:399`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L399) |
+| `field` | `ItchAddOrderWithMpid` | `header` | `: ItchHeader` | [`crates/of_adapters/src/itch.rs:407`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L407) |
+| `field` | `ItchAddOrderWithMpid` | `order_reference_number` | `: u64` | [`crates/of_adapters/src/itch.rs:409`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L409) |
+| `field` | `ItchAddOrderWithMpid` | `buy_sell_indicator` | `: u8` | [`crates/of_adapters/src/itch.rs:411`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L411) |
+| `field` | `ItchAddOrderWithMpid` | `shares` | `: u32` | [`crates/of_adapters/src/itch.rs:413`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L413) |
+| `field` | `ItchAddOrderWithMpid` | `stock` | `: &'a [u8]` | [`crates/of_adapters/src/itch.rs:415`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L415) |
+| `field` | `ItchAddOrderWithMpid` | `price` | `: u32` | [`crates/of_adapters/src/itch.rs:417`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L417) |
+| `field` | `ItchAddOrderWithMpid` | `attribution` | `: &'a [u8]` | [`crates/of_adapters/src/itch.rs:419`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L419) |
+| `field` | `ItchOrderExecuted` | `header` | `: ItchHeader` | [`crates/of_adapters/src/itch.rs:427`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L427) |
+| `field` | `ItchOrderExecuted` | `order_reference_number` | `: u64` | [`crates/of_adapters/src/itch.rs:429`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L429) |
+| `field` | `ItchOrderExecuted` | `executed_shares` | `: u32` | [`crates/of_adapters/src/itch.rs:431`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L431) |
+| `field` | `ItchOrderExecuted` | `match_number` | `: u64` | [`crates/of_adapters/src/itch.rs:433`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L433) |
+| `field` | `ItchOrderExecutedWithPrice` | `header` | `: ItchHeader` | [`crates/of_adapters/src/itch.rs:441`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L441) |
+| `field` | `ItchOrderExecutedWithPrice` | `order_reference_number` | `: u64` | [`crates/of_adapters/src/itch.rs:443`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L443) |
+| `field` | `ItchOrderExecutedWithPrice` | `executed_shares` | `: u32` | [`crates/of_adapters/src/itch.rs:445`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L445) |
+| `field` | `ItchOrderExecutedWithPrice` | `match_number` | `: u64` | [`crates/of_adapters/src/itch.rs:447`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L447) |
+| `field` | `ItchOrderExecutedWithPrice` | `printable` | `: u8` | [`crates/of_adapters/src/itch.rs:449`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L449) |
+| `field` | `ItchOrderExecutedWithPrice` | `execution_price` | `: u32` | [`crates/of_adapters/src/itch.rs:451`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L451) |
+| `field` | `ItchOrderCancel` | `header` | `: ItchHeader` | [`crates/of_adapters/src/itch.rs:459`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L459) |
+| `field` | `ItchOrderCancel` | `order_reference_number` | `: u64` | [`crates/of_adapters/src/itch.rs:461`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L461) |
+| `field` | `ItchOrderCancel` | `canceled_shares` | `: u32` | [`crates/of_adapters/src/itch.rs:463`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L463) |
+| `field` | `ItchOrderDelete` | `header` | `: ItchHeader` | [`crates/of_adapters/src/itch.rs:471`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L471) |
+| `field` | `ItchOrderDelete` | `order_reference_number` | `: u64` | [`crates/of_adapters/src/itch.rs:473`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L473) |
+| `field` | `ItchOrderReplace` | `header` | `: ItchHeader` | [`crates/of_adapters/src/itch.rs:481`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L481) |
+| `field` | `ItchOrderReplace` | `original_order_reference_number` | `: u64` | [`crates/of_adapters/src/itch.rs:483`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L483) |
+| `field` | `ItchOrderReplace` | `new_order_reference_number` | `: u64` | [`crates/of_adapters/src/itch.rs:485`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L485) |
+| `field` | `ItchOrderReplace` | `shares` | `: u32` | [`crates/of_adapters/src/itch.rs:487`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L487) |
+| `field` | `ItchOrderReplace` | `price` | `: u32` | [`crates/of_adapters/src/itch.rs:489`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L489) |
+| `field` | `ItchTrade` | `header` | `: ItchHeader` | [`crates/of_adapters/src/itch.rs:497`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L497) |
+| `field` | `ItchTrade` | `order_reference_number` | `: u64` | [`crates/of_adapters/src/itch.rs:499`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L499) |
+| `field` | `ItchTrade` | `buy_sell_indicator` | `: u8` | [`crates/of_adapters/src/itch.rs:501`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L501) |
+| `field` | `ItchTrade` | `shares` | `: u32` | [`crates/of_adapters/src/itch.rs:503`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L503) |
+| `field` | `ItchTrade` | `stock` | `: &'a [u8]` | [`crates/of_adapters/src/itch.rs:505`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L505) |
+| `field` | `ItchTrade` | `price` | `: u32` | [`crates/of_adapters/src/itch.rs:507`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L507) |
+| `field` | `ItchTrade` | `match_number` | `: u64` | [`crates/of_adapters/src/itch.rs:509`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L509) |
+| `field` | `ItchCrossTrade` | `header` | `: ItchHeader` | [`crates/of_adapters/src/itch.rs:517`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L517) |
+| `field` | `ItchCrossTrade` | `shares` | `: u64` | [`crates/of_adapters/src/itch.rs:519`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L519) |
+| `field` | `ItchCrossTrade` | `stock` | `: &'a [u8]` | [`crates/of_adapters/src/itch.rs:521`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L521) |
+| `field` | `ItchCrossTrade` | `cross_price` | `: u32` | [`crates/of_adapters/src/itch.rs:523`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L523) |
+| `field` | `ItchCrossTrade` | `match_number` | `: u64` | [`crates/of_adapters/src/itch.rs:525`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L525) |
+| `field` | `ItchCrossTrade` | `cross_type` | `: u8` | [`crates/of_adapters/src/itch.rs:527`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L527) |
+| `field` | `ItchBrokenTrade` | `header` | `: ItchHeader` | [`crates/of_adapters/src/itch.rs:535`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L535) |
+| `field` | `ItchBrokenTrade` | `match_number` | `: u64` | [`crates/of_adapters/src/itch.rs:537`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L537) |
+| `field` | `ItchNoii` | `header` | `: ItchHeader` | [`crates/of_adapters/src/itch.rs:545`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L545) |
+| `field` | `ItchNoii` | `paired_shares` | `: u64` | [`crates/of_adapters/src/itch.rs:547`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L547) |
+| `field` | `ItchNoii` | `imbalance_shares` | `: u64` | [`crates/of_adapters/src/itch.rs:549`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L549) |
+| `field` | `ItchNoii` | `imbalance_direction` | `: u8` | [`crates/of_adapters/src/itch.rs:551`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L551) |
+| `field` | `ItchNoii` | `stock` | `: &'a [u8]` | [`crates/of_adapters/src/itch.rs:553`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L553) |
+| `field` | `ItchNoii` | `far_price` | `: u32` | [`crates/of_adapters/src/itch.rs:555`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L555) |
+| `field` | `ItchNoii` | `near_price` | `: u32` | [`crates/of_adapters/src/itch.rs:557`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L557) |
+| `field` | `ItchNoii` | `current_reference_price` | `: u32` | [`crates/of_adapters/src/itch.rs:559`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L559) |
+| `field` | `ItchNoii` | `cross_type` | `: u8` | [`crates/of_adapters/src/itch.rs:561`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L561) |
+| `field` | `ItchNoii` | `price_variation_indicator` | `: u8` | [`crates/of_adapters/src/itch.rs:563`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L563) |
+| `field` | `ItchRpii` | `header` | `: ItchHeader` | [`crates/of_adapters/src/itch.rs:571`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L571) |
+| `field` | `ItchRpii` | `stock` | `: &'a [u8]` | [`crates/of_adapters/src/itch.rs:573`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L573) |
+| `field` | `ItchRpii` | `interest_flag` | `: u8` | [`crates/of_adapters/src/itch.rs:575`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L575) |
+| `variant` | `ItchMessage` | `SystemEvent` | `SystemEvent(ItchSystemEvent)` | [`crates/of_adapters/src/itch.rs:583`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L583) |
+| `variant` | `ItchMessage` | `StockDirectory` | `StockDirectory(ItchStockDirectory<'a>)` | [`crates/of_adapters/src/itch.rs:585`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L585) |
+| `variant` | `ItchMessage` | `StockTradingAction` | `StockTradingAction(ItchStockTradingAction<'a>)` | [`crates/of_adapters/src/itch.rs:587`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L587) |
+| `variant` | `ItchMessage` | `RegShoRestriction` | `RegShoRestriction(ItchRegShoRestriction<'a>)` | [`crates/of_adapters/src/itch.rs:589`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L589) |
+| `variant` | `ItchMessage` | `MarketParticipantPosition` | `MarketParticipantPosition(ItchMarketParticipantPosition<'a>)` | [`crates/of_adapters/src/itch.rs:591`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L591) |
+| `variant` | `ItchMessage` | `MwcbDeclineLevel` | `MwcbDeclineLevel(ItchMwcbDeclineLevel)` | [`crates/of_adapters/src/itch.rs:593`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L593) |
+| `variant` | `ItchMessage` | `MwcbStatus` | `MwcbStatus(ItchMwcbStatus)` | [`crates/of_adapters/src/itch.rs:595`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L595) |
+| `variant` | `ItchMessage` | `IpoQuotingPeriodUpdate` | `IpoQuotingPeriodUpdate(ItchIpoQuotingPeriodUpdate<'a>)` | [`crates/of_adapters/src/itch.rs:597`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L597) |
+| `variant` | `ItchMessage` | `AddOrder` | `AddOrder(ItchAddOrder<'a>)` | [`crates/of_adapters/src/itch.rs:599`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L599) |
+| `variant` | `ItchMessage` | `AddOrderWithMpid` | `AddOrderWithMpid(ItchAddOrderWithMpid<'a>)` | [`crates/of_adapters/src/itch.rs:601`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L601) |
+| `variant` | `ItchMessage` | `OrderExecuted` | `OrderExecuted(ItchOrderExecuted)` | [`crates/of_adapters/src/itch.rs:603`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L603) |
+| `variant` | `ItchMessage` | `OrderExecutedWithPrice` | `OrderExecutedWithPrice(ItchOrderExecutedWithPrice)` | [`crates/of_adapters/src/itch.rs:605`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L605) |
+| `variant` | `ItchMessage` | `OrderCancel` | `OrderCancel(ItchOrderCancel)` | [`crates/of_adapters/src/itch.rs:607`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L607) |
+| `variant` | `ItchMessage` | `OrderDelete` | `OrderDelete(ItchOrderDelete)` | [`crates/of_adapters/src/itch.rs:609`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L609) |
+| `variant` | `ItchMessage` | `OrderReplace` | `OrderReplace(ItchOrderReplace)` | [`crates/of_adapters/src/itch.rs:611`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L611) |
+| `variant` | `ItchMessage` | `Trade` | `Trade(ItchTrade<'a>)` | [`crates/of_adapters/src/itch.rs:613`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L613) |
+| `variant` | `ItchMessage` | `CrossTrade` | `CrossTrade(ItchCrossTrade<'a>)` | [`crates/of_adapters/src/itch.rs:615`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L615) |
+| `variant` | `ItchMessage` | `BrokenTrade` | `BrokenTrade(ItchBrokenTrade)` | [`crates/of_adapters/src/itch.rs:617`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L617) |
+| `variant` | `ItchMessage` | `Noii` | `Noii(ItchNoii<'a>)` | [`crates/of_adapters/src/itch.rs:619`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L619) |
+| `variant` | `ItchMessage` | `Rpii` | `Rpii(ItchRpii<'a>)` | [`crates/of_adapters/src/itch.rs:621`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L621) |
 | `variant` | `UnknownMessagePolicy` | `Reject` | `Reject` | [`crates/of_adapters/src/message_policy.rs:10`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/message_policy.rs#L10) |
 | `variant` | `UnknownMessagePolicy` | `Skip` | `Skip` | [`crates/of_adapters/src/message_policy.rs:12`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/message_policy.rs#L12) |
 | `variant` | `UnknownMessagePolicy` | `Preserve` | `Preserve` | [`crates/of_adapters/src/message_policy.rs:14`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/message_policy.rs#L14) |

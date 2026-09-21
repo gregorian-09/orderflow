@@ -19,6 +19,7 @@ rithmic = []
 cqg = []
 cqg_proto = ["cqg"]
 binance = []
+nasdaq_itch = []
 
 [package.metadata.docs.rs]
 all-features = true
