@@ -52,6 +52,7 @@ Version policy:
 - [`Engine<A, S>`] - generic runtime over adapter and signal module.
 - [`DefaultEngine`] - boxed adapter + default delta signal.
 - [`RuntimeError`] - lifecycle/config/adapter/io errors.
+- [`RuntimeReadiness`] - explicit market-data synchronization and recovery state.
 - [`ExternalFeedPolicy`] - stale and sequence policy for non-adapter ingest mode.
 - [`RuntimeAdapterStatus`] - active adapter descriptor, compatibility health,
   and typed operational snapshot.
@@ -69,6 +70,7 @@ Public types:
 
 - [`EngineConfig`]
 - [`RuntimeError`]
+- [`RuntimeReadiness`]
 - [`ExternalFeedPolicy`]
 - [`RuntimeAdapterStatus`]
 - [`Engine<A, S>`]
@@ -106,6 +108,10 @@ Public `Engine<A, S>` methods:
 - [`Engine::replay_normalized_wal_record`]
 - [`Engine::start`]
 - [`Engine::stop`]
+- [`Engine::readiness`]
+- [`Engine::begin_recovery`]
+- [`Engine::mark_market_data_ready`]
+- [`Engine::fail_closed`]
 - [`Engine::subscribe`]
 - [`Engine::unsubscribe`]
 - [`Engine::reset_symbol_session`]
@@ -145,6 +151,16 @@ configuration for common hosts. `RuntimeError` reports failures at those
 boundaries, while `ExternalFeedPolicy` applies stale and sequence rules when a
 host injects events instead of using an adapter.
 
+`RuntimeReadiness` is the explicit consumer safety boundary. `start()` places
+the engine in `Synchronizing`; a connected adapter is not automatically a
+ready market-data source. After an adapter or external bridge has established
+an authoritative snapshot and replayed all required increments, the host calls
+`mark_market_data_ready()`. `begin_recovery()` moves the engine to
+`Recovering` before a gap or reconnect repair, and the same readiness method
+publishes the completion barrier. Quality flags demote an active ready state to
+`Degraded`, while `fail_closed()` disables processing until a fresh `start()`.
+Consumers should gate signals and execution on `readiness().is_market_data_ready()`.
+
 Lifecycle methods (`start`, `stop`, subscription, and reset) define ownership
 and session boundaries. Ingest and `poll_once` advance state. Snapshot methods
 return read-only market, analytics, candle, signal, and book views. Health,
@@ -180,13 +196,17 @@ The runtime has a simple state machine:
 1. Build an [`Engine`] with [`Engine::new`] or [`build_default_engine`].
 2. Optionally attach persistence with [`Engine::with_persistence`].
 3. Call [`Engine::start`] before subscribe, poll, or external-ingest operations.
-4. Use either adapter polling or external ingest.
-5. Read snapshots and health/metrics as needed.
-6. Call [`Engine::stop`] when done.
+4. Wait for the provider snapshot and sequence barrier, then call
+   [`Engine::mark_market_data_ready`].
+5. Use either adapter polling or external ingest.
+6. Read snapshots and health/metrics as needed.
+7. Call [`Engine::stop`] when done.
 
 Operational rules:
 
 - [`Engine::start`] validates config and connects the adapter.
+- [`Engine::start`] leaves readiness in `Synchronizing`; connection alone does
+  not authorize signal or execution consumers.
 - [`Engine::subscribe`] and [`Engine::unsubscribe`] require a started engine.
 - [`Engine::poll_once`] is for adapter-driven mode.
 - [`Engine::ingest_trade`] and [`Engine::ingest_book`] are for externally-fed mode.
@@ -224,6 +244,8 @@ Return behavior:
 
 - [`Engine::health_seq`] is the cheap monotonic change counter for external polling loops.
 - [`Engine::health_json`] is the user-facing operational snapshot and includes connectivity, degradation, quality flags, supervision metadata, and tracked symbol counts.
+- `health_json()` and `metrics_json()` add the stable `runtime_readiness` field;
+  existing fields remain unchanged.
 - [`Engine::metrics_json`] is the counter-oriented metrics payload and includes processed event counts, quality flag detail, subsystem counts, and a low-cardinality `adapters` array with active adapter descriptor/health metadata.
 - [`adapter_inventory_json`] returns known adapter descriptors for the current
   build without requiring an engine, including additive capability flags for

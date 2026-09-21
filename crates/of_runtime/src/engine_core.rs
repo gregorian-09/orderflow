@@ -11,6 +11,7 @@ pub struct Engine<A: MarketDataAdapter, S: SignalModule> {
     latest_signals: HashMap<SymbolId, SignalSnapshot>,
     latest_signal_explanations: HashMap<SymbolId, String>,
     processed_events: u64,
+    readiness: RuntimeReadiness,
     persistence: Option<RollingStore>,
     market_data_persistence: Option<RuntimeMarketDataPersistence>,
     audit: Option<AuditLog>,
@@ -107,6 +108,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             latest_signals: HashMap::new(),
             latest_signal_explanations: HashMap::new(),
             processed_events: 0,
+            readiness: RuntimeReadiness::Stopped,
             persistence: None,
             market_data_persistence: None,
             audit: None,
@@ -345,6 +347,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             .connect()
             .map_err(|e| RuntimeError::Adapter(e.to_string()))?;
         self.started = true;
+        self.readiness = RuntimeReadiness::Synchronizing;
         self.update_health_state(DataQualityFlags::NONE);
         self.audit_event(
             "engine_started",
@@ -375,6 +378,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             };
         }
         self.started = false;
+        self.readiness = RuntimeReadiness::Stopped;
         self.update_health_state(DataQualityFlags::NONE);
         let details = format!("{{\"processed_events\":{}}}", self.processed_events);
         let _ = self.audit_event("engine_stopped", &details);
@@ -385,6 +389,66 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         let _ = self.audit_event("shutdown_initiated", "{}");
         self.stop();
         let _ = self.audit_event("shutdown_complete", "{}");
+    }
+
+    /// Returns the typed readiness state used by signal and execution consumers.
+    pub fn readiness(&self) -> RuntimeReadiness {
+        self.readiness
+    }
+
+    /// Marks the runtime as recovering before a snapshot and incremental replay.
+    ///
+    /// This transition does not mutate books or analytics. The adapter or bridge
+    /// remains responsible for obtaining a snapshot, replaying buffered updates,
+    /// and validating sequence continuity before calling [`Self::mark_market_data_ready`].
+    pub fn begin_recovery(&mut self) -> Result<(), RuntimeError> {
+        if !self.started {
+            return Err(RuntimeError::NotStarted);
+        }
+        self.readiness = RuntimeReadiness::Recovering;
+        self.audit_event("market_data_recovery_started", "{}")?;
+        self.update_health_state(DataQualityFlags::from_bits_truncate(
+            self.last_quality_flags_bits,
+        ));
+        Ok(())
+    }
+
+    /// Publishes a clean snapshot/incremental continuity barrier.
+    ///
+    /// A caller must invoke this only after it has established that the current
+    /// book and sequence state are complete. Active quality flags reject the
+    /// transition so degraded data cannot be promoted accidentally.
+    pub fn mark_market_data_ready(&mut self) -> Result<(), RuntimeError> {
+        if !self.started {
+            return Err(RuntimeError::NotStarted);
+        }
+        if self.last_quality_flags_bits != 0 {
+            return Err(RuntimeError::Config(
+                "cannot mark market data ready while quality flags are active".to_owned(),
+            ));
+        }
+        if matches!(self.readiness, RuntimeReadiness::FailedClosed) {
+            return Err(RuntimeError::Config(
+                "failed-closed runtime requires a fresh start".to_owned(),
+            ));
+        }
+        self.readiness = RuntimeReadiness::MarketDataReady;
+        self.audit_event("market_data_ready", "{}")?;
+        self.update_health_state(DataQualityFlags::NONE);
+        Ok(())
+    }
+
+    /// Fails the runtime closed until a fresh [`Self::start`] call is made.
+    ///
+    /// This method does not disconnect the adapter because the existing adapter
+    /// trait has no disconnect operation. It prevents runtime polling and
+    /// external ingestion by transitioning the engine out of the started state.
+    pub fn fail_closed(&mut self) -> Result<(), RuntimeError> {
+        self.started = false;
+        self.readiness = RuntimeReadiness::FailedClosed;
+        self.audit_event("runtime_failed_closed", "{}")?;
+        self.update_health_state(DataQualityFlags::ADAPTER_DEGRADED);
+        Ok(())
     }
 
     /// Subscribes to symbol stream through adapter.
@@ -1152,7 +1216,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         };
 
         format!(
-            "{{\"instance_id\":\"{}\",\"started\":{},\"processed_events\":{},\"symbols\":{},\"book_symbols\":{},\"analytics_symbols\":{},\"signal_symbols\":{},\"persistence\":{},\"market_data_persistence\":{},\"health_seq\":{},\"quality_flags\":{},\"quality_flags_detail\":{},\"adapter_connected\":{},\"adapter_degraded\":{},\"adapter_last_error\":{},\"adapter_protocol_info\":{},\"adapter_total_count\":1,\"adapter_healthy_count\":{},\"runtime_health_status\":\"{}\",\"external_feed_enabled\":{},\"external_feed_reconnecting\":{},\"external_sequence_enforced\":{},\"external_stale_after_ms\":{},\"external_last_ingest_ns\":{},\"external_trade_sequence_symbols\":{},\"external_book_sequence_symbols\":{},\"max_events_per_poll\":{},\"backpressure_dropped_events\":{},\"circuit_breaker_enabled\":{},\"circuit_breaker_open\":{},\"circuit_breaker_consecutive_failures\":{},\"circuit_breaker_opened_count\":{},\"circuit_breaker_cooldown_ms\":{},\"adapters\":[{}]}}",
+            "{{\"instance_id\":\"{}\",\"started\":{},\"processed_events\":{},\"symbols\":{},\"book_symbols\":{},\"analytics_symbols\":{},\"signal_symbols\":{},\"persistence\":{},\"market_data_persistence\":{},\"health_seq\":{},\"quality_flags\":{},\"quality_flags_detail\":{},\"adapter_connected\":{},\"adapter_degraded\":{},\"adapter_last_error\":{},\"adapter_protocol_info\":{},\"adapter_total_count\":1,\"adapter_healthy_count\":{},\"runtime_health_status\":\"{}\",\"runtime_readiness\":\"{}\",\"external_feed_enabled\":{},\"external_feed_reconnecting\":{},\"external_sequence_enforced\":{},\"external_stale_after_ms\":{},\"external_last_ingest_ns\":{},\"external_trade_sequence_symbols\":{},\"external_book_sequence_symbols\":{},\"max_events_per_poll\":{},\"backpressure_dropped_events\":{},\"circuit_breaker_enabled\":{},\"circuit_breaker_open\":{},\"circuit_breaker_consecutive_failures\":{},\"circuit_breaker_opened_count\":{},\"circuit_breaker_cooldown_ms\":{},\"adapters\":[{}]}}",
             escape_json(&self.cfg.instance_id),
             self.started,
             self.processed_events,
@@ -1171,6 +1235,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             protocol_info_json,
             if adapter_healthy { 1 } else { 0 },
             runtime_health_status,
+            self.readiness.id(),
             self.external.enabled,
             self.external.reconnecting,
             self.external.policy.enforce_sequence,
@@ -1235,7 +1300,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             "healthy"
         };
         format!(
-            "{{\"health_seq\":{},\"started\":{},\"connected\":{},\"degraded\":{},\"reconnect_state\":\"{}\",\"quality_flags\":{},\"quality_flags_detail\":{},\"last_error\":{},\"protocol_info\":{},\"tracked_symbols\":{},\"processed_events\":{},\"adapter_total_count\":1,\"adapter_healthy_count\":{},\"runtime_health_status\":\"{}\",\"external_feed_enabled\":{},\"external_feed_reconnecting\":{},\"external_sequence_enforced\":{},\"external_last_ingest_ns\":{},\"max_events_per_poll\":{},\"backpressure_dropped_events\":{},\"circuit_breaker_enabled\":{},\"circuit_breaker_open\":{},\"circuit_breaker_consecutive_failures\":{},\"circuit_breaker_opened_count\":{},\"circuit_breaker_cooldown_ms\":{},\"market_data_persistence\":{}}}",
+            "{{\"health_seq\":{},\"started\":{},\"connected\":{},\"degraded\":{},\"reconnect_state\":\"{}\",\"quality_flags\":{},\"quality_flags_detail\":{},\"last_error\":{},\"protocol_info\":{},\"tracked_symbols\":{},\"processed_events\":{},\"adapter_total_count\":1,\"adapter_healthy_count\":{},\"runtime_health_status\":\"{}\",\"runtime_readiness\":\"{}\",\"external_feed_enabled\":{},\"external_feed_reconnecting\":{},\"external_sequence_enforced\":{},\"external_last_ingest_ns\":{},\"max_events_per_poll\":{},\"backpressure_dropped_events\":{},\"circuit_breaker_enabled\":{},\"circuit_breaker_open\":{},\"circuit_breaker_consecutive_failures\":{},\"circuit_breaker_opened_count\":{},\"circuit_breaker_cooldown_ms\":{},\"market_data_persistence\":{}}}",
             self.health_seq,
             self.started,
             adapter_health.connected,
@@ -1249,6 +1314,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             self.processed_events,
             if adapter_healthy { 1 } else { 0 },
             runtime_health_status,
+            self.readiness.id(),
             self.external.enabled,
             self.external.reconnecting,
             self.external.policy.enforce_sequence,
@@ -1823,11 +1889,21 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
 
     fn update_health_state(&mut self, quality_flags: DataQualityFlags) {
         self.last_quality_flags_bits = quality_flags.bits();
+        if self.started
+            && quality_flags.bits() != 0
+            && matches!(
+                self.readiness,
+                RuntimeReadiness::Synchronizing | RuntimeReadiness::MarketDataReady
+            )
+        {
+            self.readiness = RuntimeReadiness::Degraded;
+        }
         let adapter_health = self.adapter.health();
         let persistence_health = self.market_data_persistence_health();
         let fingerprint = format!(
-            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
             self.started,
+            self.readiness.id(),
             adapter_health.connected,
             adapter_health.degraded,
             self.last_quality_flags_bits,

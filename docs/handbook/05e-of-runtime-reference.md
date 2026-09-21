@@ -9,6 +9,7 @@ signals, book state, persistence, health reporting, and external ingest flows.
 | --- | --- | --- |
 | `EngineConfig` | struct | Runtime control-plane configuration |
 | `RuntimeError` | enum | Runtime error contract |
+| `RuntimeReadiness` | enum | Explicit market-data synchronization and recovery state |
 | `ExternalFeedPolicy` | struct | External ingest supervision rules |
 | `RuntimeAdapterStatus` | struct | Descriptor, compatibility health, and typed operational status |
 | `Engine<A, S>` | struct | Generic runtime |
@@ -54,6 +55,26 @@ signals, book state, persistence, health reporting, and external ingest flows.
 | `Config(String)` | Invalid config or missing prerequisite |
 | `Io(String)` | Filesystem or I/O failure |
 | `NotStarted` | Operation requires a started engine |
+
+### `RuntimeReadiness`
+
+| Variant | Meaning |
+| --- | --- |
+| `Stopped` | The engine is not accepting runtime work |
+| `Synchronizing` | The adapter is connected, but the initial market-data barrier is not complete |
+| `MarketDataReady` | A clean snapshot/incremental continuity barrier has been published |
+| `Recovering` | The runtime is rebuilding state after a gap, reconnect, or recovery trigger |
+| `Degraded` | Quality or supervision conditions make the current state unsafe to promote |
+| `FailedClosed` | The runtime was deliberately disabled and requires a fresh start |
+
+`RuntimeReadiness` is intentionally separate from adapter connectivity. A
+transport can be connected while its book is incomplete, its sequence is being
+repaired, or its feed is degraded. Hosts that produce signals or submit orders
+should require `MarketDataReady`, not merely `started` or a streaming adapter
+connection.
+
+The `id()` method returns the stable lowercase identifier used in diagnostics.
+The `is_market_data_ready()` method is the allocation-free readiness predicate.
 
 ## Config Compatibility Types
 
@@ -112,6 +133,10 @@ signals, book state, persistence, health reporting, and external ingest flows.
 | --- | --- | --- |
 | `start()` | `Result<(), RuntimeError>` | Validates config and starts adapter/session |
 | `stop()` | `()` | Stops runtime and adapter/session |
+| `readiness()` | `RuntimeReadiness` | Returns the typed market-data readiness state |
+| `begin_recovery()` | `Result<(), RuntimeError>` | Enters recovery before snapshot and incremental replay |
+| `mark_market_data_ready()` | `Result<(), RuntimeError>` | Publishes a clean snapshot/incremental continuity barrier |
+| `fail_closed()` | `Result<(), RuntimeError>` | Disables processing until a fresh `start()` |
 | `subscribe(symbol, depth_levels)` | `Result<(), RuntimeError>` | Adds or refreshes one symbol |
 | `unsubscribe(symbol)` | `Result<(), RuntimeError>` | Removes one symbol |
 | `reset_symbol_session(symbol)` | `Result<(), RuntimeError>` | Clears per-symbol session analytics |
@@ -168,14 +193,26 @@ signals, book state, persistence, health reporting, and external ingest flows.
 1. Build the engine.
 2. Optionally attach persistence.
 3. Call `start()`.
-4. Use either adapter polling or external ingest.
-5. Read snapshots, health, and metrics.
-6. Call `stop()` when done.
+4. Keep the engine in `Synchronizing` while the adapter or bridge establishes
+   its authoritative snapshot and sequence continuity.
+5. Call `mark_market_data_ready()` only after that barrier succeeds.
+6. Use either adapter polling or external ingest.
+7. Read snapshots, health, and metrics.
+8. Call `stop()` when done.
 
 Important rules:
 
 - `subscribe`, `unsubscribe`, `poll_once`, and external-ingest calls require a
   started engine.
+- `start()` does not imply market-data readiness. Use `readiness()` and require
+  `RuntimeReadiness::MarketDataReady` for safety-sensitive consumers.
+- `begin_recovery()` marks a recovery boundary without mutating books or
+  analytics. Call `mark_market_data_ready()` only after the snapshot and all
+  buffered increments have been validated.
+- Quality flags demote `Synchronizing` or `MarketDataReady` to `Degraded`.
+  `mark_market_data_ready()` rejects while quality flags remain active.
+- `fail_closed()` leaves the engine unable to poll or ingest until a new
+  `start()` call establishes a fresh synchronization cycle.
 - Snapshot getters return `None` until enough data has been observed for the
   requested symbol.
 - `reset_symbol_session` clears session analytics without removing the symbol
@@ -212,6 +249,9 @@ Important rules:
 - Aggregate fields such as `adapter_total_count`, `adapter_healthy_count`, and
   `runtime_health_status` summarize runtime health without replacing the
   adapter-specific fields.
+- `runtime_readiness` is an additive stable identifier for
+  `RuntimeReadiness`; it is independent from `runtime_health_status` and
+  should be used as the market-data consumer gate.
 - Circuit-breaker state is exposed as additive `circuit_breaker_*` fields.
 - `max_events_per_poll` and `backpressure_dropped_events` are included when
   inspecting runtime health/metrics payloads.

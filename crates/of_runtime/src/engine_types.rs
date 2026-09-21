@@ -95,6 +95,50 @@ impl RuntimeError {
     }
 }
 
+/// Readiness state for market-data consumers of a runtime engine.
+///
+/// Adapter connectivity and market-data readiness are deliberately separate:
+/// a connected transport may still be loading an initial snapshot, recovering
+/// a sequence gap, or carrying degraded data. Hosts should gate signals and
+/// execution on [`RuntimeReadiness::MarketDataReady`] rather than on adapter
+/// connectivity alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum RuntimeReadiness {
+    /// The engine is not accepting runtime work.
+    #[default]
+    Stopped,
+    /// The transport is available and the runtime is awaiting a valid market-data barrier.
+    Synchronizing,
+    /// A valid snapshot/incremental continuity barrier has been published.
+    MarketDataReady,
+    /// The runtime is rebuilding state after a gap, reconnect, or other recovery trigger.
+    Recovering,
+    /// The runtime is operating with a quality or supervision concern.
+    Degraded,
+    /// The runtime has been deliberately failed closed and requires a fresh start.
+    FailedClosed,
+}
+
+impl RuntimeReadiness {
+    /// Returns the stable lowercase identifier used in health and metrics payloads.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Stopped => "stopped",
+            Self::Synchronizing => "synchronizing",
+            Self::MarketDataReady => "market_data_ready",
+            Self::Recovering => "recovering",
+            Self::Degraded => "degraded",
+            Self::FailedClosed => "failed_closed",
+        }
+    }
+
+    /// Returns whether the runtime has published a clean market-data barrier.
+    pub const fn is_market_data_ready(self) -> bool {
+        matches!(self, Self::MarketDataReady)
+    }
+}
+
 /// Policy controlling quality constraints for externally-ingested feeds.
 #[derive(Debug, Clone)]
 pub struct ExternalFeedPolicy {

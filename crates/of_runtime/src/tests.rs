@@ -26,6 +26,76 @@ mod tests {
     }
 
     #[test]
+    fn runtime_readiness_requires_an_explicit_market_data_barrier() {
+        let mut engine = Engine::new(
+            EngineConfig::default(),
+            MockAdapter::default(),
+            DeltaMomentumSignal::new(5),
+        );
+
+        assert_eq!(engine.readiness(), RuntimeReadiness::Stopped);
+        engine.start().expect("start");
+        assert_eq!(engine.readiness(), RuntimeReadiness::Synchronizing);
+        assert!(engine.health_json().contains("\"runtime_readiness\":\"synchronizing\""));
+
+        engine.mark_market_data_ready().expect("ready barrier");
+        assert_eq!(engine.readiness(), RuntimeReadiness::MarketDataReady);
+
+        engine.begin_recovery().expect("begin recovery");
+        assert_eq!(engine.readiness(), RuntimeReadiness::Recovering);
+        engine.mark_market_data_ready().expect("recovery barrier");
+        assert_eq!(engine.readiness(), RuntimeReadiness::MarketDataReady);
+
+        engine.fail_closed().expect("fail closed");
+        assert_eq!(engine.readiness(), RuntimeReadiness::FailedClosed);
+        assert!(matches!(
+            engine.poll_once(DataQualityFlags::NONE),
+            Err(RuntimeError::NotStarted)
+        ));
+
+        engine.start().expect("restart");
+        assert_eq!(engine.readiness(), RuntimeReadiness::Synchronizing);
+    }
+
+    #[test]
+    fn quality_flags_demote_market_data_readiness() {
+        let symbol = SymbolId {
+            venue: "CME".to_string(),
+            symbol: "ESM6".to_string(),
+        };
+        let mut engine = Engine::new(
+            EngineConfig::default(),
+            MockAdapter::default(),
+            DeltaMomentumSignal::new(5),
+        );
+
+        engine.start().expect("start");
+        engine.mark_market_data_ready().expect("ready barrier");
+        engine
+            .ingest_trade(
+                TradePrint {
+                    symbol,
+                    price: 505000,
+                    size: 1,
+                    aggressor_side: Side::Ask,
+                    sequence: 1,
+                    ts_exchange_ns: 1,
+                    ts_recv_ns: 2,
+                },
+                DataQualityFlags::SEQUENCE_GAP,
+            )
+            .expect("trade ingest");
+
+        assert_eq!(engine.readiness(), RuntimeReadiness::Degraded);
+        assert!(engine
+            .health_json()
+            .contains("\"runtime_readiness\":\"degraded\""));
+        engine.begin_recovery().expect("begin recovery");
+        assert_eq!(engine.readiness(), RuntimeReadiness::Recovering);
+        assert!(engine.mark_market_data_ready().is_err());
+    }
+
+    #[test]
     fn engine_processes_trade_and_updates_snapshots() {
         let symbol = SymbolId {
             venue: "CME".to_string(),
