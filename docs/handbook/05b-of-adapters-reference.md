@@ -34,6 +34,10 @@ normalized `BookUpdate` and `TradePrint` events.
 | `FramingError` | enum | Bounded length-prefix configuration or input failure |
 | `LengthPrefixedFrame` | struct | Borrowed complete payload returned by a framer |
 | `LengthPrefixedFramer` | struct | Caller-buffered incremental length-prefix framer |
+| `DatagramBatchConfigError` | enum | Invalid zero-valued datagram budget |
+| `DatagramBatchError` | enum | Datagram count or byte-budget violation |
+| `DatagramBatchLimits` | struct | Count, per-packet, and aggregate byte limits |
+| `DatagramBatch` | struct | Borrowed budget-validated datagram batch |
 | `MockAdapter` | struct | Deterministic in-memory adapter |
 | `create_adapter` | fn | Provider factory |
 | `adapter_descriptors` | fn | Returns all known provider descriptors |
@@ -344,6 +348,76 @@ let frame = framer.next_frame()?.expect("complete payload");
 assert_eq!(frame.payload(), b"OK");
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
+
+## Datagram Batches
+
+### `DatagramBatchLimits`
+
+`DatagramBatchLimits` is the explicit admission budget for one packet receive
+cycle. `new(max_datagrams, max_datagram_len, max_total_bytes)` rejects zero
+values and returns a reusable configuration. The accessor methods report each
+limit. The configuration does not select a UDP socket buffer size and does not
+claim that a provider's MTU is safe; the profile or transport owner must choose
+values appropriate for its deployment.
+
+### `DatagramBatch<'batch, 'data>`
+
+`DatagramBatch` borrows an outer slice of datagram payload references and
+validates all three limits before making the batch available to a codec. It
+does not copy or reorder payloads.
+
+| Method | Meaning |
+| --- | --- |
+| `new(datagrams, limits)` | Validates count, per-datagram length, and aggregate bytes |
+| `len()` | Returns validated datagram count |
+| `is_empty()` | Reports whether the batch contains no datagrams |
+| `total_bytes()` | Returns validated aggregate payload bytes |
+| `limits()` | Returns the limits used during validation |
+| `get(index)` | Returns one borrowed datagram by zero-based index |
+| `iter()` | Iterates borrowed datagrams in input order |
+
+An empty datagram batch is valid if the limits are non-zero. This lets a
+non-blocking receiver represent “no packets available” without allocating a
+special object. A batch that violates a limit is rejected before a profile can
+decode or mutate state.
+
+```rust
+use of_adapters::{DatagramBatch, DatagramBatchLimits};
+
+let packet_a = [0x01, 0x02];
+let packet_b = [0x03, 0x04, 0x05];
+let packets = [&packet_a[..], &packet_b[..]];
+let limits = DatagramBatchLimits::new(64, 1500, 64 * 1024)?;
+let batch = DatagramBatch::new(&packets, limits)?;
+assert_eq!(batch.len(), 2);
+assert_eq!(batch.total_bytes(), 5);
+assert_eq!(batch.get(0), Some(&packet_a[..]));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+### `DatagramBatchConfigError`
+
+`DatagramBatchConfigError::ZeroLimit` identifies a zero-valued limit by static
+field name. A zero count, zero packet length, or zero aggregate budget is
+rejected at configuration time rather than treated as an accidental drop-all
+policy.
+
+### `DatagramBatchError`
+
+| Variant | Meaning |
+| --- | --- |
+| `TooManyDatagrams` | The batch count exceeds `max_datagrams` |
+| `DatagramTooLarge` | One indexed packet exceeds `max_datagram_len` |
+| `TotalBytesOverflow` | Summing packet lengths overflows `usize` |
+| `TotalBytesTooLarge` | Aggregate bytes exceed `max_total_bytes` |
+
+`DatagramBatch` is intentionally not a reliability abstraction. It does not
+deduplicate or reorder packets, assign sequence numbers, decode protocol
+headers, request retransmission, or install a snapshot. UDP's delivery model
+does not provide ordered or duplicate-protected delivery, so a packet-oriented
+profile must apply `SequenceTracker` and its own recovery state machine before
+mutating canonical book state. The batch is only the bounded, zero-copy input
+contract that makes those later decisions explicit.
 
 ### `AdapterDescriptor`
 

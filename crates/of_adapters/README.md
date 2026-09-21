@@ -15,6 +15,8 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
   [`BinaryDecodeError`]
 - Framing: [`LengthPrefixedFramer`], [`LengthPrefixedFrame`],
   [`FramingError`]
+- Datagram input: [`DatagramBatch`], [`DatagramBatchLimits`],
+  [`DatagramBatchError`]
 - Sequence foundation: [`SequenceDomain`], [`SequenceTracker`],
   [`SequenceObservation`]
 - Discovery: [`AdapterDescriptor`], [`AdapterQualityLevel`],
@@ -51,6 +53,8 @@ What changes for adapter authors:
 - stream-oriented profiles can use [`LengthPrefixedFramer`] with caller-owned
   scratch storage to reassemble fragmented frames without per-frame heap
   allocation.
+- packet-oriented profiles can use [`DatagramBatch`] to validate bounded
+  packet count and byte budgets while retaining borrowed datagram payloads.
 
 Version policy:
 
@@ -256,6 +260,45 @@ The error contract is intentionally fail-closed:
 It does not retain a copy of the prefix, infer a message type, or parse fields.
 That keeps framing reusable for SoupBinTCP-like envelopes, provider sessions,
 and future binary profiles while leaving codec and session policy explicit.
+
+## Bounded Datagram Input
+
+UDP and multicast profiles often receive several datagrams in one read cycle.
+[`DatagramBatch`] is the admission boundary for that batch. It borrows the
+caller-owned slice of datagram payloads, validates a maximum packet count, a
+maximum size for each packet, and a maximum aggregate byte count, then exposes
+the original order through `get` and `iter`. It stores no packet copies and
+performs no heap allocation.
+
+The limits are explicit through [`DatagramBatchLimits`]. Zero limits are
+rejected because they make a disabled feed indistinguishable from a missing
+configuration. An empty batch is valid when the limits are non-zero; a
+non-blocking receive loop can therefore pass an empty result through the same
+codec path without a special allocation or sentinel.
+
+```rust
+use of_adapters::{DatagramBatch, DatagramBatchLimits};
+
+let first = [0x01, 0x02];
+let second = [0x03, 0x04, 0x05];
+let datagrams = [&first[..], &second[..]];
+let limits = DatagramBatchLimits::new(64, 1500, 64 * 1024)?;
+let batch = DatagramBatch::new(&datagrams, limits)?;
+
+assert_eq!(batch.len(), 2);
+assert_eq!(batch.total_bytes(), 5);
+assert_eq!(batch.get(1), Some(&second[..]));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+`DatagramBatchError` distinguishes count overflow, per-packet overflow,
+aggregate-size overflow, and arithmetic overflow while summing lengths. The
+batch does not deduplicate, reorder, sequence-check, decode, or recover
+datagrams. Those are deliberately separate responsibilities: UDP does not
+guarantee ordered delivery or duplicate protection, and each venue protocol
+defines its own packet sequence domain and recovery service. A profile should
+pass each packet to [`SequenceTracker`] before mutating a book and should
+discard or recover according to the resulting [`SequenceObservation`].
 
 ## Typed Operational Status
 

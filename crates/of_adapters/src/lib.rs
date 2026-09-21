@@ -12,6 +12,8 @@ mod binary;
 mod config;
 #[path = "adapter_contract.rs"]
 mod contract;
+#[path = "datagram.rs"]
+mod datagram;
 #[path = "adapter_discovery.rs"]
 mod discovery;
 #[path = "adapter_factory.rs"]
@@ -32,6 +34,7 @@ mod websocket;
 pub use binary::*;
 pub use config::*;
 pub use contract::*;
+pub use datagram::*;
 pub use discovery::*;
 pub use factory::*;
 pub use framing::*;
