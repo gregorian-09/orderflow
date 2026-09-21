@@ -47,6 +47,10 @@ What changes for runtime users:
 - Rust hosts can opt into the `async-supervisor` feature for a Tokio-backed,
   bounded command/event control plane around `AdapterSupervisor`; Tokio remains
   absent from the default dependency graph and existing sync users are unchanged.
+- hosts can read typed fixed-bucket poll and event-processing latency metrics
+  through `runtime_metrics()`, or export the same snapshot through a custom
+  `RuntimeMetricsExporter` or the built-in Prometheus text exporter. Metric
+  recording is bounded and label-free on the event path.
 
 Version policy:
 
@@ -87,6 +91,13 @@ Version policy:
 - [`ExternalFeedPolicy`] - stale and sequence policy for non-adapter ingest mode.
 - [`RuntimeAdapterStatus`] - active adapter descriptor, compatibility health,
   and typed operational snapshot.
+- [`RuntimeMetricsSnapshot`] - typed counters and fixed-bucket latency snapshots.
+- [`RuntimeLatencyHistogramSnapshot`] - cumulative latency observations with
+  count, sum, maximum, and fixed nanosecond buckets.
+- [`RuntimeMetricsExporter`] - extension point for monitoring backends.
+- [`PrometheusTextExporter`] - label-free Prometheus text exposition exporter.
+- [`RUNTIME_LATENCY_BUCKETS_NS`] - finite nanosecond bounds shared by the
+  latency snapshots and exporters.
 - Snapshot accessors:
   - [`Engine::book_snapshot`]
   - [`Engine::analytics_snapshot`]
@@ -181,6 +192,9 @@ Public `Engine<A, S>` methods:
 - [`Engine::active_adapter_status_json`]
 - [`Engine::signal_descriptor_inventory_json`]
 - [`Engine::metrics_json`]
+- [`Engine::runtime_metrics`]
+- [`Engine::export_metrics`]
+- [`Engine::metrics_prometheus`]
 - [`Engine::health_seq`]
 - [`Engine::health_json`]
 - [`Engine::last_events`]
@@ -378,6 +392,20 @@ Return behavior:
 - `health_json()` and `metrics_json()` add the stable `runtime_readiness` field;
   existing fields remain unchanged.
 - [`Engine::metrics_json`] is the counter-oriented metrics payload and includes processed event counts, quality flag detail, subsystem counts, and a low-cardinality `adapters` array with active adapter descriptor/health metadata.
+- [`Engine::runtime_metrics`] returns a typed, copyable metrics snapshot with
+  poll/error counters and fixed-bucket nanosecond histograms for adapter polls
+  and normalized event processing. The snapshot is intended for control-plane
+  sampling; it does not expose symbol, order, provider, or sequence labels.
+- [`Engine::export_metrics`] passes that typed snapshot to any implementation
+  of [`RuntimeMetricsExporter`]. Exporters own formatting and transport, so a
+  host can integrate another monitoring system without changing the runtime or
+  adding a backend dependency to the hot path.
+- [`Engine::metrics_prometheus`] uses [`PrometheusTextExporter`] to produce
+  scrape-ready Prometheus text. It emits counters and cumulative histograms
+  using only fixed metric names and the required numeric `le` bucket label.
+- [`RUNTIME_LATENCY_BUCKETS_NS`] defines the finite histogram bounds. Values
+  above the final bound remain represented by the implicit `+Inf` bucket, so
+  recording never grows a map or allocates for a new label/value.
 - [`adapter_inventory_json`] returns known adapter descriptors for the current
   build without requiring an engine, including additive capability flags for
   backpressure, raw capture, fixture replay, stale detection, and latency

@@ -29,6 +29,11 @@ signals, book state, persistence, health reporting, and external ingest flows.
 | `ManualRuntimeClock` | struct | Atomic virtual clock for deterministic tests and replay |
 | `ExternalFeedPolicy` | struct | External ingest supervision rules |
 | `RuntimeAdapterStatus` | struct | Descriptor, compatibility health, and typed operational status |
+| `RuntimeMetricsSnapshot` | struct | Typed runtime counters and fixed-bucket latency snapshots |
+| `RuntimeLatencyHistogramSnapshot` | struct | Cumulative latency count, sum, maximum, and bucket values |
+| `RuntimeMetricsExporter` | trait | Custom formatter contract for runtime metric snapshots |
+| `PrometheusTextExporter` | struct | Built-in label-free Prometheus text formatter |
+| `RUNTIME_LATENCY_BUCKETS_NS` | constant | Finite nanosecond bounds shared by latency histograms |
 | `Engine<A, S>` | struct | Generic runtime |
 | `DefaultEngine` | type alias | Runtime with boxed adapter and default signal |
 | `ConfigCompatibilityMode` | enum | Config loader compatibility state |
@@ -238,6 +243,9 @@ so tests can advance time without sleeping or taking a mutex.
 | `active_adapter_status_json()` | `String` | Active adapter status JSON |
 | `signal_descriptor_inventory_json()` | `String` | Built-in signal descriptor inventory JSON |
 | `metrics_json()` | `String` | Counter-oriented metrics JSON |
+| `runtime_metrics()` | `RuntimeMetricsSnapshot` | Typed counters and fixed-bucket latency snapshot |
+| `export_metrics(exporter)` | `String` | Formats a typed snapshot through a caller-provided exporter |
+| `metrics_prometheus()` | `String` | Formats current metrics using the built-in Prometheus exporter |
 | `health_seq()` | `u64` | Monotonic health-change sequence |
 | `health_json()` | `String` | Operational health JSON |
 | `last_events()` | `&[RawEvent]` | Last processed raw event batch |
@@ -317,6 +325,58 @@ Important rules:
   inspecting runtime health/metrics payloads.
 - `IngressPolicy::LegacyDrop` preserves the existing partial-processing behavior;
   use `IngressPolicy::FailClosed` when a partial batch cannot be trusted.
+
+### Typed latency metrics and exporters
+
+`RuntimeMetricsSnapshot` is the typed, allocation-free-to-record counterpart to
+the existing JSON diagnostics. The runtime records four bounded values while it
+is doing normal work: poll attempts, poll failures, normalized events processed,
+and events rejected by the configured ingress limit. It also records two
+latency histograms: the duration of each adapter `poll()` call and the duration
+of each normalized event-processing call. A histogram observation includes a
+count, a saturating nanosecond sum, a maximum, and cumulative counts for
+`RUNTIME_LATENCY_BUCKETS_NS`. Observations above the final finite bound remain
+visible through the implicit `+Inf` bucket and are never discarded.
+
+The hot-path representation is intentionally fixed-size. Recording a latency
+scans the nine compile-time bounds and increments one array slot; it does not
+create a string, allocate a map, or attach a symbol, order, provider, or
+sequence identifier. This makes the metrics suitable for operational visibility
+without turning high-cardinality market data into an unbounded time-series
+problem. The snapshot and exporter methods are control-plane operations and may
+allocate while constructing their return values.
+
+| Item | Meaning |
+| --- | --- |
+| `RuntimeMetricsSnapshot::polls` | Number of calls that entered adapter polling |
+| `RuntimeMetricsSnapshot::poll_errors` | Poll failures and circuit-open poll rejections |
+| `RuntimeMetricsSnapshot::processed_events` | Runtime-wide normalized events processed so far |
+| `RuntimeMetricsSnapshot::backpressure_dropped_events` | Events rejected by the configured per-poll ingress limit |
+| `RuntimeMetricsSnapshot::event_processing_latency` | Histogram for normalized event processing |
+| `RuntimeMetricsSnapshot::poll_latency` | Histogram for adapter polling |
+| `RuntimeLatencyHistogramSnapshot::count` | Total observations, including values above the final finite bound |
+| `RuntimeLatencyHistogramSnapshot::sum_ns` | Saturating sum in nanoseconds for coarse average calculations |
+| `RuntimeLatencyHistogramSnapshot::max_ns` | Largest observed latency in nanoseconds |
+| `RuntimeLatencyHistogramSnapshot::buckets` | Cumulative counts in the order of `RUNTIME_LATENCY_BUCKETS_NS` |
+
+`Engine::runtime_metrics()` returns a copy of the current snapshot. Use it when
+an in-process monitor wants typed values or when a custom exporter needs to
+apply its own naming, transport, or aggregation rules. Implement
+`RuntimeMetricsExporter` when the monitoring system is not Prometheus; the
+trait receives one stable snapshot and returns the backend representation.
+`Engine::metrics_prometheus()` is the convenience path for a scrape endpoint or
+an existing Prometheus bridge. The built-in exporter emits counters and
+cumulative histograms with fixed metric names. The only label is the required
+numeric `le` label on histogram buckets, so callers must add deployment identity
+outside the runtime if their monitoring system needs instance or environment
+dimensions.
+
+The metrics are process-local cumulative observations. They are not a durable
+checkpoint, a replay input, or a trading signal. Resetting an engine resets its
+metrics, while a long-running host should treat the counters as monotonic until
+engine replacement and let the monitoring backend calculate rates and
+percentiles from successive scrapes. A zero count means no observation has yet
+been made; it does not mean that latency is zero.
 
 ### Active adapter operational fields
 

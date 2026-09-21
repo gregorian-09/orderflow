@@ -13,10 +13,17 @@ pub use checkpoint::*;
 #[cfg(feature = "async-supervisor")]
 #[path = "async_supervisor.rs"]
 mod async_supervisor;
+#[path = "metrics.rs"]
+mod metrics;
 #[path = "supervisor.rs"]
 mod supervisor;
 #[cfg(feature = "async-supervisor")]
 pub use async_supervisor::*;
+pub(crate) use metrics::RuntimeMetrics;
+pub use metrics::{
+    PrometheusTextExporter, RuntimeLatencyHistogramSnapshot, RuntimeMetricsExporter,
+    RuntimeMetricsSnapshot, RUNTIME_LATENCY_BUCKETS_NS,
+};
 pub(crate) use of_adapters::{
     adapter_descriptors, create_adapter, describe_adapter, AdapterConfig, AdapterConnectionState,
     AdapterDescriptor, AdapterHealth, AdapterOperationalStatus, AdapterRuntimeMode,

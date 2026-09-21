@@ -38,7 +38,7 @@ Coverage states are:
 
 | Surface | Authority | Baseline |
 | --- | --- | ---: |
-| Rust declaration candidates | Cargo package `src/` trees | `4192` |
+| Rust declaration candidates | Cargo package `src/` trees | `4284` |
 | C ABI symbol references | `bindings/api_manifest.toml` | `101` |
 | Python public classes | `bindings/python/orderflow/` | `74` |
 | Python public methods | `bindings/python/orderflow/` | `91` |
@@ -73,7 +73,13 @@ Candidate public declarations: `207`
 
 | Source file | Candidate declarations |
 | --- | ---: |
-| `crates/of_core/src/lib.rs` | `207` |
+| `crates/of_core/src/accumulator.rs` | `11` |
+| `crates/of_core/src/domain.rs` | `19` |
+| `crates/of_core/src/patterns.rs` | `7` |
+| `crates/of_core/src/quality.rs` | `13` |
+| `crates/of_core/src/specialized.rs` | `54` |
+| `crates/of_core/src/statistics.rs` | `36` |
+| `crates/of_core/src/tracking.rs` | `67` |
 
 ## `of_analytics` Source Surface
 
@@ -81,7 +87,22 @@ Candidate public declarations: `767`
 
 | Source file | Candidate declarations |
 | --- | ---: |
-| `crates/of_analytics/src/lib.rs` | `767` |
+| `crates/of_analytics/src/cross_asset.rs` | `57` |
+| `crates/of_analytics/src/depth.rs` | `4` |
+| `crates/of_analytics/src/derivatives.rs` | `85` |
+| `crates/of_analytics/src/error.rs` | `1` |
+| `crates/of_analytics/src/features.rs` | `38` |
+| `crates/of_analytics/src/impact.rs` | `65` |
+| `crates/of_analytics/src/liquidity.rs` | `46` |
+| `crates/of_analytics/src/market_quality.rs` | `44` |
+| `crates/of_analytics/src/patterns.rs` | `58` |
+| `crates/of_analytics/src/quality.rs` | `82` |
+| `crates/of_analytics/src/queue.rs` | `62` |
+| `crates/of_analytics/src/regime.rs` | `54` |
+| `crates/of_analytics/src/resiliency.rs` | `32` |
+| `crates/of_analytics/src/route.rs` | `56` |
+| `crates/of_analytics/src/toxicity.rs` | `38` |
+| `crates/of_analytics/src/volatility.rs` | `45` |
 
 ## `of_execution_core` Source Surface
 
@@ -89,7 +110,10 @@ Candidate public declarations: `84`
 
 | Source file | Candidate declarations |
 | --- | ---: |
-| `crates/of_execution_core/src/lib.rs` | `84` |
+| `crates/of_execution_core/src/execution_core_foundation.rs` | `27` |
+| `crates/of_execution_core/src/execution_core_orders.rs` | `25` |
+| `crates/of_execution_core/src/execution_core_risk.rs` | `9` |
+| `crates/of_execution_core/src/execution_core_wal.rs` | `23` |
 
 ## `of_fix` Source Surface
 
@@ -97,16 +121,32 @@ Candidate public declarations: `423`
 
 | Source file | Candidate declarations |
 | --- | ---: |
-| `crates/of_fix/src/lib.rs` | `388` |
+| `crates/of_fix/src/codec.rs` | `20` |
+| `crates/of_fix/src/errors.rs` | `17` |
+| `crates/of_fix/src/foundation.rs` | `126` |
+| `crates/of_fix/src/profile.rs` | `65` |
+| `crates/of_fix/src/resend.rs` | `22` |
+| `crates/of_fix/src/sequence.rs` | `91` |
 | `crates/of_fix/src/session.rs` | `35` |
+| `crates/of_fix/src/transcript.rs` | `47` |
 
 ## `of_execution_algos` Source Surface
 
-Candidate public declarations: `524`
+Candidate public declarations: `527`
 
 | Source file | Candidate declarations |
 | --- | ---: |
-| `crates/of_execution_algos/src/lib.rs` | `524` |
+| `crates/of_execution_algos/src/lib.rs` | `3` |
+| `crates/of_execution_algos/src/liquidity_seeking.rs` | `33` |
+| `crates/of_execution_algos/src/market_making.rs` | `35` |
+| `crates/of_execution_algos/src/model.rs` | `225` |
+| `crates/of_execution_algos/src/passive.rs` | `38` |
+| `crates/of_execution_algos/src/portfolio.rs` | `43` |
+| `crates/of_execution_algos/src/replay.rs` | `23` |
+| `crates/of_execution_algos/src/shortfall.rs` | `25` |
+| `crates/of_execution_algos/src/slicing.rs` | `27` |
+| `crates/of_execution_algos/src/sor.rs` | `54` |
+| `crates/of_execution_algos/src/sweep.rs` | `21` |
 
 ## `of_execution` Source Surface
 
@@ -117,11 +157,21 @@ Candidate public declarations: `1047`
 | `crates/of_execution/src/audit_bundle.rs` | `72` |
 | `crates/of_execution/src/certification_venue.rs` | `56` |
 | `crates/of_execution/src/drop_copy.rs` | `72` |
+| `crates/of_execution/src/execution_concurrent.rs` | `26` |
+| `crates/of_execution/src/execution_contract.rs` | `34` |
+| `crates/of_execution/src/execution_engine.rs` | `22` |
+| `crates/of_execution/src/execution_sim.rs` | `4` |
 | `crates/of_execution/src/execution_slo.rs` | `81` |
 | `crates/of_execution/src/idempotency.rs` | `65` |
 | `crates/of_execution/src/kill_switch.rs` | `57` |
-| `crates/of_execution/src/lib.rs` | `86` |
-| `crates/of_execution/src/oms.rs` | `272` |
+| `crates/of_execution/src/oms_allocation.rs` | `16` |
+| `crates/of_execution/src/oms_foundation.rs` | `25` |
+| `crates/of_execution/src/oms_journal.rs` | `50` |
+| `crates/of_execution/src/oms_reconciliation.rs` | `26` |
+| `crates/of_execution/src/oms_recovery.rs` | `81` |
+| `crates/of_execution/src/oms_routing.rs` | `16` |
+| `crates/of_execution/src/oms_safety.rs` | `29` |
+| `crates/of_execution/src/oms_telemetry.rs` | `29` |
 | `crates/of_execution/src/operator_control.rs` | `61` |
 | `crates/of_execution/src/order_intent.rs` | `42` |
 | `crates/of_execution/src/position_ledger.rs` | `99` |
@@ -136,7 +186,9 @@ Candidate public declarations: `197`
 | --- | ---: |
 | `crates/of_execution_adapters/src/fix/certification.rs` | `95` |
 | `crates/of_execution_adapters/src/fix/live.rs` | `67` |
-| `crates/of_execution_adapters/src/fix.rs` | `34` |
+| `crates/of_execution_adapters/src/fix_mapping.rs` | `8` |
+| `crates/of_execution_adapters/src/fix_model.rs` | `23` |
+| `crates/of_execution_adapters/src/fix_shell.rs` | `3` |
 | `crates/of_execution_adapters/src/lib.rs` | `1` |
 
 ## `of_adapters` Source Surface
@@ -145,6 +197,12 @@ Candidate public declarations: `115`
 
 | Source file | Candidate declarations |
 | --- | ---: |
+| `crates/of_adapters/src/adapter_config.rs` | `2` |
+| `crates/of_adapters/src/adapter_contract.rs` | `4` |
+| `crates/of_adapters/src/adapter_discovery.rs` | `19` |
+| `crates/of_adapters/src/adapter_factory.rs` | `1` |
+| `crates/of_adapters/src/adapter_mock.rs` | `2` |
+| `crates/of_adapters/src/adapter_status.rs` | `20` |
 | `crates/of_adapters/src/binance.rs` | `14` |
 | `crates/of_adapters/src/cqg/book.rs` | `3` |
 | `crates/of_adapters/src/cqg/config.rs` | `3` |
@@ -154,7 +212,7 @@ Candidate public declarations: `115`
 | `crates/of_adapters/src/cqg/proto.rs` | `18` |
 | `crates/of_adapters/src/cqg/session.rs` | `14` |
 | `crates/of_adapters/src/cqg/transport.rs` | `4` |
-| `crates/of_adapters/src/lib.rs` | `51` |
+| `crates/of_adapters/src/lib.rs` | `3` |
 | `crates/of_adapters/src/rithmic.rs` | `4` |
 
 ## `of_signals` Source Surface
@@ -163,7 +221,18 @@ Candidate public declarations: `373`
 
 | Source file | Candidate declarations |
 | --- | ---: |
-| `crates/of_signals/src/lib.rs` | `373` |
+| `crates/of_signals/src/builtin.rs` | `32` |
+| `crates/of_signals/src/calibration.rs` | `35` |
+| `crates/of_signals/src/checkpoint.rs` | `24` |
+| `crates/of_signals/src/ensemble.rs` | `25` |
+| `crates/of_signals/src/explanation.rs` | `30` |
+| `crates/of_signals/src/features.rs` | `37` |
+| `crates/of_signals/src/foundation.rs` | `68` |
+| `crates/of_signals/src/models.rs` | `26` |
+| `crates/of_signals/src/registry.rs` | `35` |
+| `crates/of_signals/src/shadow.rs` | `24` |
+| `crates/of_signals/src/stabilizer.rs` | `9` |
+| `crates/of_signals/src/validation.rs` | `28` |
 
 ## `of_persist` Source Surface
 
@@ -171,11 +240,16 @@ Candidate public declarations: `292`
 
 | Source file | Candidate declarations |
 | --- | ---: |
-| `crates/of_persist/src/lib.rs` | `154` |
+| `crates/of_persist/src/checkpoint.rs` | `40` |
+| `crates/of_persist/src/common.rs` | `22` |
 | `crates/of_persist/src/market_data_segmented.rs` | `29` |
 | `crates/of_persist/src/market_data_writer.rs` | `43` |
 | `crates/of_persist/src/normalized_codec.rs` | `15` |
+| `crates/of_persist/src/policy.rs` | `30` |
 | `crates/of_persist/src/raw_capture.rs` | `51` |
+| `crates/of_persist/src/retention.rs` | `34` |
+| `crates/of_persist/src/rolling.rs` | `19` |
+| `crates/of_persist/src/wal.rs` | `9` |
 
 ## `of_persist_parquet` Source Surface
 
@@ -183,16 +257,23 @@ Candidate public declarations: `30`
 
 | Source file | Candidate declarations |
 | --- | ---: |
-| `crates/of_persist_parquet/src/lib.rs` | `30` |
+| `crates/of_persist_parquet/src/parquet_types.rs` | `22` |
+| `crates/of_persist_parquet/src/parquet_writer.rs` | `8` |
 
 ## `of_runtime` Source Surface
 
-Candidate public declarations: `98`
+Candidate public declarations: `187`
 
 | Source file | Candidate declarations |
 | --- | ---: |
+| `crates/of_runtime/src/async_supervisor.rs` | `18` |
+| `crates/of_runtime/src/checkpoint.rs` | `1` |
+| `crates/of_runtime/src/clock.rs` | `7` |
 | `crates/of_runtime/src/config.rs` | `6` |
-| `crates/of_runtime/src/engine.rs` | `92` |
+| `crates/of_runtime/src/engine_core.rs` | `98` |
+| `crates/of_runtime/src/engine_types.rs` | `11` |
+| `crates/of_runtime/src/metrics.rs` | `7` |
+| `crates/of_runtime/src/supervisor.rs` | `39` |
 
 ## `of_ffi_c` Source Surface
 
@@ -200,4 +281,4 @@ Candidate public declarations: `35`
 
 | Source file | Candidate declarations |
 | --- | ---: |
-| `crates/of_ffi_c/src/lib.rs` | `35` |
+| `crates/of_ffi_c/src/types.rs` | `35` |

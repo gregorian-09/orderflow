@@ -12,6 +12,7 @@ pub struct Engine<A: MarketDataAdapter, S: SignalModule> {
     latest_signals: HashMap<SymbolId, SignalSnapshot>,
     latest_signal_explanations: HashMap<SymbolId, String>,
     processed_events: u64,
+    runtime_metrics: RuntimeMetrics,
     readiness: RuntimeReadiness,
     clock: Arc<dyn RuntimeClock>,
     persistence: Option<RollingStore>,
@@ -112,6 +113,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             latest_signals: HashMap::new(),
             latest_signal_explanations: HashMap::new(),
             processed_events: 0,
+            runtime_metrics: RuntimeMetrics::default(),
             readiness: RuntimeReadiness::Stopped,
             clock: Arc::new(SystemRuntimeClock::default()),
             persistence: None,
@@ -719,7 +721,9 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         }
 
         let now_ns = self.clock.now_ns();
+        self.runtime_metrics.record_poll();
         if self.circuit_breaker.is_open_at(now_ns) {
+            self.runtime_metrics.record_poll_error();
             let effective_quality =
                 combine_quality_flags(quality_flags, DataQualityFlags::ADAPTER_DEGRADED);
             self.update_health_state(effective_quality);
@@ -731,12 +735,17 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
 
         let mut events = Vec::new();
         if let Err(err) = self.adapter.poll(&mut events) {
+            self.runtime_metrics.record_poll_error();
+            self.runtime_metrics
+                .record_poll_latency(self.clock.now_ns().saturating_sub(now_ns));
             self.circuit_breaker.record_failure(now_ns);
             let effective_quality =
                 combine_quality_flags(quality_flags, DataQualityFlags::ADAPTER_DEGRADED);
             self.update_health_state(effective_quality);
             return Err(RuntimeError::Adapter(err.to_string()));
         }
+        self.runtime_metrics
+            .record_poll_latency(self.clock.now_ns().saturating_sub(now_ns));
         self.circuit_breaker.record_success();
 
         let drained_events = events.len();
@@ -1399,6 +1408,26 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         )
     }
 
+    /// Returns a typed snapshot of runtime counters and fixed-bucket latencies.
+    ///
+    /// Snapshot creation is intended for control-plane polling, dashboards, or
+    /// exporters. It does not expose symbol, order, sequence, or provider
+    /// identifiers as metric dimensions.
+    pub fn runtime_metrics(&self) -> RuntimeMetricsSnapshot {
+        self.runtime_metrics
+            .snapshot(self.processed_events, self.backpressure_dropped_events)
+    }
+
+    /// Exports the current runtime metrics through a caller-selected exporter.
+    pub fn export_metrics<E: RuntimeMetricsExporter>(&self, exporter: &E) -> String {
+        exporter.export(&self.runtime_metrics())
+    }
+
+    /// Exports current runtime metrics in Prometheus text exposition format.
+    pub fn metrics_prometheus(&self) -> String {
+        self.runtime_metrics().prometheus_text()
+    }
+
     /// Returns monotonic health sequence number.
     pub fn health_seq(&self) -> u64 {
         self.health_seq
@@ -1596,6 +1625,19 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
     }
 
     fn process_event(
+        &mut self,
+        event: RawEvent,
+        quality_flags: DataQualityFlags,
+        persist_to_wal: bool,
+    ) -> Result<(), RuntimeError> {
+        let started_ns = self.clock.now_ns();
+        let result = self.process_event_inner(event, quality_flags, persist_to_wal);
+        self.runtime_metrics
+            .record_event_processing_latency(self.clock.now_ns().saturating_sub(started_ns));
+        result
+    }
+
+    fn process_event_inner(
         &mut self,
         event: RawEvent,
         quality_flags: DataQualityFlags,

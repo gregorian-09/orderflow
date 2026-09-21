@@ -358,6 +358,52 @@ mod tests {
     }
 
     #[test]
+    fn runtime_metrics_capture_poll_processing_and_prometheus_export() {
+        let symbol = SymbolId {
+            venue: "CME".to_string(),
+            symbol: "ESM6".to_string(),
+        };
+        let mut adapter = MockAdapter::default();
+        adapter.push_event(RawEvent::Trade(TradePrint {
+            symbol: symbol.clone(),
+            price: 505000,
+            size: 1,
+            aggressor_side: Side::Ask,
+            sequence: 1,
+            ts_exchange_ns: 1,
+            ts_recv_ns: 2,
+        }));
+
+        let clock = ManualRuntimeClock::new(10_000);
+        let mut engine = Engine::new(
+            EngineConfig::default(),
+            adapter,
+            DeltaMomentumSignal::new(5),
+        )
+        .with_clock(clock);
+        engine.start().expect("start");
+        engine.subscribe(symbol, 10).expect("subscribe");
+        assert_eq!(engine.poll_once(DataQualityFlags::NONE).expect("poll"), 1);
+
+        let snapshot = engine.runtime_metrics();
+        assert_eq!(snapshot.polls, 1);
+        assert_eq!(snapshot.poll_errors, 0);
+        assert_eq!(snapshot.processed_events, 1);
+        assert_eq!(snapshot.event_processing_latency.count, 1);
+        assert_eq!(snapshot.poll_latency.count, 1);
+        assert_eq!(snapshot.event_processing_latency.buckets[0], 1);
+        assert_eq!(snapshot.poll_latency.buckets[0], 1);
+
+        let prometheus = engine.metrics_prometheus();
+        assert!(prometheus.contains("orderflow_runtime_processed_events_total 1"));
+        assert!(prometheus.contains(
+            "orderflow_runtime_event_processing_latency_nanoseconds_bucket{le=\"+Inf\"} 1"
+        ));
+        assert!(!prometheus.contains("symbol="));
+        assert!(!prometheus.contains("sequence="));
+    }
+
+    #[test]
     fn engine_ingests_external_events_and_updates_snapshots() {
         let symbol = SymbolId {
             venue: "CME".to_string(),
