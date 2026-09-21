@@ -15,6 +15,12 @@ signals, book state, persistence, health reporting, and external ingest flows.
 | `AdapterSupervisorSnapshot` | struct | Aggregate and per-adapter health |
 | `AdapterRestartPolicy` | struct | Bounded, non-blocking reconnect budget and backoff |
 | `AdapterRestartStatus` | struct | Per-adapter reconnect state in a snapshot |
+| `AsyncAdapterSupervisor` | struct | Optional Tokio actor around the synchronous supervisor |
+| `AsyncAdapterSupervisorConfig` | struct | Bounded async channel and poll settings |
+| `AsyncAdapterSupervisorHandle` | struct | Cloneable asynchronous control-plane handle |
+| `AsyncSupervisorShutdownReport` | struct | Async actor delivery and final-health report |
+| `AsyncSupervisorError` | enum | Async runtime, channel, adapter, and task failures |
+| `AsyncEventPollError` | enum | Nonblocking async event-receive result |
 | `AdapterAggregateHealth` | enum | Aggregate healthy/degraded/ unavailable state |
 | `SupervisedAdapterEvent` | struct | Event tagged with its adapter handle |
 | `IngressPolicy` | enum | Action for an over-limit adapter poll |
@@ -511,3 +517,71 @@ exhausted adapter has no pending deadline and is reported through
 breaker or operator can then decide whether to replace the adapter or call
 `connect_all` after changing policy. The supervisor continues polling other
 connected adapters and never blocks waiting for a provider.
+
+## Optional asynchronous supervision
+
+The `async-supervisor` Cargo feature adds Tokio only for Rust hosts that opt
+into it:
+
+```toml
+[dependencies]
+of_runtime = { version = "0.5", features = ["async-supervisor"] }
+```
+
+The feature wraps the existing synchronous `AdapterSupervisor` in an actor.
+The actor receives bounded commands, schedules `poll_all` at a configured
+interval, and publishes bounded `SupervisedAdapterEvent` values. The original
+supervisor remains the owner of adapter registration, health classification,
+restart budgets, partial-batch rejection, and aggregate readiness. The async
+layer therefore adds scheduling and transport-facing control flow without
+creating a second market-data state machine.
+
+```rust,no_run
+use of_adapters::MockAdapter;
+use of_runtime::{
+    AdapterSupervisor, AsyncAdapterSupervisor, AsyncAdapterSupervisorConfig,
+};
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let supervisor = AdapterSupervisor::new();
+    let mut async_supervisor = AsyncAdapterSupervisor::start(
+        supervisor,
+        AsyncAdapterSupervisorConfig::new(1, 64, 4_096),
+    )?;
+    let control = async_supervisor.handle();
+    control
+        .add_adapter("primary", Box::new(MockAdapter::default()))
+        .await?;
+    let health = control.connect_all().await?;
+    if !health.is_available() {
+        return Err("no healthy market-data adapter".into());
+    }
+
+    // A real host normally awaits `recv_event()` in its event loop. This mock
+    // adapter has no queued events, so a nonblocking receive is appropriate.
+    let _ = async_supervisor.try_recv_event();
+
+    let report = async_supervisor.shutdown().await?;
+    assert!(report.final_snapshot.is_available());
+    Ok(())
+}
+```
+
+`AsyncAdapterSupervisorConfig::new` clamps the poll interval and both channel
+capacities to at least one. The command channel is multi-producer and can be
+used through cloned `AsyncAdapterSupervisorHandle` values. The event channel
+is single-consumer and bounded; when it is full, the actor waits rather than
+discarding events. This is the correct default for normalized market data, but
+it means the host must keep receiving events. Before awaiting `shutdown`, the
+host should continue draining the event receiver so the actor can finish its
+current batch and observe the shutdown command. The report records polls,
+delivered events, in-flight events abandoned when delivery cannot continue,
+and the final synchronous supervisor snapshot.
+
+The actor invokes the existing synchronous `MarketDataAdapter::poll` method
+from a Tokio task. It does not make a blocking provider SDK asynchronous. A
+blocking adapter can stall a Tokio worker and must instead isolate its SDK call
+behind a dedicated thread/process adapter whose `poll` method remains bounded.
+The default build, synchronous `AdapterSupervisor`, `Engine<A, S>`, C ABI, and
+Python/Java bindings do not depend on Tokio.

@@ -10,8 +10,13 @@ pub(crate) use crate::validate_startup_config;
 #[path = "checkpoint.rs"]
 mod checkpoint;
 pub use checkpoint::*;
+#[cfg(feature = "async-supervisor")]
+#[path = "async_supervisor.rs"]
+mod async_supervisor;
 #[path = "supervisor.rs"]
 mod supervisor;
+#[cfg(feature = "async-supervisor")]
+pub use async_supervisor::*;
 pub(crate) use of_adapters::{
     adapter_descriptors, create_adapter, describe_adapter, AdapterConfig, AdapterConnectionState,
     AdapterDescriptor, AdapterHealth, AdapterOperationalStatus, AdapterRuntimeMode,

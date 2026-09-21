@@ -19,6 +19,7 @@ all-features = true
 [features]
 default = []
 tickbar = ["of_core/tickbar"]
+async-supervisor = ["dep:tokio"]
 
 [dependencies]
 of_adapters = { path = "../of_adapters", version = "0.5.0" }
@@ -28,3 +29,4 @@ of_signals = { path = "../of_signals", version = "0.5.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"
+tokio = { version = "1.53.1", default-features = false, features = ["macros", "rt", "sync", "time"], optional = true }

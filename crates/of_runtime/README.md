@@ -44,6 +44,9 @@ What changes for runtime users:
 - multi-venue hosts can use the additive synchronous `AdapterSupervisor` to
   connect and poll several adapters while applying one explicit minimum-health
   gate to downstream consumers.
+- Rust hosts can opt into the `async-supervisor` feature for a Tokio-backed,
+  bounded command/event control plane around `AdapterSupervisor`; Tokio remains
+  absent from the default dependency graph and existing sync users are unchanged.
 
 Version policy:
 
@@ -66,6 +69,12 @@ Version policy:
 - [`AdapterRestartStatus`] - per-adapter reconnect budget state in a snapshot.
 - [`AdapterSupervisorError`] - adapter-registration validation error.
 - [`AdapterRestartPolicy`] - bounded, non-blocking reconnect budget and backoff.
+- [`AsyncAdapterSupervisor`] - optional Tokio actor around the synchronous supervisor.
+- [`AsyncAdapterSupervisorConfig`] - bounded async poll, command, and event-channel settings.
+- [`AsyncAdapterSupervisorHandle`] - cloneable asynchronous control-plane handle.
+- [`AsyncSupervisorShutdownReport`] - actor poll, delivery, abandonment, and final-health report.
+- [`AsyncSupervisorError`] - asynchronous runtime, channel, adapter, and task failure.
+- [`AsyncEventPollError`] - nonblocking event-receive result.
 - [`AdapterHandle`] - stable adapter slot identifier for routed events.
 - [`SupervisedAdapterEvent`] - normalized event tagged with its adapter handle.
 - [`SupervisedAdapterState`] - per-adapter lifecycle and health state.
@@ -112,6 +121,15 @@ Public top-level functions:
 - [`validate_startup_config`]
 - [`adapter_inventory_json`]
 - [`signal_descriptor_inventory_json`]
+
+Feature-gated `async-supervisor` types:
+
+- [`AsyncAdapterSupervisor`]
+- [`AsyncAdapterSupervisorConfig`]
+- [`AsyncAdapterSupervisorHandle`]
+- [`AsyncSupervisorError`]
+- [`AsyncEventPollError`]
+- [`AsyncSupervisorShutdownReport`]
 
 Public `ConfigLoadReport` method:
 
@@ -187,6 +205,17 @@ Public supervisor methods:
 - [`AdapterSupervisor::set_restart_policy`]
 - [`AdapterSupervisor::restart_policy`]
 - [`AdapterSupervisor::with_clock`]
+
+Optional `async-supervisor` methods:
+
+- [`AsyncAdapterSupervisor::start`]
+- [`AsyncAdapterSupervisor::handle`]
+- [`AsyncAdapterSupervisor::recv_event`]
+- [`AsyncAdapterSupervisor::try_recv_event`]
+- [`AsyncAdapterSupervisor::shutdown`]
+- [`AsyncAdapterSupervisorHandle::add_adapter`]
+- [`AsyncAdapterSupervisorHandle::connect_all`]
+- [`AsyncAdapterSupervisorHandle::snapshot`]
 
 ### What the public runtime items mean
 
@@ -266,6 +295,14 @@ The adapter poll path still reuses its scratch buffer, discards partial failed
 batches, and returns immediately when a reconnect deadline has not arrived.
 Use [`ManualRuntimeClock`] in deterministic tests and replay harnesses; the
 default [`SystemRuntimeClock`] supplies production deadlines.
+
+The optional asynchronous layer is a control-plane adapter, not a replacement
+for the synchronous engine and not a blocking-call adapter. It invokes the
+existing synchronous `MarketDataAdapter::poll` contract from its Tokio task,
+so a provider SDK that can block must be isolated in a dedicated adapter thread
+or process. The event channel is bounded and applies backpressure when full;
+this preserves normalized events instead of silently dropping market data.
+Language bindings remain synchronous and do not acquire a Tokio dependency.
 
 ## EngineConfig Field Reference
 

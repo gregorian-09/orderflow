@@ -15,6 +15,11 @@ pub use engine::{
     RuntimeAdapterStatus, RuntimeCheckpointReport, RuntimeClock, RuntimeError, RuntimeReadiness,
     SupervisedAdapterEvent, SupervisedAdapterState, SupervisedAdapterStatus, SystemRuntimeClock,
 };
+#[cfg(feature = "async-supervisor")]
+pub use engine::{
+    AsyncAdapterSupervisor, AsyncAdapterSupervisorConfig, AsyncAdapterSupervisorHandle,
+    AsyncEventPollError, AsyncSupervisorError, AsyncSupervisorShutdownReport,
+};
 
 #[cfg(test)]
 pub(crate) use engine::rotated_path;
