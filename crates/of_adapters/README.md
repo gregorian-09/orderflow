@@ -45,10 +45,11 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
   `ItchProjectedBookAction`, `ItchProjectedEvent`, `ItchProjectionError`,
   `ItchEventProjector`
 - Optional composed Nasdaq profile: `NasdaqItchSoupBinTcpProfile`,
-  `ItchSoupBinTcpEvent`, `ItchSoupBinTcpProfileError`
+  `ItchSoupBinTcpEvent`, `ItchSoupBinTcpProfileError`,
+  `on_server_packet_projected`
 - Optional composed Nasdaq profile: `NasdaqItchMoldUdp64Profile`,
   `ItchMoldUdp64Event`, `ItchMoldUdp64MessageEvent`,
-  `ItchMoldUdp64ProfileError`
+  `ItchMoldUdp64ProfileError`, `on_datagram_projected`, `on_packet_projected`
 
 ## New In 0.5.0
 
@@ -131,6 +132,10 @@ What changes for adapter authors:
   SoupBinTCP application sequence. Malformed payloads therefore cannot consume
   a valid sequence boundary; semantic directory or order-state failures remain
   explicit errors that require controlled reset or discard by the host.
+- both composed profiles add projected callback methods. They preserve the
+  existing borrowed profile events while emitting copied `ItchProjectedEvent`
+  values in accepted wire order, using detailed order transitions and a
+  caller-supplied receive timestamp.
 - the same `nasdaq_itch` feature provides a composed
   `NasdaqItchMoldUdp64Profile`. It pre-validates every variable-length ITCH
   message in a contiguous datagram before committing the MoldUDP64 sequence,
@@ -236,10 +241,11 @@ Public functions and methods:
 - `ItchProjectedSymbol::symbol`
 - `ItchEventProjector::new`, `project_message`
 - `NasdaqItchSoupBinTcpProfile::new`, `session`, `directory`, `order_book`,
-  `begin_login`, `on_server_packet`, `reset_market_state`, `disconnect`
+  `begin_login`, `on_server_packet`, `on_server_packet_projected`,
+  `reset_market_state`, `disconnect`
 - `NasdaqItchMoldUdp64Profile::new`, `for_session`, `receiver`, `directory`,
-  `order_book`, `on_datagram`, `on_packet`, `reset_market_state`,
-  `reset_session`
+  `order_book`, `on_datagram`, `on_datagram_projected`, `on_packet`,
+  `on_packet_projected`, `reset_market_state`, `reset_session`
 - `ItchMoldUdp64Event::observation`, `is_data`, `requires_recovery`
 - `encode_soupbintcp_packet`
 - `encode_moldupd64_packet`
@@ -908,6 +914,63 @@ Treat these errors as a readiness failure: stop normalized emission, retain
 the error for audit, and reset or discard the profile according to the venue's
 recovery procedure. Continuing as if the message was accepted would make the
 displayed book unverifiable.
+
+### Direct projected callback
+
+`on_server_packet_projected(packet, ts_recv_ns, callback)` is the additive
+convenience path for hosts that want wire-semantic events directly from the
+composed profile. It follows the same session admission and decode ordering as
+`on_server_packet`, but applies order messages with
+`ItchOrderBook::apply_message_detailed` and invokes `ItchEventProjector` with
+the resulting transition. The existing `on_server_packet` method and
+`ItchSoupBinTcpEvent` shape remain unchanged.
+
+The callback receives copied `ItchProjectedEvent` values. It is not invoked for
+login responses, debug packets, heartbeats, rejected packets, or end markers.
+For an accepted ITCH message it runs after the profile has admitted the
+message and applied the relevant directory or order transition. The receive
+timestamp is an argument rather than an internal clock read, which keeps
+replay deterministic and makes latency measurement a host policy.
+
+The projected method checks that an order, trade, or cross message has a
+directory mapping before session admission. A missing mapping returns
+`ItchSoupBinTcpProfileError::Projection` and does not consume the SoupBinTCP
+sequence. Projection errors are deliberately typed so a host can stop
+normalized output and invoke its snapshot or reconnect policy rather than
+silently dropping an event.
+
+```rust,ignore
+use of_adapters::{
+    ItchProjectedEvent, ItchSoupBinTcpEvent, NasdaqItchSoupBinTcpProfile,
+};
+
+fn handle_packet(
+    profile: &mut NasdaqItchSoupBinTcpProfile,
+    packet: of_adapters::SoupBinTcpPacket<'_>,
+    receive_time_ns: u64,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let result = profile.on_server_packet_projected(
+        packet,
+        receive_time_ns,
+        |event| match event {
+            ItchProjectedEvent::Book { .. } => update_order_level(event),
+            ItchProjectedEvent::Trade { .. }
+            | ItchProjectedEvent::CrossTrade { .. }
+            | ItchProjectedEvent::BrokenTrade { .. }
+            | ItchProjectedEvent::Directory { .. }
+            | ItchProjectedEvent::Control { .. } => record_event(event),
+        },
+    )?;
+    if matches!(result, ItchSoupBinTcpEvent::EndOfSession) {
+        mark_feed_closed();
+    }
+    Ok(())
+}
+
+# fn update_order_level(_event: ItchProjectedEvent) {}
+# fn record_event(_event: ItchProjectedEvent) {}
+# fn mark_feed_closed() {}
+```
 
 `reset_market_state()` retains the connected SoupBinTCP session while clearing
 the directory and displayed-order table. Use it only when a higher-level
@@ -1594,6 +1657,7 @@ The error retains the layer that failed:
 | `Directory` | A valid ITCH `R` message violates directory rules | Stop normalized emission and recover the profile as an untrusted state. |
 | `OrderBook` | A valid order lifecycle message cannot be applied or capacity is exhausted | Stop normalized emission and rebuild or discard the profile. |
 | `Configuration` | The requested fixed order-table capacity is invalid | Reject startup before accepting datagrams. |
+| `Projection` | The direct projected callback cannot resolve a symbol or transition | Stop normalized emission and recover the directory or displayed state. |
 
 Errors are `Copy` and contain no owned diagnostic text. A low-latency host can
 count each variant and attach feed/channel context outside the packet path.
@@ -1648,6 +1712,8 @@ directory, and an `ItchOrderBook` allocated with the caller's capacity.
 | `order_book()` | Returns current copied displayed-order state. |
 | `on_datagram(datagram, max_message_len, callback)` | Validates one complete datagram and forwards to `on_packet`. |
 | `on_packet(packet, callback)` | Applies an already-decoded packet without copying its bytes. |
+| `on_datagram_projected(datagram, max_message_len, ts_recv_ns, callback)` | Validates a datagram and emits copied `ItchProjectedEvent` values for contiguous data. |
+| `on_packet_projected(packet, ts_recv_ns, callback)` | Applies an already-decoded packet and emits copied projected events in block order. |
 | `reset_market_state()` | Clears directory and order state while retaining sequence state. |
 | `reset_session()` | Clears all state and returns to session discovery. |
 
@@ -1657,6 +1723,52 @@ temporary `Vec` on the packet path. A callback must not retain the borrowed
 message after the receive buffer is reused. If a consumer needs cross-thread
 ownership, it should copy only the normalized fields or an explicitly bounded
 audit record at that boundary.
+
+### Direct projected callbacks
+
+The existing `on_datagram` and `on_packet` methods expose borrowed
+`ItchMoldUdp64MessageEvent` values for hosts that want the raw typed ITCH view.
+The additive `on_datagram_projected` and `on_packet_projected` methods are for
+hosts that want the next layer already composed. They apply the same candidate
+sequence validation, directory updates, and detailed order transitions, then
+invoke a callback with copied `ItchProjectedEvent` values in exact block order.
+
+Only a first or contiguous `Data` packet can invoke the projected callback.
+Heartbeats, end markers, gaps, duplicates, and out-of-order packets return
+their normal packet-level event and invoke no projected callback. The callback
+therefore has a simple invariant: every event it receives belongs to a packet
+that passed MoldUDP64 continuity validation.
+
+The callback is given `ts_recv_ns` by the host. Use the timestamp captured at
+the receive boundary if measuring feed latency, or a deterministic fixture
+timestamp when replaying. The profile does not call a clock, allocate a
+temporary event vector, or take ownership of the datagram.
+
+```rust,ignore
+use of_adapters::{
+    ItchMoldUdp64Event, ItchProjectedEvent, NasdaqItchMoldUdp64Profile,
+};
+
+fn consume_datagram(
+    profile: &mut NasdaqItchMoldUdp64Profile,
+    datagram: &[u8],
+    receive_time_ns: u64,
+) -> Result<ItchMoldUdp64Event, Box<dyn std::error::Error>> {
+    profile.on_datagram_projected(datagram, 4096, receive_time_ns, |event| {
+        match event {
+            ItchProjectedEvent::Book { .. } => update_order_level(event),
+            ItchProjectedEvent::Trade { .. }
+            | ItchProjectedEvent::CrossTrade { .. }
+            | ItchProjectedEvent::BrokenTrade { .. }
+            | ItchProjectedEvent::Directory { .. }
+            | ItchProjectedEvent::Control { .. } => record_event(event),
+        }
+    })
+}
+
+# fn update_order_level(_event: ItchProjectedEvent) {}
+# fn record_event(_event: ItchProjectedEvent) {}
+```
 
 ### Candidate sequence commit
 

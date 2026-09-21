@@ -14,6 +14,9 @@ use crate::itch_directory::{ItchDirectoryError, ItchStockLocateDirectory};
 use crate::itch_order_book::{
     ItchOrderBook, ItchOrderBookConfigError, ItchOrderBookError, ItchOrderBookUpdate,
 };
+use crate::itch_projection::{
+    validate_projection_context, ItchEventProjector, ItchProjectedEvent, ItchProjectionError,
+};
 use crate::soupbintcp::{
     SoupBinTcpPacket, SoupBinTcpPacketType, SoupBinTcpRejectReason, SoupBinTcpSession,
     SoupBinTcpSessionError, SoupBinTcpSessionEvent, SoupBinTcpSessionPhase,
@@ -31,6 +34,8 @@ pub enum ItchSoupBinTcpProfileError {
     Directory(ItchDirectoryError),
     /// Displayed-order state rejected the update.
     OrderBook(ItchOrderBookError),
+    /// Wire-semantic event projection rejected the decoded message.
+    Projection(ItchProjectionError),
 }
 
 impl fmt::Display for ItchSoupBinTcpProfileError {
@@ -40,6 +45,7 @@ impl fmt::Display for ItchSoupBinTcpProfileError {
             Self::ItchDecode(error) => write!(f, "ITCH SoupBinTCP payload failed: {error}"),
             Self::Directory(error) => write!(f, "ITCH directory update failed: {error}"),
             Self::OrderBook(error) => write!(f, "ITCH order-book update failed: {error}"),
+            Self::Projection(error) => write!(f, "ITCH event projection failed: {error}"),
         }
     }
 }
@@ -67,6 +73,12 @@ impl From<ItchDirectoryError> for ItchSoupBinTcpProfileError {
 impl From<ItchOrderBookError> for ItchSoupBinTcpProfileError {
     fn from(error: ItchOrderBookError) -> Self {
         Self::OrderBook(error)
+    }
+}
+
+impl From<ItchProjectionError> for ItchSoupBinTcpProfileError {
+    fn from(error: ItchProjectionError) -> Self {
+        Self::Projection(error)
     }
 }
 
@@ -164,6 +176,36 @@ impl NasdaqItchSoupBinTcpProfile {
         &mut self,
         packet: SoupBinTcpPacket<'a>,
     ) -> Result<ItchSoupBinTcpEvent<'a>, ItchSoupBinTcpProfileError> {
+        self.on_server_packet_with_projection(packet, 0, None)
+    }
+
+    /// Applies one server packet and emits copied wire-semantic ITCH events.
+    ///
+    /// This additive convenience path preserves [`Self::on_server_packet`]
+    /// unchanged while composing the detailed order transition and
+    /// [`ItchEventProjector`] in the profile. The callback receives no event
+    /// for login, heartbeat, debug, rejected, or end-of-session packets. It is
+    /// invoked only for an ITCH message accepted by the SoupBinTCP session and
+    /// profile state machine. `ts_recv_ns` is supplied by the host so the
+    /// profile never reads a clock on the feed path.
+    pub fn on_server_packet_projected<'a, F>(
+        &mut self,
+        packet: SoupBinTcpPacket<'a>,
+        ts_recv_ns: u64,
+        mut emit: F,
+    ) -> Result<ItchSoupBinTcpEvent<'a>, ItchSoupBinTcpProfileError>
+    where
+        F: FnMut(ItchProjectedEvent),
+    {
+        self.on_server_packet_with_projection(packet, ts_recv_ns, Some(&mut emit))
+    }
+
+    fn on_server_packet_with_projection<'a>(
+        &mut self,
+        packet: SoupBinTcpPacket<'a>,
+        ts_recv_ns: u64,
+        mut projected: Option<&mut dyn FnMut(ItchProjectedEvent)>,
+    ) -> Result<ItchSoupBinTcpEvent<'a>, ItchSoupBinTcpProfileError> {
         let decoded = if self.session.phase() == SoupBinTcpSessionPhase::Active
             && packet.packet_type() == SoupBinTcpPacketType::SequencedData
         {
@@ -175,6 +217,10 @@ impl NasdaqItchSoupBinTcpProfile {
         } else {
             None
         };
+
+        if let (Some(message), Some(_)) = (decoded.as_ref(), projected.as_ref()) {
+            validate_projection_context(message, &self.directory)?;
+        }
 
         let event = self.session.on_server_packet(packet)?;
         match event {
@@ -201,11 +247,22 @@ impl NasdaqItchSoupBinTcpProfile {
                     }
                     _ => false,
                 };
-                let order_update = match self.order_book.apply_message(&message) {
-                    Ok(update) => Some(update),
+                let transition = match self.order_book.apply_message_detailed(&message) {
+                    Ok(transition) => Some(transition),
                     Err(ItchOrderBookError::UnsupportedMessageType { .. }) => None,
                     Err(error) => return Err(error.into()),
                 };
+                if let Some(projected) = projected.as_mut() {
+                    ItchEventProjector::new().project_message(
+                        &message,
+                        transition.as_ref(),
+                        &self.directory,
+                        sequence,
+                        ts_recv_ns,
+                        &mut **projected,
+                    )?;
+                }
+                let order_update = transition.map(|transition| transition.update);
                 Ok(ItchSoupBinTcpEvent::SequencedMessage {
                     sequence,
                     message,
@@ -239,6 +296,7 @@ mod tests {
     use super::*;
     use crate::itch::ItchMessageType;
     use crate::soupbintcp::{encode_soupbintcp_packet, SoupBinTcpFramer};
+    use crate::ItchProjectedBookAction;
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum TestEvent {
@@ -272,6 +330,25 @@ mod tests {
         payload.extend_from_slice(&100_u32.to_be_bytes());
         payload.extend_from_slice(b"AAPL    ");
         payload.extend_from_slice(&1_234_500_u32.to_be_bytes());
+        payload
+    }
+
+    fn directory_payload() -> Vec<u8> {
+        let mut payload = vec![b'R', 0, 7, 0, 7, 0, 0, 0, 1, 2, 3];
+        payload.extend_from_slice(b"AAPL    ");
+        payload.push(b'Q');
+        payload.push(b'N');
+        payload.extend_from_slice(&100_u32.to_be_bytes());
+        payload.push(b'Y');
+        payload.push(b'A');
+        payload.extend_from_slice(b"  ");
+        payload.push(b'P');
+        payload.push(b'Y');
+        payload.push(b'N');
+        payload.push(b'1');
+        payload.push(b'Y');
+        payload.extend_from_slice(&2_u32.to_be_bytes());
+        payload.push(b'N');
         payload
     }
 
@@ -386,5 +463,62 @@ mod tests {
         };
         assert!(order_update.is_none());
         assert!(profile.order_book().is_empty());
+    }
+
+    #[test]
+    fn projected_path_emits_directory_and_order_events_after_session_admission() {
+        let mut profile = NasdaqItchSoupBinTcpProfile::new(8).unwrap();
+        profile.begin_login().unwrap();
+        let login = login_accepted_packet();
+        let mut storage = [0_u8; 256];
+        apply_packet(&mut profile, &login, &mut storage).unwrap();
+
+        let directory = server_packet_bytes(&directory_payload());
+        let mut directory_events = Vec::new();
+        let mut framer = SoupBinTcpFramer::new(&mut storage, 128).unwrap();
+        framer.push(&directory).unwrap();
+        let packet = framer.next_packet().unwrap().unwrap();
+        let event = profile
+            .on_server_packet_projected(packet, 100, |event| directory_events.push(event))
+            .unwrap();
+        assert!(matches!(
+            event,
+            ItchSoupBinTcpEvent::SequencedMessage {
+                directory_updated: true,
+                order_update: None,
+                ..
+            }
+        ));
+        let _ = event;
+        assert!(matches!(
+            directory_events.as_slice(),
+            [ItchProjectedEvent::Directory { .. }]
+        ));
+
+        let add = server_packet_bytes(&add_payload());
+        let mut order_events = Vec::new();
+        let mut framer = SoupBinTcpFramer::new(&mut storage, 128).unwrap();
+        framer.push(&add).unwrap();
+        let packet = framer.next_packet().unwrap().unwrap();
+        let event = profile
+            .on_server_packet_projected(packet, 101, |event| order_events.push(event))
+            .unwrap();
+        assert!(matches!(
+            event,
+            ItchSoupBinTcpEvent::SequencedMessage {
+                sequence: 2,
+                order_update: Some(ItchOrderBookUpdate::Added { .. }),
+                ..
+            }
+        ));
+        assert!(matches!(
+            order_events.as_slice(),
+            [ItchProjectedEvent::Book {
+                action: ItchProjectedBookAction::Upsert,
+                order_reference_number: 42,
+                size: 100,
+                ..
+            }]
+        ));
     }
 }

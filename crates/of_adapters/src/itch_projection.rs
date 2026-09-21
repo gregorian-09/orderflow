@@ -17,6 +17,40 @@ use crate::itch_order_book::{
     ItchOrder, ItchOrderBookTransition, ItchOrderBookUpdate, ItchOrderSide,
 };
 
+pub(crate) fn validate_projection_context(
+    message: &ItchMessage<'_>,
+    directory: &ItchStockLocateDirectory,
+) -> Result<(), ItchProjectionError> {
+    let header = message.header();
+    let requires_directory = matches!(
+        message,
+        ItchMessage::AddOrder(_)
+            | ItchMessage::AddOrderWithMpid(_)
+            | ItchMessage::OrderExecuted(_)
+            | ItchMessage::OrderExecutedWithPrice(_)
+            | ItchMessage::OrderCancel(_)
+            | ItchMessage::OrderDelete(_)
+            | ItchMessage::OrderReplace(_)
+            | ItchMessage::Trade(_)
+            | ItchMessage::CrossTrade(_)
+    );
+    if requires_directory && directory.get(header.stock_locate).is_none() {
+        return Err(ItchProjectionError::MissingInstrument {
+            stock_locate: header.stock_locate,
+            message_type: header.message_type,
+        });
+    }
+    if let ItchMessage::Trade(trade) = message {
+        if ItchOrderSide::from_byte(trade.buy_sell_indicator).is_none() {
+            return Err(ItchProjectionError::InvalidSide {
+                message_type: header.message_type,
+                value: trade.buy_sell_indicator,
+            });
+        }
+    }
+    Ok(())
+}
+
 /// A copied symbol key resolved from a day-specific ITCH stock locate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ItchProjectedSymbol {

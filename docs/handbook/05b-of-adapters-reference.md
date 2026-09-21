@@ -43,10 +43,10 @@ normalized `BookUpdate` and `TradePrint` events.
 | `ItchProjectedEvent` | enum | Owned wire-semantic event emitted from a decoded ITCH message |
 | `ItchProjectionError` | enum | Missing directory, transition evidence, or valid-side failure |
 | `ItchEventProjector` | struct | Stateless callback projector for ITCH order, trade, and control events |
-| `ItchSoupBinTcpProfileError` | enum | Composed SoupBinTCP, ITCH, directory, or order-state failure |
+| `ItchSoupBinTcpProfileError` | enum | Composed SoupBinTCP, ITCH, directory, order-state, or projection failure |
 | `ItchSoupBinTcpEvent` | enum | Borrowed event emitted by the composed Nasdaq profile |
 | `NasdaqItchSoupBinTcpProfile` | struct | Bounded ITCH-over-SoupBinTCP session and market-state composition |
-| `ItchMoldUdp64ProfileError` | enum | Composed MoldUDP64, ITCH, directory, or order-state failure |
+| `ItchMoldUdp64ProfileError` | enum | Composed MoldUDP64, ITCH, directory, order-state, or projection failure |
 | `ItchMoldUdp64MessageEvent` | struct | Borrowed typed ITCH message and applied state transition |
 | `ItchMoldUdp64Event` | enum | Packet-level MoldUDP64 continuity and lifecycle result |
 | `NasdaqItchMoldUdp64Profile` | struct | Bounded ITCH-over-MoldUDP64 session and market-state composition |
@@ -826,6 +826,51 @@ The lifetime `'a` is tied to the framer's scratch storage. Consume or copy the
 event before calling another mutating framer method or reusing that storage.
 Copying the event copies slice references, not the wire bytes.
 
+`on_server_packet_projected(packet, ts_recv_ns, callback)` is an additive
+convenience path for hosts that want the event projector composed into the
+SoupBinTCP profile. It retains the existing `on_server_packet` method and
+`ItchSoupBinTcpEvent` shape. For an accepted ITCH payload it applies detailed
+order evidence and invokes the callback with copied `ItchProjectedEvent`
+values. The callback is not invoked for login responses, debug packets,
+heartbeats, rejected packets, or end markers.
+
+The receive timestamp is supplied by the host. This keeps replay deterministic
+and avoids hiding a clock read inside the profile's hot path. Before session
+admission, the projected path checks that order, trade, and cross messages have
+a directory mapping. A missing mapping returns the typed `Projection` error
+without consuming the SoupBinTCP sequence.
+
+```rust,ignore
+use of_adapters::{
+    ItchProjectedEvent, ItchSoupBinTcpEvent, NasdaqItchSoupBinTcpProfile,
+};
+
+fn handle_packet(
+    profile: &mut NasdaqItchSoupBinTcpProfile,
+    packet: of_adapters::SoupBinTcpPacket<'_>,
+    receive_time_ns: u64,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let event = profile.on_server_packet_projected(packet, receive_time_ns, |event| {
+        match event {
+            ItchProjectedEvent::Book { .. } => update_book(event),
+            ItchProjectedEvent::Trade { .. }
+            | ItchProjectedEvent::CrossTrade { .. }
+            | ItchProjectedEvent::BrokenTrade { .. }
+            | ItchProjectedEvent::Directory { .. }
+            | ItchProjectedEvent::Control { .. } => record_event(event),
+        }
+    })?;
+    if matches!(event, ItchSoupBinTcpEvent::EndOfSession) {
+        mark_feed_closed();
+    }
+    Ok(())
+}
+
+# fn update_book(_event: ItchProjectedEvent) {}
+# fn record_event(_event: ItchProjectedEvent) {}
+# fn mark_feed_closed() {}
+```
+
 ### `NasdaqItchSoupBinTcpProfile`
 
 The profile owns three bounded components:
@@ -844,6 +889,7 @@ The profile owns three bounded components:
 | `order_book()` | Returns the read-only displayed-order state. |
 | `begin_login()` | Records that the host sent a login request; it does not encode or transmit credentials. |
 | `on_server_packet(packet)` | Validates and applies one borrowed server packet, returning an event or layered error. |
+| `on_server_packet_projected(packet, ts_recv_ns, callback)` | Applies one packet and emits copied `ItchProjectedEvent` values in accepted message order. |
 | `reset_market_state()` | Clears directory and order state while retaining session phase; use with an explicit snapshot/recovery procedure. |
 | `disconnect()` | Returns the session to `Disconnected` and clears all day-specific state. |
 
@@ -1739,6 +1785,7 @@ The error retains the layer that failed:
 | `Directory` | A valid ITCH `R` message violates directory rules | Stop normalized emission and recover untrusted state. |
 | `OrderBook` | A valid order transition cannot be applied or capacity is exhausted | Stop normalized emission and rebuild or discard state. |
 | `Configuration` | The requested fixed order-table capacity is invalid | Reject startup before accepting datagrams. |
+| `Projection` | The projected callback cannot resolve a symbol or transition | Stop normalized emission and recover directory or displayed state. |
 
 Every variant is `Copy` and carries no owned diagnostic string, allowing a host
 to count errors and attach channel context outside the low-latency decoder.
@@ -1791,6 +1838,8 @@ and an `ItchOrderBook` allocated with the caller's capacity.
 | `order_book()` | Returns current copied displayed-order state. |
 | `on_datagram(datagram, max_message_len, callback)` | Validates one complete datagram and applies it. |
 | `on_packet(packet, callback)` | Applies an already-decoded packet without copying bytes. |
+| `on_datagram_projected(datagram, max_message_len, ts_recv_ns, callback)` | Validates a datagram and emits copied projected events for contiguous data. |
+| `on_packet_projected(packet, ts_recv_ns, callback)` | Applies an already-decoded packet and emits projected events in block order. |
 | `reset_market_state()` | Clears directory and order state while retaining sequence state. |
 | `reset_session()` | Clears all state and returns to session discovery. |
 
@@ -1799,6 +1848,45 @@ virtual dispatch, or temporary event vector on the packet path. A callback must
 not retain the borrowed event after the receive buffer is reused. A consumer
 that needs cross-thread ownership should copy only normalized fields or a
 bounded audit record at that explicit boundary.
+
+The projected methods compose the detailed order transition with
+`ItchEventProjector` while preserving the existing borrowed callback API. A
+projected callback runs only for a first or contiguous `Data` packet. It is
+not invoked for heartbeats, end markers, gaps, duplicates, or out-of-order
+packets. Every event received by the callback therefore belongs to a packet
+that passed MoldUDP64 continuity validation.
+
+`ts_recv_ns` is supplied by the host. A live receiver can pass its receive
+timestamp, while a replay harness can pass a deterministic fixture value. The
+profile does not read a clock, allocate an event vector, or take ownership of
+the datagram. The callback receives copied fixed-width `ItchProjectedEvent`
+values, so it can forward them to a bounded aggregator or audit sink.
+
+```rust,ignore
+use of_adapters::{
+    ItchMoldUdp64Event, ItchProjectedEvent, NasdaqItchMoldUdp64Profile,
+};
+
+fn consume_datagram(
+    profile: &mut NasdaqItchMoldUdp64Profile,
+    datagram: &[u8],
+    receive_time_ns: u64,
+) -> Result<ItchMoldUdp64Event, Box<dyn std::error::Error>> {
+    profile.on_datagram_projected(datagram, 4096, receive_time_ns, |event| {
+        match event {
+            ItchProjectedEvent::Book { .. } => update_book(event),
+            ItchProjectedEvent::Trade { .. }
+            | ItchProjectedEvent::CrossTrade { .. }
+            | ItchProjectedEvent::BrokenTrade { .. }
+            | ItchProjectedEvent::Directory { .. }
+            | ItchProjectedEvent::Control { .. } => record_event(event),
+        }
+    })
+}
+
+# fn update_book(_event: ItchProjectedEvent) {}
+# fn record_event(_event: ItchProjectedEvent) {}
+```
 
 ### Candidate sequence commit
 

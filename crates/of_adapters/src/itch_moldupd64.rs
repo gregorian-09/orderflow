@@ -14,6 +14,9 @@ use crate::itch_directory::{ItchDirectoryError, ItchStockLocateDirectory};
 use crate::itch_order_book::{
     ItchOrderBook, ItchOrderBookConfigError, ItchOrderBookError, ItchOrderBookUpdate,
 };
+use crate::itch_projection::{
+    validate_projection_context, ItchEventProjector, ItchProjectedEvent, ItchProjectionError,
+};
 use crate::moldupd64::{
     MoldUdp64DecodeError, MoldUdp64Packet, MoldUdp64PacketKind, MoldUdp64Receiver,
     MoldUdp64ReceiverError, MoldUdp64SequenceObservation,
@@ -35,6 +38,8 @@ pub enum ItchMoldUdp64ProfileError {
     OrderBook(ItchOrderBookError),
     /// The fixed displayed-order capacity is invalid.
     Configuration(ItchOrderBookConfigError),
+    /// Wire-semantic event projection rejected a decoded message.
+    Projection(ItchProjectionError),
 }
 
 impl fmt::Display for ItchMoldUdp64ProfileError {
@@ -46,6 +51,7 @@ impl fmt::Display for ItchMoldUdp64ProfileError {
             Self::Directory(error) => write!(f, "ITCH directory update failed: {error}"),
             Self::OrderBook(error) => write!(f, "ITCH order-book update failed: {error}"),
             Self::Configuration(error) => write!(f, "ITCH profile configuration failed: {error}"),
+            Self::Projection(error) => write!(f, "ITCH event projection failed: {error}"),
         }
     }
 }
@@ -85,6 +91,12 @@ impl From<ItchOrderBookError> for ItchMoldUdp64ProfileError {
 impl From<ItchOrderBookConfigError> for ItchMoldUdp64ProfileError {
     fn from(error: ItchOrderBookConfigError) -> Self {
         Self::Configuration(error)
+    }
+}
+
+impl From<ItchProjectionError> for ItchMoldUdp64ProfileError {
+    fn from(error: ItchProjectionError) -> Self {
+        Self::Projection(error)
     }
 }
 
@@ -235,6 +247,27 @@ impl NasdaqItchMoldUdp64Profile {
         self.on_packet(packet, on_message)
     }
 
+    /// Decodes one datagram and emits copied wire-semantic ITCH events.
+    ///
+    /// This additive convenience path uses the same bounded datagram and
+    /// sequence admission as [`Self::on_datagram`]. Only contiguous data
+    /// messages invoke `emit`; gap, duplicate, out-of-order, heartbeat, and
+    /// end-of-session packets do not produce market events. The host supplies
+    /// `ts_recv_ns`, so no clock or allocation is introduced by the profile.
+    pub fn on_datagram_projected<F>(
+        &mut self,
+        datagram: &[u8],
+        max_message_len: usize,
+        ts_recv_ns: u64,
+        mut emit: F,
+    ) -> Result<ItchMoldUdp64Event, ItchMoldUdp64ProfileError>
+    where
+        F: FnMut(ItchProjectedEvent),
+    {
+        let packet = MoldUdp64Packet::decode(datagram, max_message_len)?;
+        self.on_packet_with_projection(packet, |_| {}, Some(&mut emit), ts_recv_ns)
+    }
+
     /// Applies one already-decoded MoldUDP64 packet without copying it.
     ///
     /// The receiver is cloned into a fixed-size candidate before sequence
@@ -246,7 +279,39 @@ impl NasdaqItchMoldUdp64Profile {
     pub fn on_packet<'a, F>(
         &mut self,
         packet: MoldUdp64Packet<'a>,
+        on_message: F,
+    ) -> Result<ItchMoldUdp64Event, ItchMoldUdp64ProfileError>
+    where
+        F: FnMut(ItchMoldUdp64MessageEvent<'a>),
+    {
+        self.on_packet_with_projection(packet, on_message, None, 0)
+    }
+
+    /// Applies one decoded datagram and emits copied wire-semantic ITCH events.
+    ///
+    /// The packet is fully decoded before the receiver candidate is committed,
+    /// exactly as in [`Self::on_packet`]. The callback is then invoked in
+    /// packet message order while the profile applies directory and detailed
+    /// order state. The event values own their fixed-width fields and do not
+    /// borrow the datagram after this call returns.
+    pub fn on_packet_projected<'a, F>(
+        &mut self,
+        packet: MoldUdp64Packet<'a>,
+        ts_recv_ns: u64,
+        mut emit: F,
+    ) -> Result<ItchMoldUdp64Event, ItchMoldUdp64ProfileError>
+    where
+        F: FnMut(ItchProjectedEvent),
+    {
+        self.on_packet_with_projection(packet, |_| {}, Some(&mut emit), ts_recv_ns)
+    }
+
+    fn on_packet_with_projection<'a, F>(
+        &mut self,
+        packet: MoldUdp64Packet<'a>,
         mut on_message: F,
+        mut projected: Option<&mut dyn FnMut(ItchProjectedEvent)>,
+        ts_recv_ns: u64,
     ) -> Result<ItchMoldUdp64Event, ItchMoldUdp64ProfileError>
     where
         F: FnMut(ItchMoldUdp64MessageEvent<'a>),
@@ -272,11 +337,25 @@ impl NasdaqItchMoldUdp64Profile {
                     }
                     _ => false,
                 };
-                let order_update = match self.order_book.apply_message(&decoded) {
-                    Ok(update) => Some(update),
+                if projected.is_some() {
+                    validate_projection_context(&decoded, &self.directory)?;
+                }
+                let transition = match self.order_book.apply_message_detailed(&decoded) {
+                    Ok(transition) => Some(transition),
                     Err(ItchOrderBookError::UnsupportedMessageType { .. }) => None,
                     Err(error) => return Err(error.into()),
                 };
+                if let Some(projected) = projected.as_mut() {
+                    ItchEventProjector::new().project_message(
+                        &decoded,
+                        transition.as_ref(),
+                        &self.directory,
+                        message.sequence(),
+                        ts_recv_ns,
+                        &mut **projected,
+                    )?;
+                }
+                let order_update = transition.map(|transition| transition.update);
                 on_message(ItchMoldUdp64MessageEvent {
                     sequence: message.sequence(),
                     message: decoded,
@@ -332,6 +411,7 @@ mod tests {
     use crate::moldupd64::{
         encode_moldupd64_control, encode_moldupd64_packet, MoldUdp64ReceiverState,
     };
+    use crate::ItchProjectedBookAction;
 
     fn session() -> &'static [u8] {
         b"SESSION   "
@@ -344,6 +424,25 @@ mod tests {
         payload.extend_from_slice(&100_u32.to_be_bytes());
         payload.extend_from_slice(b"AAPL    ");
         payload.extend_from_slice(&1_234_500_u32.to_be_bytes());
+        payload
+    }
+
+    fn directory_payload() -> Vec<u8> {
+        let mut payload = vec![b'R', 0, 7, 0, 7, 0, 0, 0, 1, 2, 3];
+        payload.extend_from_slice(b"AAPL    ");
+        payload.push(b'Q');
+        payload.push(b'N');
+        payload.extend_from_slice(&100_u32.to_be_bytes());
+        payload.push(b'Y');
+        payload.push(b'A');
+        payload.extend_from_slice(b"  ");
+        payload.push(b'P');
+        payload.push(b'Y');
+        payload.push(b'N');
+        payload.push(b'1');
+        payload.push(b'Y');
+        payload.extend_from_slice(&2_u32.to_be_bytes());
+        payload.push(b'N');
         payload
     }
 
@@ -459,5 +558,48 @@ mod tests {
         profile.reset_session();
         profile.on_datagram(&first, 128, |_| {}).unwrap();
         assert!(profile.order_book().contains(42));
+    }
+
+    #[test]
+    fn projected_path_emits_messages_in_datagram_order() {
+        let mut profile = NasdaqItchMoldUdp64Profile::new(8).unwrap();
+        let wire = data_packet(10, &[directory_payload(), add_payload()]);
+        let mut seen = Vec::new();
+        let event = profile
+            .on_datagram_projected(&wire, 128, 500, |event| seen.push(event))
+            .unwrap();
+
+        assert!(matches!(event, ItchMoldUdp64Event::Data { .. }));
+        assert!(matches!(
+            seen.as_slice(),
+            [
+                ItchProjectedEvent::Directory { sequence: 10, .. },
+                ItchProjectedEvent::Book {
+                    sequence: 11,
+                    action: ItchProjectedBookAction::Upsert,
+                    order_reference_number: 42,
+                    size: 100,
+                    ..
+                }
+            ]
+        ));
+        assert_eq!(profile.receiver().next_expected_sequence(), Some(12));
+    }
+
+    #[test]
+    fn projected_gap_does_not_invoke_callback() {
+        let mut profile = NasdaqItchMoldUdp64Profile::new(8).unwrap();
+        let first = data_packet(10, &[directory_payload()]);
+        profile
+            .on_datagram_projected(&first, 128, 500, |_| {})
+            .unwrap();
+        let gap = data_packet(12, &[add_payload()]);
+        let mut count = 0;
+        let event = profile
+            .on_datagram_projected(&gap, 128, 501, |_| count += 1)
+            .unwrap();
+        assert!(event.requires_recovery());
+        assert_eq!(count, 0);
+        assert_eq!(profile.receiver().next_expected_sequence(), Some(11));
     }
 }
