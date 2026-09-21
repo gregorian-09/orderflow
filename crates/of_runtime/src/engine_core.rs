@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::Arc;
 
 /// Runtime engine over a market-data adapter and signal module.
 pub struct Engine<A: MarketDataAdapter, S: SignalModule> {
@@ -12,6 +13,7 @@ pub struct Engine<A: MarketDataAdapter, S: SignalModule> {
     latest_signal_explanations: HashMap<SymbolId, String>,
     processed_events: u64,
     readiness: RuntimeReadiness,
+    clock: Arc<dyn RuntimeClock>,
     persistence: Option<RollingStore>,
     market_data_persistence: Option<RuntimeMarketDataPersistence>,
     audit: Option<AuditLog>,
@@ -110,6 +112,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             latest_signal_explanations: HashMap::new(),
             processed_events: 0,
             readiness: RuntimeReadiness::Stopped,
+            clock: Arc::new(SystemRuntimeClock::default()),
             persistence: None,
             market_data_persistence: None,
             audit: None,
@@ -157,6 +160,16 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
     /// Override analytics thresholds and buffer sizes.
     pub fn set_analytics_config(&mut self, config: AnalyticsConfig) {
         self.analytics_config = sanitize_analytics_config(config);
+    }
+
+    /// Replaces the runtime clock used for stale-feed and supervision timing.
+    ///
+    /// The default engine uses [`SystemRuntimeClock`]. Injecting a clock is
+    /// additive and does not change the `Engine<A, S>` type shape, allowing
+    /// deterministic replay and tests without adding a third generic parameter.
+    pub fn with_clock<C: RuntimeClock + 'static>(mut self, clock: C) -> Self {
+        self.clock = Arc::new(clock);
+        self
     }
 
     /// Injects optional persistence backend.
@@ -588,7 +601,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             combine_quality_flags(quality_flags, self.external_quality_flags());
         let seq_flags = self.external_sequence_flags(&trade.symbol, trade.sequence, true);
         effective_quality = combine_quality_flags(effective_quality, seq_flags);
-        self.external.last_ingest_ns = Some(unix_ts_nanos());
+        self.external.last_ingest_ns = Some(self.clock.now_ns());
         let event = RawEvent::Trade(trade);
         self.last_events = vec![event.clone()];
         self.process_event(event, effective_quality, true)?;
@@ -610,7 +623,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             combine_quality_flags(quality_flags, self.external_quality_flags());
         let seq_flags = self.external_sequence_flags(&book.symbol, book.sequence, false);
         effective_quality = combine_quality_flags(effective_quality, seq_flags);
-        self.external.last_ingest_ns = Some(unix_ts_nanos());
+        self.external.last_ingest_ns = Some(self.clock.now_ns());
         let event = RawEvent::Book(book);
         self.last_events = vec![event.clone()];
         self.process_event(event, effective_quality, true)?;
@@ -624,7 +637,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             return Err(RuntimeError::NotStarted);
         }
 
-        let now_ns = unix_ts_nanos();
+        let now_ns = self.clock.now_ns();
         if self.circuit_breaker.is_open_at(now_ns) {
             let effective_quality =
                 combine_quality_flags(quality_flags, DataQualityFlags::ADAPTER_DEGRADED);
@@ -1121,7 +1134,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             health,
             health_seq: self.health_seq,
             started: self.started,
-            circuit_breaker_open: self.circuit_breaker.is_open_at(unix_ts_nanos()),
+            circuit_breaker_open: self.circuit_breaker.is_open_at(self.clock.now_ns()),
         }
     }
 
@@ -1240,7 +1253,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         let quality_flags_detail = quality_flags_detail_json(self.last_quality_flags_bits);
         let external_last_ingest = optional_u64_json(self.external.last_ingest_ns);
         let max_events_per_poll = optional_usize_json(self.max_events_per_poll);
-        let circuit_open = self.circuit_breaker.is_open_at(unix_ts_nanos());
+        let circuit_open = self.circuit_breaker.is_open_at(self.clock.now_ns());
         let adapter_healthy =
             self.started && adapter_health.connected && !adapter_health.degraded && !circuit_open;
         let adapter_status_json = format_adapter_status_json(&RuntimeAdapterStatus {
@@ -1313,7 +1326,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
     /// Returns health snapshot as compact JSON payload.
     pub fn health_json(&self) -> String {
         let adapter_health = self.adapter.health();
-        let circuit_open = self.circuit_breaker.is_open_at(unix_ts_nanos());
+        let circuit_open = self.circuit_breaker.is_open_at(self.clock.now_ns());
         let reconnect_state = if !adapter_health.connected {
             "disconnected"
         } else if adapter_health.degraded || self.external.reconnecting || circuit_open {
@@ -1458,7 +1471,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
                     .policy
                     .stale_after_ms
                     .saturating_mul(1_000_000);
-                let age_ns = unix_ts_nanos().saturating_sub(last_ingest);
+                let age_ns = self.clock.now_ns().saturating_sub(last_ingest);
                 if age_ns > stale_after_ns {
                     flags = combine_quality_flags(flags, DataQualityFlags::STALE_FEED);
                 }
@@ -1961,7 +1974,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             adapter_health.last_error.as_deref().unwrap_or(""),
             adapter_health.protocol_info.as_deref().unwrap_or(""),
             self.backpressure_dropped_events,
-            self.circuit_breaker.is_open_at(unix_ts_nanos()),
+            self.circuit_breaker.is_open_at(self.clock.now_ns()),
             self.circuit_breaker.consecutive_failures,
             self.circuit_breaker.opened_count,
             persistence_health.enabled,

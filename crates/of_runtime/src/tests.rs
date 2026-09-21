@@ -96,6 +96,88 @@ mod tests {
     }
 
     #[test]
+    fn manual_runtime_clock_makes_stale_supervision_deterministic() {
+        let clock = ManualRuntimeClock::new(1_000_000_000);
+        let symbol = SymbolId {
+            venue: "CME".to_string(),
+            symbol: "ESM6".to_string(),
+        };
+        let mut engine = Engine::new(
+            EngineConfig::default(),
+            MockAdapter::default(),
+            DeltaMomentumSignal::new(5),
+        )
+        .with_clock(clock.clone());
+
+        engine.start().expect("start");
+        engine
+            .configure_external_feed(ExternalFeedPolicy {
+                stale_after_ms: 1_000,
+                enforce_sequence: true,
+            })
+            .expect("configure external feed");
+        engine
+            .ingest_trade(
+                TradePrint {
+                    symbol,
+                    price: 505000,
+                    size: 1,
+                    aggressor_side: Side::Ask,
+                    sequence: 1,
+                    ts_exchange_ns: 1,
+                    ts_recv_ns: 2,
+                },
+                DataQualityFlags::NONE,
+            )
+            .expect("trade ingest");
+
+        assert_eq!(engine.current_quality_flags_bits(), 0);
+        clock.advance_ns(1_000_000_001);
+        engine.external_health_tick().expect("health tick");
+        assert_ne!(
+            engine.current_quality_flags_bits() & DataQualityFlags::STALE_FEED.bits(),
+            0
+        );
+    }
+
+    #[test]
+    fn manual_runtime_clock_controls_circuit_breaker_cooldown() {
+        let clock = ManualRuntimeClock::new(10_000_000_000);
+        let mut engine = Engine::new(
+            EngineConfig::default(),
+            FailingAdapter::default(),
+            DeltaMomentumSignal::new(5),
+        )
+        .with_clock(clock.clone())
+        .with_circuit_breaker(1, 1_000);
+
+        engine.start().expect("start");
+        engine
+            .subscribe(
+                SymbolId {
+                    venue: "CME".to_string(),
+                    symbol: "ESM6".to_string(),
+                },
+                10,
+            )
+            .expect("subscribe");
+        assert!(!engine
+            .poll_once(DataQualityFlags::NONE)
+            .expect_err("adapter failure")
+            .is_circuit_open());
+        assert!(engine
+            .poll_once(DataQualityFlags::NONE)
+            .expect_err("circuit should be open")
+            .is_circuit_open());
+
+        clock.advance_ns(1_000_000_001);
+        assert!(!engine
+            .poll_once(DataQualityFlags::NONE)
+            .expect_err("adapter should be tried after cooldown")
+            .is_circuit_open());
+    }
+
+    #[test]
     fn engine_processes_trade_and_updates_snapshots() {
         let symbol = SymbolId {
             venue: "CME".to_string(),

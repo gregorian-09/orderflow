@@ -43,6 +43,8 @@ pub(crate) use of_signals::{
     SignalExplanation, SignalGateDecision, SignalModule, SignalReasonCode,
 };
 
+#[path = "clock.rs"]
+mod clock;
 #[path = "engine_core.rs"]
 mod core;
 #[path = "engine_diagnostics.rs"]
@@ -50,6 +52,7 @@ mod diagnostics;
 #[path = "engine_types.rs"]
 mod types;
 
+pub use clock::*;
 pub use core::*;
 pub(crate) use diagnostics::*;
 pub use types::*;

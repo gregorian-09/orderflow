@@ -534,13 +534,6 @@ pub(crate) fn unix_ts_secs() -> u64 {
         .unwrap_or(0)
 }
 
-pub(crate) fn unix_ts_nanos() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0)
-}
-
 pub(crate) fn max_events_per_poll_from_env() -> Option<usize> {
     std::env::var(MAX_EVENTS_PER_POLL_ENV)
         .ok()

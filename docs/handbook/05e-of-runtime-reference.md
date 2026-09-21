@@ -11,6 +11,9 @@ signals, book state, persistence, health reporting, and external ingest flows.
 | `RuntimeError` | enum | Runtime error contract |
 | `RuntimeReadiness` | enum | Explicit market-data synchronization and recovery state |
 | `IngressPolicy` | enum | Action for an over-limit adapter poll |
+| `RuntimeClock` | trait | Injectable nanosecond time source for supervision |
+| `SystemRuntimeClock` | struct | Default monotonic high-water-mark system clock |
+| `ManualRuntimeClock` | struct | Atomic virtual clock for deterministic tests and replay |
 | `ExternalFeedPolicy` | struct | External ingest supervision rules |
 | `RuntimeAdapterStatus` | struct | Descriptor, compatibility health, and typed operational status |
 | `Engine<A, S>` | struct | Generic runtime |
@@ -89,6 +92,16 @@ contract. `poll()` hands its returned batch to the runtime and cannot push
 unprocessed records back into an adapter. A production adapter using this mode
 must therefore recover from an authoritative snapshot or provider replay after
 the runtime refuses further input.
+
+### Runtime clocks
+
+`RuntimeClock::now_ns()` supplies the time used by stale-feed supervision and
+circuit-breaker deadlines. Implementations must return nondecreasing
+nanoseconds. `SystemRuntimeClock` uses Unix-epoch nanoseconds for compatibility
+with existing diagnostics but keeps an atomic high-water mark so a backward
+wall-clock correction cannot move a deadline backward. `ManualRuntimeClock`
+provides `new`, `set_now_ns`, and `advance_ns`; clones share one atomic counter,
+so tests can advance time without sleeping or taking a mutex.
 
 ## Config Compatibility Types
 
@@ -202,6 +215,7 @@ the runtime refuses further input.
 | `with_max_events_per_poll(max)` | `Engine` | Enables or disables an optional per-poll drain limit |
 | `with_ingress_policy(policy)` | `Engine` | Selects legacy-drop or fail-closed overload behavior |
 | `ingress_policy()` | `IngressPolicy` | Returns the configured overload behavior |
+| `with_clock(clock)` | `Engine` | Injects a custom supervision clock without changing engine type parameters |
 | `with_circuit_breaker(failure_threshold, cooldown_ms)` | `Engine` | Enables or disables adapter poll circuit breaking |
 
 ## Lifecycle Rules

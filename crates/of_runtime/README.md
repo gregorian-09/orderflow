@@ -54,6 +54,9 @@ Version policy:
 - [`RuntimeError`] - lifecycle/config/adapter/io errors.
 - [`RuntimeReadiness`] - explicit market-data synchronization and recovery state.
 - [`IngressPolicy`] - explicit overload action for bounded adapter polling.
+- [`RuntimeClock`] - injectable nanosecond time source for supervision decisions.
+- [`SystemRuntimeClock`] - monotonic high-water-mark system clock used by default.
+- [`ManualRuntimeClock`] - atomic virtual clock for deterministic tests and replay.
 - [`ExternalFeedPolicy`] - stale and sequence policy for non-adapter ingest mode.
 - [`RuntimeAdapterStatus`] - active adapter descriptor, compatibility health,
   and typed operational snapshot.
@@ -73,6 +76,9 @@ Public types:
 - [`RuntimeError`]
 - [`RuntimeReadiness`]
 - [`IngressPolicy`]
+- [`RuntimeClock`]
+- [`SystemRuntimeClock`]
+- [`ManualRuntimeClock`]
 - [`ExternalFeedPolicy`]
 - [`RuntimeAdapterStatus`]
 - [`Engine<A, S>`]
@@ -144,6 +150,7 @@ Public `Engine<A, S>` methods:
 - [`Engine::with_max_events_per_poll`]
 - [`Engine::with_ingress_policy`]
 - [`Engine::ingress_policy`]
+- [`Engine::with_clock`]
 - [`Engine::with_circuit_breaker`]
 
 ### What the public runtime items mean
@@ -177,6 +184,14 @@ degradation should be observed, block trading, or fail the runtime.
 `with_max_events_per_poll` bounds work per tick; `with_ingress_policy` controls
 what happens when that bound is exceeded; circuit-breaker configuration limits
 reconnect storms and exposes degraded state rather than hiding failure.
+
+`RuntimeClock` isolates supervision time from the operating system. The default
+`SystemRuntimeClock` retains the greatest Unix-epoch nanosecond value it has
+observed, so wall-clock corrections cannot make a feed appear younger or a
+circuit-breaker deadline move backward. `ManualRuntimeClock` shares an atomic
+counter across clones and is useful for replay and tests that must advance
+stale-feed or cooldown deadlines without sleeping. Custom clocks must return
+nondecreasing nanoseconds.
 
 ## EngineConfig Field Reference
 
