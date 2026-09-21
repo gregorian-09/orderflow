@@ -9,7 +9,8 @@ pub use config::{
 };
 pub use engine::{
     adapter_inventory_json, build_default_engine, signal_descriptor_inventory_json, DefaultEngine,
-    Engine, EngineConfig, ExternalFeedPolicy, RuntimeAdapterStatus, RuntimeError, RuntimeReadiness,
+    Engine, EngineConfig, ExternalFeedPolicy, IngressPolicy, RuntimeAdapterStatus, RuntimeError,
+    RuntimeReadiness,
 };
 
 #[cfg(test)]

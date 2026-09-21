@@ -139,6 +139,32 @@ impl RuntimeReadiness {
     }
 }
 
+/// Action taken when one adapter poll exceeds its configured event limit.
+///
+/// [`IngressPolicy::LegacyDrop`] preserves the historical behavior. The
+/// fail-closed option is intended for live deployments where processing only a
+/// prefix of an adapter batch is unsafe and the adapter must perform recovery
+/// before the runtime is allowed to accept more data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum IngressPolicy {
+    /// Process the configured prefix, report backpressure, and count the remainder as dropped.
+    #[default]
+    LegacyDrop,
+    /// Process no event from the over-limit batch and fail the runtime closed.
+    FailClosed,
+}
+
+impl IngressPolicy {
+    /// Returns the stable lowercase identifier used in diagnostics.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::LegacyDrop => "legacy_drop",
+            Self::FailClosed => "fail_closed",
+        }
+    }
+}
+
 /// Policy controlling quality constraints for externally-ingested feeds.
 #[derive(Debug, Clone)]
 pub struct ExternalFeedPolicy {

@@ -991,6 +991,10 @@ secret_env = "OF_STRICT_SECRET"
             .expect_err("poll should report backpressure");
 
         assert!(err.is_backpressure());
+        assert_eq!(
+            err.to_string(),
+            "adapter error: backpressure: drained_events=3 processed_events=2 dropped_events=1 max_events_per_poll=2"
+        );
         assert_eq!(engine.last_events().len(), 2);
         let analytics = engine.analytics_snapshot(&symbol).expect("analytics");
         assert_eq!(analytics.buy_volume, 2);
@@ -998,6 +1002,53 @@ secret_env = "OF_STRICT_SECRET"
         let metrics = engine.metrics_json();
         assert!(metrics.contains("\"max_events_per_poll\":2"));
         assert!(metrics.contains("\"backpressure_dropped_events\":1"));
+    }
+
+    #[test]
+    fn fail_closed_ingress_rejects_over_limit_batch_without_partial_processing() {
+        let symbol = SymbolId {
+            venue: "CME".to_string(),
+            symbol: "ESM6".to_string(),
+        };
+        let mut adapter = MockAdapter::default();
+        for sequence in 1..=3 {
+            adapter.push_event(RawEvent::Trade(TradePrint {
+                symbol: symbol.clone(),
+                price: 505000,
+                size: 1,
+                aggressor_side: Side::Ask,
+                sequence,
+                ts_exchange_ns: sequence,
+                ts_recv_ns: sequence,
+            }));
+        }
+
+        let mut engine = Engine::new(
+            EngineConfig::default(),
+            adapter,
+            DeltaMomentumSignal::new(5),
+        )
+        .with_max_events_per_poll(Some(2))
+        .with_ingress_policy(IngressPolicy::FailClosed);
+
+        assert_eq!(engine.ingress_policy(), IngressPolicy::FailClosed);
+        engine.start().expect("start");
+        engine.subscribe(symbol.clone(), 10).expect("subscribe");
+
+        let error = engine
+            .poll_once(DataQualityFlags::NONE)
+            .expect_err("over-limit batch should fail closed");
+        assert!(error.is_backpressure());
+        assert_eq!(engine.readiness(), RuntimeReadiness::FailedClosed);
+        assert!(engine.last_events().is_empty());
+        assert!(engine.analytics_snapshot(&symbol).is_none());
+        assert!(engine.health_json().contains("\"started\":false"));
+        assert!(engine
+            .health_json()
+            .contains("\"runtime_readiness\":\"failed_closed\""));
+        assert!(engine
+            .metrics_json()
+            .contains("\"backpressure_dropped_events\":3"));
     }
 
     #[test]

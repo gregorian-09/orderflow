@@ -10,6 +10,7 @@ signals, book state, persistence, health reporting, and external ingest flows.
 | `EngineConfig` | struct | Runtime control-plane configuration |
 | `RuntimeError` | enum | Runtime error contract |
 | `RuntimeReadiness` | enum | Explicit market-data synchronization and recovery state |
+| `IngressPolicy` | enum | Action for an over-limit adapter poll |
 | `ExternalFeedPolicy` | struct | External ingest supervision rules |
 | `RuntimeAdapterStatus` | struct | Descriptor, compatibility health, and typed operational status |
 | `Engine<A, S>` | struct | Generic runtime |
@@ -75,6 +76,19 @@ connection.
 
 The `id()` method returns the stable lowercase identifier used in diagnostics.
 The `is_market_data_ready()` method is the allocation-free readiness predicate.
+
+### `IngressPolicy`
+
+| Variant | Meaning |
+| --- | --- |
+| `LegacyDrop` | Process the configured prefix, count the remainder as dropped, and return backpressure; this is the default for compatibility |
+| `FailClosed` | Process no event from an over-limit batch, mark the runtime failed closed, and require a fresh recovery/start cycle |
+
+`FailClosed` is deliberately explicit about the current adapter ownership
+contract. `poll()` hands its returned batch to the runtime and cannot push
+unprocessed records back into an adapter. A production adapter using this mode
+must therefore recover from an authoritative snapshot or provider replay after
+the runtime refuses further input.
 
 ## Config Compatibility Types
 
@@ -186,6 +200,8 @@ The `is_market_data_ready()` method is the allocation-free readiness predicate.
 | `last_events()` | `&[RawEvent]` | Last processed raw event batch |
 | `current_quality_flags_bits()` | `u32` | Current runtime quality bitset |
 | `with_max_events_per_poll(max)` | `Engine` | Enables or disables an optional per-poll drain limit |
+| `with_ingress_policy(policy)` | `Engine` | Selects legacy-drop or fail-closed overload behavior |
+| `ingress_policy()` | `IngressPolicy` | Returns the configured overload behavior |
 | `with_circuit_breaker(failure_threshold, cooldown_ms)` | `Engine` | Enables or disables adapter poll circuit breaking |
 
 ## Lifecycle Rules
@@ -255,6 +271,8 @@ Important rules:
 - Circuit-breaker state is exposed as additive `circuit_breaker_*` fields.
 - `max_events_per_poll` and `backpressure_dropped_events` are included when
   inspecting runtime health/metrics payloads.
+- `IngressPolicy::LegacyDrop` preserves the existing partial-processing behavior;
+  use `IngressPolicy::FailClosed` when a partial batch cannot be trusted.
 
 ### Active adapter operational fields
 

@@ -21,6 +21,7 @@ pub struct Engine<A: MarketDataAdapter, S: SignalModule> {
     last_events: Vec<RawEvent>,
     external: ExternalFeedState,
     max_events_per_poll: Option<usize>,
+    ingress_policy: IngressPolicy,
     backpressure_dropped_events: u64,
     circuit_breaker: CircuitBreakerState,
     #[cfg(feature = "tickbar")]
@@ -118,6 +119,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             last_events: Vec::new(),
             external: ExternalFeedState::default(),
             max_events_per_poll: max_events_per_poll_from_env(),
+            ingress_policy: IngressPolicy::LegacyDrop,
             backpressure_dropped_events: 0,
             circuit_breaker: CircuitBreakerState::from_env(),
             #[cfg(feature = "tickbar")]
@@ -328,6 +330,22 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
     pub fn with_max_events_per_poll(mut self, max: Option<usize>) -> Self {
         self.max_events_per_poll = max.filter(|value| *value > 0);
         self
+    }
+
+    /// Selects the action used when a poll exceeds `max_events_per_poll`.
+    ///
+    /// The default [`IngressPolicy::LegacyDrop`] preserves historical behavior.
+    /// [`IngressPolicy::FailClosed`] processes no event from an over-limit batch,
+    /// enters [`RuntimeReadiness::FailedClosed`], and rejects future polling and
+    /// external ingestion until a fresh [`Self::start`] call.
+    pub fn with_ingress_policy(mut self, policy: IngressPolicy) -> Self {
+        self.ingress_policy = policy;
+        self
+    }
+
+    /// Returns the configured overload policy for adapter ingress.
+    pub fn ingress_policy(&self) -> IngressPolicy {
+        self.ingress_policy
     }
 
     /// Sets adapter circuit-breaker policy for repeated poll failures.
@@ -633,7 +651,11 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             .max_events_per_poll
             .filter(|max| drained_events > *max)
             .map(|max| {
-                let dropped = drained_events.saturating_sub(max);
+                let dropped = if matches!(self.ingress_policy, IngressPolicy::FailClosed) {
+                    drained_events
+                } else {
+                    drained_events.saturating_sub(max)
+                };
                 self.backpressure_dropped_events = self
                     .backpressure_dropped_events
                     .saturating_add(dropped as u64);
@@ -646,10 +668,20 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
                 combine_quality_flags(effective_quality, DataQualityFlags::ADAPTER_DEGRADED);
         }
 
-        self.last_events = events.clone();
+        let fail_closed =
+            backpressure.is_some() && matches!(self.ingress_policy, IngressPolicy::FailClosed);
+        if fail_closed {
+            self.last_events.clear();
+            self.started = false;
+            self.readiness = RuntimeReadiness::FailedClosed;
+        } else {
+            self.last_events = events.clone();
+        }
 
-        for event in events {
-            self.process_event(event, effective_quality, true)?;
+        if !fail_closed {
+            for event in events {
+                self.process_event(event, effective_quality, true)?;
+            }
         }
         self.update_health_state(effective_quality);
 
@@ -664,11 +696,30 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
                     self.max_events_per_poll.unwrap_or(0)
                 ),
             )?;
-            return Err(RuntimeError::Adapter(format!(
-                "backpressure: drained_events={drained_events} processed_events={} dropped_events={dropped} max_events_per_poll={}",
-                self.last_events.len(),
-                self.max_events_per_poll.unwrap_or(0)
-            )));
+            if fail_closed {
+                self.audit_event(
+                    "runtime_failed_closed",
+                    &format!(
+                        "{{\"reason\":\"backpressure\",\"ingress_policy\":\"{}\"}}",
+                        self.ingress_policy.id()
+                    ),
+                )?;
+            }
+            let message = if fail_closed {
+                format!(
+                    "backpressure: policy={} drained_events={drained_events} processed_events={} dropped_events={dropped} max_events_per_poll={}",
+                    self.ingress_policy.id(),
+                    self.last_events.len(),
+                    self.max_events_per_poll.unwrap_or(0)
+                )
+            } else {
+                format!(
+                    "backpressure: drained_events={drained_events} processed_events={} dropped_events={dropped} max_events_per_poll={}",
+                    self.last_events.len(),
+                    self.max_events_per_poll.unwrap_or(0)
+                )
+            };
+            return Err(RuntimeError::Adapter(message));
         }
 
         Ok(self.last_events.len())

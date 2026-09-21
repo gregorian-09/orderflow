@@ -53,6 +53,7 @@ Version policy:
 - [`DefaultEngine`] - boxed adapter + default delta signal.
 - [`RuntimeError`] - lifecycle/config/adapter/io errors.
 - [`RuntimeReadiness`] - explicit market-data synchronization and recovery state.
+- [`IngressPolicy`] - explicit overload action for bounded adapter polling.
 - [`ExternalFeedPolicy`] - stale and sequence policy for non-adapter ingest mode.
 - [`RuntimeAdapterStatus`] - active adapter descriptor, compatibility health,
   and typed operational snapshot.
@@ -71,6 +72,7 @@ Public types:
 - [`EngineConfig`]
 - [`RuntimeError`]
 - [`RuntimeReadiness`]
+- [`IngressPolicy`]
 - [`ExternalFeedPolicy`]
 - [`RuntimeAdapterStatus`]
 - [`Engine<A, S>`]
@@ -140,6 +142,8 @@ Public `Engine<A, S>` methods:
 - [`Engine::last_events`]
 - [`Engine::current_quality_flags_bits`]
 - [`Engine::with_max_events_per_poll`]
+- [`Engine::with_ingress_policy`]
+- [`Engine::ingress_policy`]
 - [`Engine::with_circuit_breaker`]
 
 ### What the public runtime items mean
@@ -170,8 +174,9 @@ may allocate or serialize; they are not intended for the event hot path.
 The WAL producer/configuration methods separate event admission from flush and
 shutdown barriers. Persistence health and policy methods tell a host whether
 degradation should be observed, block trading, or fail the runtime.
-`with_max_events_per_poll` bounds work per tick; circuit-breaker configuration
-limits reconnect storms and exposes degraded state rather than hiding failure.
+`with_max_events_per_poll` bounds work per tick; `with_ingress_policy` controls
+what happens when that bound is exceeded; circuit-breaker configuration limits
+reconnect storms and exposes degraded state rather than hiding failure.
 
 ## EngineConfig Field Reference
 
@@ -448,10 +453,31 @@ assert!(health.contains("\"started\":true"));
 
 Backpressure is disabled by default to preserve existing poll behavior. When
 `with_max_events_per_poll(Some(n))` or `OF_RUNTIME_MAX_EVENTS_PER_POLL=n` is
-set, a poll that drains more than `n` adapter events processes the first `n`
-events, drops the remainder from that drain, sets the `ADAPTER_DEGRADED`
-quality flag, and returns a backpressure error. The C ABI maps that condition to
-`OF_ERR_BACKPRESSURE`.
+set, a poll that drains more than `n` adapter events applies the configured
+[`IngressPolicy`]. `LegacyDrop` is the compatibility default: it processes the
+first `n` events, drops the remainder from that drain, sets the
+`ADAPTER_DEGRADED` quality flag, and returns a backpressure error. The C ABI
+maps that condition to `OF_ERR_BACKPRESSURE`.
+
+For a live feed where processing a prefix is unsafe, select
+`IngressPolicy::FailClosed`:
+
+```rust
+use of_runtime::{Engine, EngineConfig, IngressPolicy};
+
+# let adapter = of_adapters::MockAdapter::default();
+# let signal = of_signals::DeltaMomentumSignal::new(5);
+let engine = Engine::new(EngineConfig::default(), adapter, signal)
+    .with_max_events_per_poll(Some(10_000))
+    .with_ingress_policy(IngressPolicy::FailClosed);
+```
+
+An over-limit batch is then not partially admitted. The runtime enters
+`RuntimeReadiness::FailedClosed`, rejects later polling and external ingest,
+and returns a backpressure error. The adapter or host must perform its own
+snapshot/sequence recovery and start a fresh runtime cycle. This mode is
+explicitly fail-closed because the current adapter contract transfers the
+polled batch to the runtime and does not provide a push-back operation.
 
 ## Circuit Breaker Policy
 
