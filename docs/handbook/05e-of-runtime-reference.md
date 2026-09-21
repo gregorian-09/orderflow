@@ -13,6 +13,8 @@ signals, book state, persistence, health reporting, and external ingest flows.
 | `RuntimeCheckpointReport` | struct | Durable checkpoint barrier result |
 | `AdapterSupervisor` | struct | Synchronous owner for multiple adapters |
 | `AdapterSupervisorSnapshot` | struct | Aggregate and per-adapter health |
+| `AdapterRestartPolicy` | struct | Bounded, non-blocking reconnect budget and backoff |
+| `AdapterRestartStatus` | struct | Per-adapter reconnect state in a snapshot |
 | `AdapterAggregateHealth` | enum | Aggregate healthy/degraded/ unavailable state |
 | `SupervisedAdapterEvent` | struct | Event tagged with its adapter handle |
 | `IngressPolicy` | enum | Action for an over-limit adapter poll |
@@ -168,6 +170,10 @@ so tests can advance time without sleeping or taking a mutex.
 | `connect_all()` | `&AdapterSupervisorSnapshot` | Attempts every adapter independently and refreshes aggregate health |
 | `poll_all(out)` | `&AdapterSupervisorSnapshot` | Polls connected adapters and tags emitted events with handles |
 | `snapshot()` | `&AdapterSupervisorSnapshot` | Reads the latest aggregate status without polling |
+| `with_restart_policy(policy)` | `AdapterSupervisor` | Builder that enables bounded reconnect scheduling |
+| `set_restart_policy(policy)` | `()` | Replaces policy and clears pending reconnect state |
+| `restart_policy()` | `AdapterRestartPolicy` | Reads the current reconnect policy |
+| `with_clock(clock)` | `AdapterSupervisor` | Builder that injects a deterministic deadline clock |
 | `market_data_persistence_health()` | `MarketDataPersistenceHealth` | Typed queue/durability/failure health |
 | `market_data_persistence_health_json()` | `String` | Stable compact operational JSON |
 | `market_data_persistence_blocks_trading()` | `bool` | Safety-policy readiness gate |
@@ -462,9 +468,46 @@ discard count, poll error count, consecutive failures, adapter health, and
 typed operational status. Diagnostics allocate when snapshots are refreshed;
 the existing `Engine` ingestion path remains the latency-sensitive path.
 
-The supervisor does not silently reconnect or retry. It does not own a
-backoff, restart budget, or circuit-breaker policy yet, and it never sleeps in
-`poll_all`. Hosts can therefore make their own control-plane decision from the
-aggregate state while preserving deterministic event handling. Downstream
-signals and execution should require `snapshot().is_available()` and apply
-their own stricter policy when all adapters are required.
+The supervisor never sleeps in `poll_all`. By default it also does not retry,
+preserving the observation-only behavior of the original supervisor. A host
+that wants bounded in-process recovery can provide an
+`AdapterRestartPolicy`:
+
+```rust,no_run
+use of_runtime::{
+    AdapterRestartPolicy, AdapterSupervisor, ManualRuntimeClock,
+};
+use of_adapters::MockAdapter;
+
+let clock = ManualRuntimeClock::new(0);
+let policy = AdapterRestartPolicy::new(3, 100, 5_000).with_jitter_bps(500);
+let mut supervisor = AdapterSupervisor::new()
+    .with_restart_policy(policy)
+    .with_clock(clock.clone());
+supervisor.add_adapter("primary", Box::new(MockAdapter::default()))?;
+
+// `connect_all` attempts every adapter once. A failed adapter gets a
+// deadline; `poll_all` retries only after the host's clock reaches it.
+let _ = supervisor.connect_all();
+let mut events = Vec::new();
+let _ = supervisor.poll_all(&mut events);
+clock.advance_ns(110_000_000);
+let health = supervisor.poll_all(&mut events);
+
+// Downstream signals and execution should still require this readiness gate.
+if health.is_available() {
+    // Route admitted events to the appropriate engine or symbol partition.
+}
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+`max_attempts` is a finite budget for one failure episode. Delays double from
+`base_delay_ms` until `max_delay_ms`; jitter is deterministic for a given
+adapter id and attempt, which separates simultaneous failures without adding
+random state to replay. A successful reconnect resets the episode budget. An
+exhausted adapter has no pending deadline and is reported through
+`AdapterRestartStatus::restart_exhausted` and
+`AdapterSupervisorSnapshot::restart_exhausted_adapters`; an outer circuit
+breaker or operator can then decide whether to replace the adapter or call
+`connect_all` after changing policy. The supervisor continues polling other
+connected adapters and never blocks waiting for a provider.

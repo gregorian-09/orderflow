@@ -81,6 +81,72 @@ mod tests {
     }
 
     #[test]
+    fn adapter_supervisor_applies_deterministic_restart_budget() {
+        let clock = ManualRuntimeClock::new(0);
+        let policy = AdapterRestartPolicy::new(2, 10, 20);
+        assert_eq!(policy.delay_ms_for_attempt(1), Some(10));
+        assert_eq!(policy.delay_ms_for_attempt(2), Some(20));
+        assert_eq!(policy.delay_ms_for_attempt(3), None);
+
+        let mut supervisor = AdapterSupervisor::new()
+            .with_restart_policy(policy)
+            .with_clock(clock.clone());
+        supervisor
+            .add_adapter("unavailable", Box::new(ConnectFailAdapter))
+            .expect("add adapter");
+
+        let initial = supervisor.connect_all();
+        assert_eq!(initial.aggregate, AdapterAggregateHealth::Unavailable);
+        assert_eq!(initial.restart_statuses[0].restart_attempts, 1);
+        assert_eq!(initial.restart_statuses[0].next_restart_ns, Some(10_000_000));
+
+        let mut events = Vec::new();
+        supervisor.poll_all(&mut events);
+        assert_eq!(supervisor.snapshot().restart_statuses[0].restart_attempts, 1);
+
+        clock.set_now_ns(10_000_000);
+        supervisor.poll_all(&mut events);
+        assert_eq!(supervisor.snapshot().restart_statuses[0].restart_attempts, 2);
+        assert_eq!(supervisor.snapshot().restart_statuses[0].next_restart_ns, Some(30_000_000));
+
+        clock.set_now_ns(30_000_000);
+        let exhausted = supervisor.poll_all(&mut events);
+        assert!(exhausted.restart_statuses[0].restart_exhausted);
+        assert_eq!(exhausted.restart_statuses[0].next_restart_ns, None);
+        assert_eq!(exhausted.restart_exhausted_adapters, 1);
+    }
+
+    #[test]
+    fn adapter_supervisor_resets_restart_budget_after_reconnect() {
+        let clock = ManualRuntimeClock::new(0);
+        let policy = AdapterRestartPolicy::new(2, 10, 20);
+        let mut supervisor = AdapterSupervisor::new()
+            .with_restart_policy(policy)
+            .with_clock(clock.clone());
+        supervisor
+            .add_adapter(
+                "eventually-available",
+                Box::new(ConnectOnceFailAdapter {
+                    failures_remaining: 1,
+                    connected: false,
+                }),
+            )
+            .expect("add adapter");
+
+        let initial = supervisor.connect_all();
+        assert_eq!(initial.restart_statuses[0].restart_attempts, 1);
+        assert_eq!(initial.adapters[0].state, SupervisedAdapterState::Failed);
+
+        clock.set_now_ns(10_000_000);
+        let mut events = Vec::new();
+        let reconnected = supervisor.poll_all(&mut events);
+        assert_eq!(reconnected.adapters[0].state, SupervisedAdapterState::Streaming);
+        assert_eq!(reconnected.restart_statuses[0].restart_attempts, 0);
+        assert_eq!(reconnected.restart_statuses[0].next_restart_ns, None);
+        assert!(!reconnected.restart_statuses[0].restart_exhausted);
+    }
+
+    #[test]
     fn engine_preserves_unwind_safety_auto_traits() {
         fn assert_unwind_safe<T: std::panic::UnwindSafe + std::panic::RefUnwindSafe>() {}
 
@@ -1807,6 +1873,86 @@ secret_env = "OF_STRICT_SECRET"
     #[derive(Debug, Default)]
     struct FailingAdapter {
         connected: bool,
+    }
+
+    #[derive(Debug)]
+    struct ConnectFailAdapter;
+
+    impl MarketDataAdapter for ConnectFailAdapter {
+        fn connect(&mut self) -> AdapterResult<()> {
+            Err(AdapterError::Other("forced connect failure".to_string()))
+        }
+
+        fn subscribe(&mut self, _req: SubscribeReq) -> AdapterResult<()> {
+            Err(AdapterError::Disconnected)
+        }
+
+        fn unsubscribe(&mut self, _symbol: SymbolId) -> AdapterResult<()> {
+            Err(AdapterError::Disconnected)
+        }
+
+        fn poll(&mut self, _out: &mut Vec<RawEvent>) -> AdapterResult<usize> {
+            Err(AdapterError::Disconnected)
+        }
+
+        fn health(&self) -> AdapterHealth {
+            AdapterHealth {
+                connected: false,
+                degraded: true,
+                last_error: Some("forced connect failure".to_string()),
+                protocol_info: Some("connect_fail_adapter".to_string()),
+            }
+        }
+    }
+
+    #[derive(Debug)]
+    struct ConnectOnceFailAdapter {
+        failures_remaining: u32,
+        connected: bool,
+    }
+
+    impl MarketDataAdapter for ConnectOnceFailAdapter {
+        fn connect(&mut self) -> AdapterResult<()> {
+            if self.failures_remaining > 0 {
+                self.failures_remaining -= 1;
+                return Err(AdapterError::Other("forced transient failure".to_string()));
+            }
+            self.connected = true;
+            Ok(())
+        }
+
+        fn subscribe(&mut self, _req: SubscribeReq) -> AdapterResult<()> {
+            if self.connected {
+                Ok(())
+            } else {
+                Err(AdapterError::Disconnected)
+            }
+        }
+
+        fn unsubscribe(&mut self, _symbol: SymbolId) -> AdapterResult<()> {
+            if self.connected {
+                Ok(())
+            } else {
+                Err(AdapterError::Disconnected)
+            }
+        }
+
+        fn poll(&mut self, _out: &mut Vec<RawEvent>) -> AdapterResult<usize> {
+            if self.connected {
+                Ok(0)
+            } else {
+                Err(AdapterError::Disconnected)
+            }
+        }
+
+        fn health(&self) -> AdapterHealth {
+            AdapterHealth {
+                connected: self.connected,
+                degraded: false,
+                last_error: None,
+                protocol_info: Some("connect_once_fail_adapter".to_string()),
+            }
+        }
     }
 
     impl MarketDataAdapter for FailingAdapter {

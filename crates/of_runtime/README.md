@@ -63,7 +63,9 @@ Version policy:
 - [`AdapterSupervisor`] - synchronous owner for multiple boxed market-data adapters.
 - [`AdapterSupervisorConfig`] - minimum healthy-adapter policy.
 - [`AdapterSupervisorSnapshot`] - aggregate and per-adapter health view.
+- [`AdapterRestartStatus`] - per-adapter reconnect budget state in a snapshot.
 - [`AdapterSupervisorError`] - adapter-registration validation error.
+- [`AdapterRestartPolicy`] - bounded, non-blocking reconnect budget and backoff.
 - [`AdapterHandle`] - stable adapter slot identifier for routed events.
 - [`SupervisedAdapterEvent`] - normalized event tagged with its adapter handle.
 - [`SupervisedAdapterState`] - per-adapter lifecycle and health state.
@@ -181,6 +183,10 @@ Public supervisor methods:
 - [`AdapterSupervisor::snapshot`]
 - [`AdapterSupervisor::adapter_count`]
 - [`AdapterSupervisor::adapter_id`]
+- [`AdapterSupervisor::with_restart_policy`]
+- [`AdapterSupervisor::set_restart_policy`]
+- [`AdapterSupervisor::restart_policy`]
+- [`AdapterSupervisor::with_clock`]
 
 ### What the public runtime items mean
 
@@ -238,12 +244,28 @@ partition. `AdapterSupervisorSnapshot` distinguishes a fully healthy group
 from a partially available group and from a group below its configured
 minimum. The supervisor records per-adapter poll failures and discards partial
 failed batches so one broken venue cannot silently inject an incomplete batch.
+Restart details are exposed separately through `restart_statuses`, aligned with
+the snapshot's `adapters` vector, so the original `SupervisedAdapterStatus`
+layout remains source-compatible for existing hosts.
 
-The supervisor deliberately does not reconnect adapters, sleep, or apply
-retry backoff. Those are policy-heavy control-plane operations covered by the
-restart-policy layer. A failed adapter is recorded while other adapters
-continue to be polled. This keeps the failure domain explicit and avoids
+The supervisor deliberately never sleeps. Hosts that want in-process
+reconnection can opt into [`AdapterRestartPolicy`] with
+`AdapterSupervisor::with_restart_policy`. The policy uses a bounded
+exponential delay, optional deterministic jitter, and a finite attempt budget;
+`poll_all` checks deadlines against the configured [`RuntimeClock`] and only
+calls `connect` when an attempt is due. The default policy is disabled, so
+existing hosts retain observation-only behavior. A successful reconnect clears
+the episode budget, while an exhausted budget remains visible in
+`AdapterSupervisorSnapshot::restart_exhausted_adapters` for an outer circuit
+breaker or operator action. A failed adapter is recorded while other adapters
+continue to be polled, which keeps the failure domain explicit and avoids
 turning a local provider failure into a synchronous cascade.
+
+The restart policy is control-plane state, not an event-loop sleep mechanism.
+The adapter poll path still reuses its scratch buffer, discards partial failed
+batches, and returns immediately when a reconnect deadline has not arrived.
+Use [`ManualRuntimeClock`] in deterministic tests and replay harnesses; the
+default [`SystemRuntimeClock`] supplies production deadlines.
 
 ## EngineConfig Field Reference
 
