@@ -26,6 +26,7 @@ pub struct Engine<A: MarketDataAdapter, S: SignalModule> {
     ingress_policy: IngressPolicy,
     backpressure_dropped_events: u64,
     circuit_breaker: CircuitBreakerState,
+    last_checkpoint: Option<RuntimeCheckpointReport>,
     #[cfg(feature = "tickbar")]
     tickbar_interval_ns: Option<i64>,
     /// Per-symbol spread trackers for effective/realised spread.
@@ -125,6 +126,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             ingress_policy: IngressPolicy::LegacyDrop,
             backpressure_dropped_events: 0,
             circuit_breaker: CircuitBreakerState::from_env(),
+            last_checkpoint: None,
             #[cfg(feature = "tickbar")]
             tickbar_interval_ns: None,
             spread_trackers: HashMap::new(),
@@ -292,6 +294,85 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             self.last_quality_flags_bits,
         ));
         Ok(Some(metrics))
+    }
+
+    /// Saves a caller-provided checkpoint after establishing a runtime WAL barrier.
+    ///
+    /// When the engine owns a normalized market-data WAL, this method blocks
+    /// until all records admitted before the call are written and synchronized.
+    /// The checkpoint's WAL sequence is then replaced with the actual last
+    /// synchronized sequence before [`FileMarketDataCheckpointStore`] saves it
+    /// atomically. This prevents a caller-supplied sequence from claiming a
+    /// durability boundary that the runtime has not established.
+    ///
+    /// When no normalized WAL is configured, the checkpoint is saved using its
+    /// caller-provided WAL sequence and the returned report marks
+    /// `persistence_flushed` as false. A host-owned WAL producer is rejected
+    /// because the runtime cannot establish its flush barrier without owning
+    /// the writer handle; the host should flush that writer and use
+    /// [`FileMarketDataCheckpointStore::save_checkpoint`] directly.
+    ///
+    /// The opaque payload is intentionally supplied by the caller. The runtime
+    /// does not invent a serialization format for books, analytics, or custom
+    /// signal state, so providers and hosts can version those payloads without
+    /// changing the runtime API.
+    ///
+    /// # Errors
+    /// Returns an error when the owned WAL flush fails, a host-owned WAL is
+    /// configured, or the checkpoint store cannot save the checkpoint.
+    pub fn save_market_data_checkpoint(
+        &mut self,
+        store: &FileMarketDataCheckpointStore,
+        checkpoint: &MarketDataCheckpoint,
+    ) -> Result<RuntimeCheckpointReport, RuntimeError> {
+        let (wal_sequence, persistence_flushed) = self.checkpoint_wal_barrier()?;
+        let mut durable_checkpoint = checkpoint.clone();
+        if let Some(sequence) = wal_sequence {
+            durable_checkpoint.wal_sequence = sequence;
+        }
+        let manifest = store
+            .save_checkpoint(&durable_checkpoint)
+            .map_err(|error| RuntimeError::Io(error.to_string()))?;
+        let report = RuntimeCheckpointReport::new(manifest, persistence_flushed);
+        self.last_checkpoint = Some(report.clone());
+        self.audit_event(
+            "market_data_checkpoint_saved",
+            &format!(
+                "{{\"checkpoint_id\":{},\"wal_sequence\":{},\"persistence_flushed\":{}}}",
+                report.manifest.id.0, report.wal_sequence.0, report.persistence_flushed
+            ),
+        )?;
+        Ok(report)
+    }
+
+    /// Returns the most recent checkpoint saved through the runtime barrier.
+    pub fn last_checkpoint(&self) -> Option<&RuntimeCheckpointReport> {
+        self.last_checkpoint.as_ref()
+    }
+
+    fn checkpoint_wal_barrier(
+        &self,
+    ) -> Result<(Option<MarketDataWalSequence>, bool), RuntimeError> {
+        let Some(persistence) = self.market_data_persistence.as_ref() else {
+            return Ok((None, false));
+        };
+        let Some(writer) = persistence.owned_writer.as_ref() else {
+            return Err(RuntimeError::Config(
+                "runtime checkpoint requires an engine-owned market-data WAL; flush a host-owned writer and save through of_persist".to_owned(),
+            ));
+        };
+        writer
+            .flush()
+            .map_err(|error| RuntimeError::Io(error.to_string()))?;
+        Ok((
+            Some(
+                writer
+                    .metrics()
+                    .last_synced_sequence
+                    .unwrap_or(MarketDataWalSequence(0)),
+            ),
+            true,
+        ))
     }
 
     /// Returns bounded normalized market-data writer metrics when configured.

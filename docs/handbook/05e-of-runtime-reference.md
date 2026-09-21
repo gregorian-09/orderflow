@@ -10,6 +10,7 @@ signals, book state, persistence, health reporting, and external ingest flows.
 | `EngineConfig` | struct | Runtime control-plane configuration |
 | `RuntimeError` | enum | Runtime error contract |
 | `RuntimeReadiness` | enum | Explicit market-data synchronization and recovery state |
+| `RuntimeCheckpointReport` | struct | Durable checkpoint barrier result |
 | `IngressPolicy` | enum | Action for an over-limit adapter poll |
 | `RuntimeClock` | trait | Injectable nanosecond time source for supervision |
 | `SystemRuntimeClock` | struct | Default monotonic high-water-mark system clock |
@@ -150,6 +151,8 @@ so tests can advance time without sleeping or taking a mutex.
 | `configure_market_data_wal(wal, writer, action)` | `Result<(), RuntimeError>` | Opens and owns a bounded segmented WAL writer |
 | `flush_market_data_persistence()` | `Result<(), RuntimeError>` | Runs a blocking durability barrier for an owned writer |
 | `shutdown_market_data_persistence()` | `Result<Option<Metrics>, RuntimeError>` | Drains, syncs, joins, and disables persistence |
+| `save_market_data_checkpoint(store, checkpoint)` | `Result<RuntimeCheckpointReport, RuntimeError>` | Flushes an owned WAL and atomically saves a durable checkpoint |
+| `last_checkpoint()` | `Option<&RuntimeCheckpointReport>` | Returns the latest runtime-coordinated checkpoint |
 | `market_data_persistence_health()` | `MarketDataPersistenceHealth` | Typed queue/durability/failure health |
 | `market_data_persistence_health_json()` | `String` | Stable compact operational JSON |
 | `market_data_persistence_blocks_trading()` | `bool` | Safety-policy readiness gate |
@@ -355,3 +358,38 @@ When enabled, the runtime persists normalized events through `of_persist`.
 - The runtime stores normalized `book` and `trade` streams, not provider-native
   wire payloads.
 - Readback and replay consumers should use `of_persist` and `examples/replay_cli`.
+
+### Runtime checkpoint barriers
+
+`Engine::save_market_data_checkpoint` is the runtime coordination layer around
+`of_persist::FileMarketDataCheckpointStore`. The caller supplies a versioned
+opaque payload representing state it knows how to restore, such as a book and
+analytics snapshot or a provider-specific sequence cache. The runtime does not
+invent a universal serialization format for private analytics trackers,
+provider state, or custom signal modules.
+
+The ordering contract is:
+
+1. If an engine-owned normalized WAL exists, the runtime sends a blocking flush
+   barrier to its writer.
+2. The writer drains records accepted before that barrier and synchronizes the
+   active segment.
+3. The runtime reads the writer's last synchronized WAL sequence and replaces
+   the request's sequence anchor with that value.
+4. `FileMarketDataCheckpointStore` writes a checkpoint frame to a temporary
+   path, optionally synchronizes it, and renames it into place.
+5. The returned `RuntimeCheckpointReport` identifies the manifest and records
+   whether the WAL flush was established.
+
+This is conservative: a checkpoint may point to an earlier durable WAL
+boundary, but it cannot claim queued or unsynchronized records are recoverable.
+A checkpoint-store failure leaves the WAL intact, so recovery can use the
+previous valid checkpoint and replay forward. Configure
+`MarketDataCheckpointConfig::with_sync_on_save(true)` when the checkpoint must
+survive a process or host failure.
+
+The operation can block on I/O and must run outside the feed-handler hot path.
+A host-owned WAL producer is rejected because `Engine` does not own its flush
+lifecycle; the host must flush it and call the `of_persist` store directly.
+Without a normalized WAL, the runtime preserves the caller-provided sequence
+and returns `persistence_flushed: false`.

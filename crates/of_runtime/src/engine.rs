@@ -7,6 +7,9 @@ pub(crate) use std::path::{Path, PathBuf};
 
 pub(crate) use crate::config::config_hash;
 pub(crate) use crate::validate_startup_config;
+#[path = "checkpoint.rs"]
+mod checkpoint;
+pub use checkpoint::*;
 pub(crate) use of_adapters::{
     adapter_descriptors, create_adapter, describe_adapter, AdapterConfig, AdapterConnectionState,
     AdapterDescriptor, AdapterHealth, AdapterOperationalStatus, AdapterRuntimeMode,
@@ -34,10 +37,11 @@ pub(crate) use of_core::{
 };
 pub(crate) use of_persist::{
     decode_normalized_market_data_record, BoundedMarketDataWalWriter,
-    BoundedMarketDataWriterConfig, BoundedMarketDataWriterMetrics,
-    MarketDataPersistenceFailureAction, MarketDataPersistenceHealth, MarketDataPersistenceMode,
-    MarketDataPersistencePolicy, MarketDataWalProducer, MarketDataWalRecord,
-    NormalizedMarketDataRecordInput, RetentionPolicy, RollingStore, SegmentedMarketDataWalConfig,
+    BoundedMarketDataWriterConfig, BoundedMarketDataWriterMetrics, FileMarketDataCheckpointStore,
+    MarketDataCheckpoint, MarketDataPersistenceFailureAction, MarketDataPersistenceHealth,
+    MarketDataPersistenceMode, MarketDataPersistencePolicy, MarketDataWalProducer,
+    MarketDataWalRecord, MarketDataWalSequence, NormalizedMarketDataRecordInput, RetentionPolicy,
+    RollingStore, SegmentedMarketDataWalConfig,
 };
 pub(crate) use of_signals::{
     SignalExplanation, SignalGateDecision, SignalModule, SignalReasonCode,

@@ -38,6 +38,9 @@ What changes for runtime users:
   `DataQualityFlags`, risk limits, and route capabilities;
 - dashboard and metrics workflows continue to observe market-data health while
   execution health is exposed through the execution APIs.
+- runtime-coordinated checkpoints can flush an engine-owned normalized WAL,
+  anchor the checkpoint to its actual durable sequence, and save through the
+  existing atomic `of_persist` checkpoint store.
 
 Version policy:
 
@@ -53,6 +56,7 @@ Version policy:
 - [`DefaultEngine`] - boxed adapter + default delta signal.
 - [`RuntimeError`] - lifecycle/config/adapter/io errors.
 - [`RuntimeReadiness`] - explicit market-data synchronization and recovery state.
+- [`RuntimeCheckpointReport`] - result of a runtime durability barrier and checkpoint save.
 - [`IngressPolicy`] - explicit overload action for bounded adapter polling.
 - [`RuntimeClock`] - injectable nanosecond time source for supervision decisions.
 - [`SystemRuntimeClock`] - monotonic high-water-mark system clock used by default.
@@ -113,6 +117,8 @@ Public `Engine<A, S>` methods:
 - [`Engine::market_data_persistence_policy`]
 - [`Engine::market_data_persistence_blocks_trading`]
 - [`Engine::market_data_persistence_health_json`]
+- [`Engine::save_market_data_checkpoint`]
+- [`Engine::last_checkpoint`]
 - [`Engine::replay_normalized_wal_record`]
 - [`Engine::start`]
 - [`Engine::stop`]
@@ -192,6 +198,13 @@ circuit-breaker deadline move backward. `ManualRuntimeClock` shares an atomic
 counter across clones and is useful for replay and tests that must advance
 stale-feed or cooldown deadlines without sleeping. Custom clocks must return
 nondecreasing nanoseconds.
+
+`RuntimeCheckpointReport` acknowledges a durable checkpoint boundary. Its
+manifest is the file-store record, `wal_sequence` is the exact sequence
+represented by that record, and `persistence_flushed` tells the host whether
+an engine-owned normalized WAL was flushed first. The payload remains caller
+owned and versioned because providers and hosts may need different book,
+analytics, sequence, or signal-state encodings.
 
 ## EngineConfig Field Reference
 
@@ -381,6 +394,51 @@ written/durable WAL sequence.
 [`Engine::replay_normalized_wal_record`] validates and applies one normalized
 WAL record without writing it back into the WAL. Persisted quality flags are
 restored, so signal gates match the original live path.
+
+### Runtime checkpoint barrier
+
+Use [`Engine::save_market_data_checkpoint`] when a host needs a durable restart
+anchor. The operation is deliberately a control-plane barrier: it can block
+while the engine-owned WAL drains and synchronizes, so it must not run from a
+feed-handler callback or other latency-sensitive event path.
+
+```rust,no_run
+use of_adapters::MockAdapter;
+use of_persist::{
+    FileMarketDataCheckpointStore, MarketDataCheckpoint, MarketDataCheckpointConfig,
+    MarketDataCheckpointKind, MarketDataWalSequence,
+};
+use of_runtime::{Engine, EngineConfig};
+use of_signals::DeltaMomentumSignal;
+
+let store = FileMarketDataCheckpointStore::open(
+    MarketDataCheckpointConfig::new("data/checkpoints").with_sync_on_save(true),
+)?;
+let mut engine = Engine::new(
+    EngineConfig::default(),
+    MockAdapter::default(),
+    DeltaMomentumSignal::new(100),
+);
+let checkpoint = MarketDataCheckpoint::new(
+    MarketDataCheckpointKind::BookAndAnalytics,
+    "CME",
+    "ESM6",
+    MarketDataWalSequence(0),
+    br#"{\"schema_version\":1,\"state\":{}}"#.to_vec(),
+);
+let report = engine.save_market_data_checkpoint(&store, &checkpoint)?;
+assert_eq!(report.manifest.wal_sequence, report.wal_sequence);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+With an engine-owned normalized WAL, the runtime flushes first and replaces
+the supplied sequence with the last sequence acknowledged by that barrier.
+With no normalized WAL, the supplied sequence is preserved and the report sets
+`persistence_flushed` to `false`. A host-owned WAL producer is rejected because
+the runtime cannot prove that a separate writer was flushed; the host should
+flush that writer and save through `of_persist` directly. The checkpoint
+payload is opaque to the runtime, so restoration code must validate its own
+payload version before applying state.
 
 ## End-to-End Example (Adapter Polling)
 

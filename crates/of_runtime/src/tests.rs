@@ -11,8 +11,10 @@ mod tests {
     use of_core::{BookAction, BookUpdate, DataQualityFlags, Side, SignalState, SymbolId, TradePrint};
     use of_persist::{
         BoundedMarketDataWalWriter, BoundedMarketDataWriterConfig,
-        MarketDataPersistenceFailureAction, MarketDataWalRecordKind, MarketDataWalSyncPolicy,
-        RollingStore, SegmentedMarketDataWal, SegmentedMarketDataWalConfig, StoredEvent,
+        FileMarketDataCheckpointStore, MarketDataCheckpoint, MarketDataCheckpointConfig,
+        MarketDataCheckpointKind, MarketDataPersistenceFailureAction, MarketDataWalRecordKind,
+        MarketDataWalSequence, MarketDataWalSyncPolicy, RollingStore, SegmentedMarketDataWal,
+        SegmentedMarketDataWalConfig, StoredEvent,
     };
     use of_signals::DeltaMomentumSignal;
 
@@ -1515,6 +1517,105 @@ secret_env = "OF_STRICT_SECRET"
         wal.replay(&mut records).expect("replay");
         assert_eq!(records.len(), 1);
         fs::remove_dir_all(root).expect("remove WAL root");
+    }
+
+    #[test]
+    fn runtime_checkpoint_uses_owned_wal_durability_barrier() {
+        let wal_root = temp_dir("runtime_checkpoint_wal");
+        let checkpoint_root = temp_dir("runtime_checkpoint_store");
+        let checkpoint_store = FileMarketDataCheckpointStore::open(
+            MarketDataCheckpointConfig::new(&checkpoint_root).with_sync_on_save(true),
+        )
+        .expect("open checkpoint store");
+        let symbol = SymbolId {
+            venue: "CME".to_owned(),
+            symbol: "ESM6".to_owned(),
+        };
+        let mut engine = Engine::new(
+            EngineConfig::default(),
+            MockAdapter::default(),
+            DeltaMomentumSignal::new(5),
+        );
+        engine
+            .configure_market_data_wal(
+                SegmentedMarketDataWalConfig::new(&wal_root)
+                    .with_sync_policy(MarketDataWalSyncPolicy::Never),
+                BoundedMarketDataWriterConfig::new(),
+                MarketDataPersistenceFailureAction::StopTrading,
+            )
+            .expect("configure WAL");
+        engine.start().expect("start");
+        engine
+            .ingest_trade(
+                TradePrint {
+                    symbol: symbol.clone(),
+                    price: 5_000,
+                    size: 2,
+                    aggressor_side: Side::Ask,
+                    sequence: 10,
+                    ts_exchange_ns: 1,
+                    ts_recv_ns: 2,
+                },
+                DataQualityFlags::NONE,
+            )
+            .expect("ingest");
+
+        let report = engine
+            .save_market_data_checkpoint(
+                &checkpoint_store,
+                &MarketDataCheckpoint::new(
+                    MarketDataCheckpointKind::BookAndAnalytics,
+                    &symbol.venue,
+                    &symbol.symbol,
+                    MarketDataWalSequence(999),
+                    b"runtime-state-v1".to_vec(),
+                ),
+            )
+            .expect("save checkpoint");
+        assert!(report.persistence_flushed);
+        assert_eq!(report.wal_sequence, MarketDataWalSequence(1));
+        assert_eq!(report.manifest.wal_sequence, MarketDataWalSequence(1));
+        assert_eq!(engine.last_checkpoint(), Some(&report));
+        let loaded = checkpoint_store
+            .load_checkpoint(&symbol.venue, &symbol.symbol, report.manifest.id)
+            .expect("load checkpoint");
+        assert_eq!(loaded.wal_sequence, MarketDataWalSequence(1));
+        assert_eq!(loaded.payload, b"runtime-state-v1");
+
+        engine
+            .shutdown_market_data_persistence()
+            .expect("shutdown WAL");
+        fs::remove_dir_all(wal_root).expect("remove WAL root");
+        fs::remove_dir_all(checkpoint_root).expect("remove checkpoint root");
+    }
+
+    #[test]
+    fn runtime_checkpoint_preserves_explicit_anchor_without_runtime_wal() {
+        let checkpoint_root = temp_dir("runtime_checkpoint_without_wal");
+        let store = FileMarketDataCheckpointStore::open(MarketDataCheckpointConfig::new(
+            &checkpoint_root,
+        ))
+        .expect("open checkpoint store");
+        let mut engine = Engine::new(
+            EngineConfig::default(),
+            MockAdapter::default(),
+            DeltaMomentumSignal::new(5),
+        );
+        let report = engine
+            .save_market_data_checkpoint(
+                &store,
+                &MarketDataCheckpoint::new(
+                    MarketDataCheckpointKind::RuntimeState,
+                    "CME",
+                    "NQM6",
+                    MarketDataWalSequence(42),
+                    b"host-state".to_vec(),
+                ),
+            )
+            .expect("save checkpoint");
+        assert!(!report.persistence_flushed);
+        assert_eq!(report.wal_sequence, MarketDataWalSequence(42));
+        fs::remove_dir_all(checkpoint_root).expect("remove checkpoint root");
     }
 
     #[test]
