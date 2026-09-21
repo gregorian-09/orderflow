@@ -26,6 +26,8 @@ pub mod itch;
 mod message_policy;
 #[path = "adapter_mock.rs"]
 mod mock;
+#[cfg(feature = "moldupd64")]
+pub mod moldupd64;
 #[path = "normalization.rs"]
 mod normalization;
 #[path = "profile.rs"]

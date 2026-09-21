@@ -41,6 +41,17 @@ normalized `BookUpdate` and `TradePrint` events.
 | `SoupBinTcpSessionEvent` | enum | Borrowed event emitted by the session state machine |
 | `SoupBinTcpSessionError` | enum | Invalid session transition or implicit-sequence failure |
 | `SoupBinTcpSession` | struct | Allocation-free login and server-packet state machine |
+| `MoldUdp64PacketKind` | enum | MoldUDP64 data, heartbeat, or end marker category |
+| `MoldUdp64DecodeError` | enum | Fail-closed datagram header and message-block error |
+| `MoldUdp64EncodeError` | enum | Bounded downstream or re-request encoding error |
+| `MoldUdp64Message` | struct | Borrowed higher-level message with implicit sequence |
+| `MoldUdp64MessageIter` | struct | Exact-size iterator over validated message blocks |
+| `MoldUdp64Packet` | struct | Fully validated borrowed MoldUDP64 datagram |
+| `MoldUdp64ReceiverState` | enum | Session and recovery state for one MoldUDP64 stream |
+| `MoldUdp64SequenceObservation` | enum | Packet continuity, gap, duplicate, or control result |
+| `MoldUdp64ReceiverError` | enum | Session mismatch or post-end receiver failure |
+| `MoldUdp64Receiver` | struct | Allocation-free MoldUDP64 session/sequence classifier |
+| `MoldUdp64Request` | struct | Borrowed retransmission request encoder |
 | `AdapterConformanceRequirement` | enum | SDK checklist requirement |
 | `AdapterConformanceFailure` | struct | Failed requirement detail |
 | `AdapterConformanceReport` | struct | Provider quality-gate result |
@@ -89,6 +100,8 @@ normalized `BookUpdate` and `TradePrint` events.
 | `decode_itch5` | fn | Decodes one complete ITCH 5.0 payload without allocation |
 | `itch5_message_length` | fn | Returns the exact length for a known ITCH type byte |
 | `encode_soupbintcp_packet` | fn | Writes one bounded SoupBinTCP envelope into caller storage |
+| `encode_moldupd64_packet` | fn | Writes one bounded downstream data datagram |
+| `encode_moldupd64_control` | fn | Writes a heartbeat or end-of-session datagram |
 | `redact_adapter_endpoint` | fn | Removes credential-bearing endpoint components |
 
 ## Core Types
@@ -1080,6 +1093,124 @@ The module intentionally does not implement GLIMPSE, Soup re-request, MoldUDP
 recovery, order-level state, stock-locate mapping, or canonical event
 emission. Those are separate venue-profile behaviors and should be tested
 against their own official specifications and recovery fixtures.
+
+## MoldUDP64 1.00 Profile
+
+The optional `moldupd64` feature implements the packet and re-request
+contracts documented by the official [MoldUDP64 Protocol Specification V
+1.00](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/moldudp64.pdf).
+It is a protocol codec and sequence boundary, not a multicast socket client.
+The host owns socket membership, interface selection, receive buffers, source
+filtering, retransmission scheduling, and the higher-level venue codec.
+
+```mermaid
+flowchart LR
+    Datagram[UDP or multicast datagram] --> Decode[MoldUdp64Packet decode]
+    Decode --> Observe[MoldUdp64Receiver observe]
+    Observe -->|contiguous| Blocks[Borrowed message blocks]
+    Observe -->|gap| Request[MoldUdp64Request]
+    Request --> Recovery[Host retransmission policy]
+    Blocks --> Codec[ITCH or venue codec]
+```
+
+### Wire layout and message blocks
+
+The downstream packet header is exactly 20 bytes:
+
+| Offset | Length | Field | Meaning |
+| ---: | ---: | --- | --- |
+| `0` | `10` | Session | ASCII identifier for the logical stream |
+| `10` | `8` | Sequence number | First message sequence in this packet |
+| `18` | `2` | Message count | Number of message blocks or control marker |
+| `20` | variable | Message blocks | Repeated length-prefixed higher-level data |
+
+All MoldUDP64 protocol integers are big-endian. A data message block begins
+with a two-byte length that excludes the length field itself, followed by that
+many message bytes. Zero-length message data is valid. The sequence number
+belongs to the first block; later blocks are implicitly numbered by increasing
+the sequence once per block.
+
+The message count `0` is a heartbeat and `0xFFFF` is an end-of-session marker.
+Both control packets contain no message blocks and advertise the next expected
+sequence in the header. Any other count is a data packet. The decoder checks
+the complete block sequence before returning a packet, so a caller cannot
+partially apply a malformed datagram.
+
+### `MoldUdp64Packet<'a>`
+
+`MoldUdp64Packet::decode(datagram, max_message_len)` borrows one complete UDP
+datagram and validates its session, count, block lengths, payload bound, and
+sequence range. The `max_message_len` argument is a host safety limit; it does
+not change the wire format. The packet stores slices into the datagram and
+does not allocate.
+
+| Method | Meaning |
+| --- | --- |
+| `decode(datagram, max_message_len)` | Validates and borrows one datagram |
+| `session()` | Returns the ten-byte session identifier |
+| `first_sequence()` | Returns the first message or control sequence |
+| `message_count()` | Returns data count, heartbeat zero, or end marker |
+| `kind()` | Returns `Data`, `Heartbeat`, or `EndOfSession` |
+| `last_sequence()` | Returns the final data sequence, if present |
+| `next_sequence()` | Returns the sequence expected after data or advertised by control |
+| `messages()` | Returns an exact-size iterator over data blocks |
+
+`MoldUdp64Message<'a>` exposes `sequence`, `payload`, `len`, and `is_empty`.
+`MoldUdp64MessageIter` has already been protected by packet validation, so its
+`Item` is a message rather than a fallible result. The iterator remains
+borrowed: the datagram receive buffer cannot be reused until iteration and
+higher-level decoding have completed.
+
+### `MoldUdp64Receiver`
+
+`MoldUdp64Receiver` separates datagram validity from stream continuity. A
+decoded packet can be structurally valid and still be unsafe to apply because
+it belongs to a different session or starts after a missing sequence. `new`
+learns the session from the first packet; `for_session` pins a known ten-byte
+ASCII identifier before any packet is admitted.
+
+`observe_packet` never applies the packet's higher-level messages. It classifies
+the full packet range, updates the next expected sequence only for contiguous
+data, and leaves the boundary unchanged for gaps, duplicates, and out-of-order
+packets. The caller should iterate and decode a packet only after its
+observation is acceptable for the current recovery state.
+
+| Observation | Meaning | State effect |
+| --- | --- | --- |
+| `FirstData` | First data packet establishes a boundary | Stores the sequence after all blocks and enters `Live` |
+| `NextData` | First sequence equals the expected value | Advances by the packet's message count |
+| `Heartbeat` | Advertised sequence equals the expected value | Keeps the boundary unchanged |
+| `EndOfSession` | End marker is at the trusted boundary | Enters `Ended` |
+| `Gap` | Received sequence is greater than expected | Enters `GapDetected` and preserves expected |
+| `Duplicate` | Entire packet is older than expected | Leaves state unchanged |
+| `OutOfOrder` | Packet overlaps or precedes expected | Leaves state unchanged |
+
+The receiver may establish its session on a heartbeat because the protocol
+uses heartbeats to advertise the next sequence during quiet periods. That
+does not establish that a book snapshot has been applied; book readiness is a
+separate recovery concern. An end marker is accepted only at the current
+boundary. A packet after a trusted end marker returns `AfterEndOfSession`.
+
+### `MoldUdp64Request` and encoding helpers
+
+`MoldUdp64Request::new(session, sequence, message_count)` validates a non-empty
+request that is not the reserved end marker. `encode_into` writes the exact
+20-byte request format. The host recovery policy decides how to split a large
+gap because a re-request server may return only the complete messages that fit
+within one UDP response.
+
+`encode_moldupd64_packet` writes a downstream data datagram from borrowed
+message slices. `encode_moldupd64_control` writes a heartbeat or end marker.
+These helpers support simulator fixtures, replay transcripts, conformance
+tests, and local re-request servers; they do not open or own a network socket.
+
+MoldUDP64 does not define the meaning of message data, instrument identity,
+book mutation, or snapshot recovery. A complete Nasdaq TotalView profile must
+compose this layer with the pinned ITCH codec, stock-directory mapping,
+order-level state, retransmission orchestration, and an explicit readiness
+barrier. Keeping those contracts separate is what permits the same bounded
+datagram machinery to serve other Nasdaq products without claiming that their
+higher-level messages are interchangeable.
 
 ## Datagram Batches
 

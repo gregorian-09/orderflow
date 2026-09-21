@@ -20,7 +20,8 @@ cqg = []
 cqg_proto = ["cqg"]
 binance = []
 soupbintcp = []
-nasdaq_itch = ["soupbintcp"]
+moldupd64 = []
+nasdaq_itch = ["soupbintcp", "moldupd64"]
 
 [package.metadata.docs.rs]
 all-features = true
