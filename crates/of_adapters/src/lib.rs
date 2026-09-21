@@ -26,6 +26,8 @@ pub mod itch;
 pub mod itch_directory;
 #[cfg(feature = "nasdaq_itch")]
 pub mod itch_order_book;
+#[cfg(feature = "nasdaq_itch")]
+pub mod itch_soupbintcp;
 #[path = "message_policy.rs"]
 mod message_policy;
 #[path = "adapter_mock.rs"]
@@ -60,6 +62,8 @@ pub use framing::*;
 pub use itch_directory::*;
 #[cfg(feature = "nasdaq_itch")]
 pub use itch_order_book::*;
+#[cfg(feature = "nasdaq_itch")]
+pub use itch_soupbintcp::*;
 pub use message_policy::*;
 pub use mock::*;
 pub use normalization::*;

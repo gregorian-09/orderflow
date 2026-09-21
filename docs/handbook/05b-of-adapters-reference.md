@@ -37,6 +37,9 @@ normalized `BookUpdate` and `TradePrint` events.
 | `ItchOrderBookError` | enum | Fail-closed order-state transition error |
 | `ItchOrderBookUpdate` | enum | Accepted add, execution, cancel, delete, or replace transition |
 | `ItchOrderBook` | struct | Fixed-capacity displayed-order state table |
+| `ItchSoupBinTcpProfileError` | enum | Composed SoupBinTCP, ITCH, directory, or order-state failure |
+| `ItchSoupBinTcpEvent` | enum | Borrowed event emitted by the composed Nasdaq profile |
+| `NasdaqItchSoupBinTcpProfile` | struct | Bounded ITCH-over-SoupBinTCP session and market-state composition |
 | `SoupBinTcpPacketType` | enum | SoupBinTCP 3.0 packet identifier, including unknown extensions |
 | `SoupBinTcpDecodeError` | enum | Fail-closed framing and typed-packet validation error |
 | `SoupBinTcpEncodeError` | enum | Bounded output, field-width, and ASCII encoding error |
@@ -601,6 +604,198 @@ the stock-locate directory, SoupBinTCP or MoldUDP64 delivery, sequence and
 recovery controls, and a separately tested event projection. The explicit
 separation keeps hot-path ownership bounded and makes a malformed transition
 observable instead of silently degrading book correctness.
+
+## Composed Nasdaq ITCH over SoupBinTCP Profile
+
+`NasdaqItchSoupBinTcpProfile` composes the protocol and state components above
+into one bounded application profile for Nasdaq TotalView-ITCH carried inside
+SoupBinTCP. It connects transport-envelope handling, session sequencing,
+payload decoding, instrument metadata, and displayed-order state while keeping
+network resources and deployment policy outside the library.
+
+```mermaid
+flowchart LR
+    Bytes[Caller-owned TCP or replay bytes] --> Framer[SoupBinTcpFramer]
+    Framer --> Packet[Borrowed SoupBinTCP packet]
+    Packet --> Profile[NasdaqItchSoupBinTcpProfile]
+    Profile --> Session[Session and implicit sequence]
+    Profile --> Codec[Borrowed ITCH 5 decoder]
+    Codec --> Directory[Stock-locate directory]
+    Codec --> Orders[Displayed-order table]
+    Profile --> Event[Typed profile event]
+    Event --> Projection[Venue-specific projection]
+    Projection --> Core[Normalized Orderflow events]
+```
+
+The processing boundary is deliberately explicit:
+
+1. The caller feeds TCP or replay bytes into its own `SoupBinTcpFramer`.
+2. The caller passes each borrowed `SoupBinTcpPacket` to
+   `on_server_packet`.
+3. The profile validates the SoupBinTCP session transition and, for a
+   sequenced `S` packet, decodes ITCH before advancing the application
+   sequence.
+4. A valid `R` Stock Directory message is applied to the day-scoped
+   directory.
+5. A valid displayed-order message is applied to the fixed-capacity order
+   table.
+6. A typed `ItchSoupBinTcpEvent` is returned for projection, audit, replay,
+   or supervision.
+
+The profile does not open a socket, configure TLS, retain credentials, own
+framer storage, schedule reconnects, or convert Nasdaq symbols to `SymbolId`.
+These concerns vary by deployment and remain with the host. The same profile
+can therefore serve a synchronous TCP loop, a replay reader, a certification
+harness, or an externally managed asynchronous transport without forcing an
+executor into the adapter crate.
+
+### `ItchSoupBinTcpProfileError`
+
+This error preserves the failure layer rather than flattening protocol faults
+into text:
+
+| Variant | Meaning | Host response |
+| --- | --- | --- |
+| `Session` | SoupBinTCP packet, login, lifecycle, or sequence failure | Stop or reconnect the session according to host policy. |
+| `ItchDecode` | The complete application payload is not valid ITCH 5.0 | Do not advance the application sequence; close or discard the malformed stream. |
+| `Directory` | A Stock Directory update violates bounded directory rules | Treat market state as untrusted and perform controlled recovery. |
+| `OrderBook` | A displayed-order transition is inconsistent or capacity is exhausted | Stop normalized emission and rebuild or discard the profile. |
+
+The error is `Copy` and contains no owned diagnostic string. A low-latency
+host can count variants and attach connection or symbol context outside the
+decoder without allocating on this error path.
+
+### `ItchSoupBinTcpEvent<'a>`
+
+The profile returns a borrowed event so the decoded payload stays in caller
+storage:
+
+| Variant | Meaning |
+| --- | --- |
+| `Debug { payload }` | SoupBinTCP diagnostic bytes. The host may log or ignore them. |
+| `LoginAccepted { session, next_sequence }` | Login succeeded; `next_sequence` is the first expected `S` sequence. |
+| `LoginRejected { reason }` | Login failed with a typed standard or unknown reason. |
+| `SequencedMessage { sequence, message, directory_updated, order_update }` | One decoded ITCH message and the bounded state transitions it caused. |
+| `ServerHeartbeat` | Server liveness packet with no application data. |
+| `EndOfSession` | The server ended the session and day-specific market state was cleared. |
+
+For `SequencedMessage`, `directory_updated` is true only for an accepted `R`
+message. `order_update` is present for accepted `A`, `F`, `E`, `C`, `X`, `D`,
+and `U` transitions. It is `None` for valid messages that do not mutate
+displayed-order state, including `P`, `Q`, `B`, and administrative messages.
+The original typed `message` remains available for a separate trade or
+execution-history ledger.
+
+The lifetime `'a` is tied to the framer's scratch storage. Consume or copy the
+event before calling another mutating framer method or reusing that storage.
+Copying the event copies slice references, not the wire bytes.
+
+### `NasdaqItchSoupBinTcpProfile`
+
+The profile owns three bounded components:
+
+| Component | Responsibility | Allocation behavior |
+| --- | --- | --- |
+| `SoupBinTcpSession` | Login phase, session identifier, and implicit application sequence | Fixed-size state only. |
+| `ItchStockLocateDirectory` | Day/session mapping from `u16` locate to copied instrument metadata | Allocated once for all 65,536 locate values. |
+| `ItchOrderBook` | Current displayed order by day-unique reference number | Allocated once using caller-selected power-of-two capacity. |
+
+| Method | Meaning |
+| --- | --- |
+| `new(order_capacity)` | Constructs empty bounded state without network I/O. The capacity follows `ItchOrderBook::new` rules. |
+| `session()` | Returns the read-only SoupBinTCP session view. |
+| `directory()` | Returns the read-only day-scoped stock-locate directory. |
+| `order_book()` | Returns the read-only displayed-order state. |
+| `begin_login()` | Records that the host sent a login request; it does not encode or transmit credentials. |
+| `on_server_packet(packet)` | Validates and applies one borrowed server packet, returning an event or layered error. |
+| `reset_market_state()` | Clears directory and order state while retaining session phase; use with an explicit snapshot/recovery procedure. |
+| `disconnect()` | Returns the session to `Disconnected` and clears all day-specific state. |
+
+Construction fails when the order capacity is invalid. During normal operation
+the profile performs no per-message heap allocation. A capacity failure is a
+correctness failure, not a reason to evict an unknown order.
+
+### Sequence and recovery behavior
+
+For a sequenced packet, the profile calls the ITCH decoder before passing the
+packet to `SoupBinTcpSession`. A truncated payload, unknown message identifier,
+or wrong fixed length returns `ItchSoupBinTcpProfileError::ItchDecode` while
+`next_sequence()` remains unchanged. This ordering prevents malformed
+application data from silently consuming a valid sequence boundary.
+
+Directory and order-book application occurs after decode and after the session
+has admitted the packet. If either state layer fails, the profile cannot roll
+back the session sequence or an earlier state mutation. The host must stop
+normalized output and use a controlled reset, snapshot, or reconnect procedure
+rather than continuing with an unverifiable book.
+
+`EndOfSession` clears the directory and order book because their identities are
+day/session scoped. `reset_market_state` keeps the session alive for a host
+that has an independent snapshot barrier; `disconnect` clears protocol and
+market state for a new login.
+
+### Complete host-side composition
+
+The example shows the intended ownership boundary. A real host supplies
+bounded read chunks, performs TLS and credential handling, and sends the login
+request using its own transport policy.
+
+```rust,ignore
+use of_adapters::soupbintcp::SoupBinTcpFramer;
+use of_adapters::{ItchSoupBinTcpEvent, NasdaqItchSoupBinTcpProfile};
+
+fn consume_server_bytes(
+    profile: &mut NasdaqItchSoupBinTcpProfile,
+    framer: &mut SoupBinTcpFramer<'_>,
+    bytes: &[u8],
+) -> Result<(), Box<dyn std::error::Error>> {
+    framer.push(bytes)?;
+    while let Some(packet) = framer.next_packet()? {
+        let event = profile.on_server_packet(packet)?;
+        match event {
+            ItchSoupBinTcpEvent::LoginAccepted { next_sequence, .. } => {
+                println!("ITCH session active at sequence {next_sequence}");
+            }
+            ItchSoupBinTcpEvent::SequencedMessage {
+                sequence,
+                message,
+                directory_updated,
+                order_update,
+            } => {
+                if directory_updated {
+                    // Resolve the locate in the host's canonical-symbol registry.
+                }
+                if let Some(update) = order_update {
+                    // Project the accepted transition into price-level or audit state.
+                    let _ = update;
+                }
+                println!("accepted {:?} at {sequence}", message.message_type());
+            }
+            ItchSoupBinTcpEvent::Debug { payload } => eprintln!("debug: {payload:?}"),
+            ItchSoupBinTcpEvent::LoginRejected { reason } => {
+                eprintln!("login rejected: {reason:?}");
+            }
+            ItchSoupBinTcpEvent::ServerHeartbeat => {}
+            ItchSoupBinTcpEvent::EndOfSession => {
+                eprintln!("session ended; market state was cleared");
+            }
+        }
+        // The borrowed event is consumed before the next framer mutation.
+    }
+    Ok(())
+}
+
+fn build_profile() -> Result<NasdaqItchSoupBinTcpProfile, Box<dyn std::error::Error>> {
+    let mut profile = NasdaqItchSoupBinTcpProfile::new(1 << 20)?;
+    profile.begin_login()?;
+    Ok(profile)
+}
+```
+
+The profile intentionally does not emit `BookUpdate` directly. A production
+host still needs an explicit symbol registry, price-scale policy, trade
+ledger, and recovery barrier before it can claim normalized market-data
+readiness.
 
 ## Canonical Timestamp and Fixed-Point Normalization
 
