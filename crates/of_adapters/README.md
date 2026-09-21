@@ -40,7 +40,8 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
 - Optional Nasdaq directory: `ItchStockLocateDirectory`, `ItchInstrument`,
   `ItchDirectoryError`
 - Optional Nasdaq order state: `ItchOrderBook`, `ItchOrder`,
-  `ItchOrderBookUpdate`, `ItchOrderBookTransition`, `ItchOrderBookError`
+  `ItchOrderBookUpdate`, `ItchOrderBookTransition`, `ItchOrderBookError`,
+  `ItchOrderBookSnapshot`, and `ItchOrderBookSnapshotError`
 - Optional Nasdaq event projection: `ItchProjectedSymbol`,
   `ItchProjectedBookAction`, `ItchProjectedEvent`, `ItchProjectionError`,
   `ItchEventProjector`
@@ -189,6 +190,7 @@ Public types:
 - `ItchOrderSide`, `ItchOrder`, `ItchOrderBookConfigError`
 - `ItchOrderBookError`, `ItchOrderBookUpdate`, `ItchOrderBook`
 - `ItchOrderBookTransition`
+- `ItchOrderBookSnapshot`, `ItchOrderBookSnapshotError`
 - `ItchProjectedSymbol`, `ItchProjectedBookAction`, `ItchProjectedEvent`
 - `ItchProjectionError`, `ItchEventProjector`
 - `ItchSoupBinTcpProfileError`, `ItchSoupBinTcpEvent`,
@@ -237,15 +239,19 @@ Public functions and methods:
 - `ItchOrderSide::from_byte`, `ItchOrderSide::as_byte`
 - `ItchOrder::side`, `ItchOrder::symbol`, `ItchOrder::attribution`
 - `ItchOrderBook::new`, `capacity`, `len`, `is_empty`, `get`, `contains`,
-  `iter`, `apply_message`, `apply_message_detailed`, `remove`, `reset`
+  `iter`, `apply_message`, `apply_message_detailed`, `install_snapshot`,
+  `remove`, `reset`
+- `ItchOrderBookSnapshot::new`, `capacity`, `len`, `is_empty`, `iter`,
+  `push_order`, `push_message`, `install_into`, `reset`
 - `ItchProjectedSymbol::symbol`
 - `ItchEventProjector::new`, `project_message`
 - `NasdaqItchSoupBinTcpProfile::new`, `session`, `directory`, `order_book`,
   `begin_login`, `on_server_packet`, `on_server_packet_projected`,
-  `reset_market_state`, `disconnect`
+  `install_order_book_snapshot`, `reset_market_state`, `disconnect`
 - `NasdaqItchMoldUdp64Profile::new`, `for_session`, `receiver`, `directory`,
   `order_book`, `on_datagram`, `on_datagram_projected`, `on_packet`,
-  `on_packet_projected`, `reset_market_state`, `reset_session`
+  `on_packet_projected`, `install_order_book_snapshot`, `reset_market_state`,
+  `reset_session`
 - `ItchMoldUdp64Event::observation`, `is_data`, `requires_recovery`
 - `encode_soupbintcp_packet`
 - `encode_moldupd64_packet`
@@ -597,6 +603,63 @@ readiness. Compose it with the directory, transport sequence tracker, bounded
 recovery controller, and a venue-specific event projection before emitting
 normalized Orderflow events.
 
+### Bounded snapshot assembly and installation
+
+Recovery needs a safe boundary between a provider snapshot and the incremental
+stream. `ItchOrderBookSnapshot` is the reusable assembly layer for that
+boundary. It accepts copied `A` and `F` add-order messages, or already-owned
+`ItchOrder` values, up to a capacity selected by the caller. It rejects
+executions, cancels, deletes, replacements, trades, and administrative messages
+because those messages describe changes from a previous state; applying them
+while assembling a snapshot would make the result depend on an unknown book.
+
+The builder validates stock locate, side, quantity, duplicate references, and
+capacity before retaining an entry. `install_into` then asks
+`ItchOrderBook::install_snapshot` to validate the complete slice again against
+the destination and replace the table only after the full input is known to be
+valid. A rejected snapshot therefore leaves the current book available for
+diagnostics or an alternative recovery action. Installation changes only
+displayed-order state; it does not update the stock-locate directory, transport
+sequence, session phase, or [`RecoveryController`].
+
+```rust,ignore
+use of_adapters::itch::{decode_itch5, ItchMessage};
+use of_adapters::{ItchOrderBook, ItchOrderBookSnapshot};
+
+fn install_snapshot(
+    book: &mut ItchOrderBook,
+    payloads: &[&[u8]],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut snapshot = ItchOrderBookSnapshot::new(book.capacity())?;
+    for payload in payloads {
+        let message = decode_itch5(payload)?;
+        snapshot.push_message(&message)?;
+    }
+
+    // The caller must verify the provider snapshot end marker and its
+    // sequence boundary before replacing the displayed book.
+    snapshot.install_into(book)?;
+    Ok(())
+}
+```
+
+The snapshot builder reserves its configured capacity at construction, so a
+caller can account for recovery memory before reading a provider response. The
+builder's duplicate check is deliberately a control-plane validation step; it
+does not run on the live incremental path. The order table itself retains its
+preallocated open-addressed storage and performs no feed-path allocation after
+construction.
+
+Nasdaq GLIMPSE uses a terminal snapshot message to report the TotalView-ITCH
+sequence represented by the snapshot. The generic builder does not decode or
+request GLIMPSE, because snapshot transport and credentials are venue policy.
+After consuming a provider snapshot, a host should verify its terminal marker,
+install the orders, install the reported sequence into its recovery controller,
+and replay only the retained contiguous incrementals before declaring the book
+live. Treating these steps as separate contracts keeps the same builder useful
+for retransmission services, REST snapshots, replay fixtures, and custom venue
+adapters.
+
 ## Nasdaq ITCH Event Projection
 
 The order table and the normalized Orderflow core intentionally speak different
@@ -849,8 +912,10 @@ The profile exposes read-only `session()`, `directory()`, and `order_book()`
 views. These accessors make supervision, diagnostics, and downstream
 projection possible without exposing mutable internals. Mutable state changes
 are intentionally concentrated in `begin_login`, `on_server_packet`,
-`reset_market_state`, and `disconnect`, which makes the lifecycle auditable in
-code review and in a replay test.
+`install_order_book_snapshot`, `reset_market_state`, and `disconnect`, which
+makes the lifecycle auditable in code review and in a replay test. Snapshot
+installation replaces displayed orders only; the host still coordinates the
+provider sequence boundary and any retained incremental replay.
 
 The profile owns state, not resources. The caller owns:
 

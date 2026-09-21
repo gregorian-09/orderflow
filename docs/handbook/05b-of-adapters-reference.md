@@ -37,6 +37,8 @@ normalized `BookUpdate` and `TradePrint` events.
 | `ItchOrderBookError` | enum | Fail-closed order-state transition error |
 | `ItchOrderBookUpdate` | enum | Accepted add, execution, cancel, delete, or replace transition |
 | `ItchOrderBookTransition` | struct | Copied before-and-after evidence for one accepted order transition |
+| `ItchOrderBookSnapshotError` | enum | Bounded snapshot validation and installation failure |
+| `ItchOrderBookSnapshot` | struct | Preallocated collection of copied snapshot add orders |
 | `ItchOrderBook` | struct | Fixed-capacity displayed-order state table |
 | `ItchProjectedSymbol` | struct | Copied day-scoped symbol key resolved from an ITCH locate |
 | `ItchProjectedBookAction` | enum | Upsert or delete action for one displayed order |
@@ -615,6 +617,63 @@ recovery controls, and a separately tested event projection. The explicit
 separation keeps hot-path ownership bounded and makes a malformed transition
 observable instead of silently degrading book correctness.
 
+### `ItchOrderBookSnapshot` and atomic recovery installation
+
+`ItchOrderBookSnapshot` is the bounded control-plane collection used to turn a
+provider's complete displayed-order response into an installable state. It
+accepts only ITCH `A` and `F` add-order messages because those messages describe
+the orders present in a snapshot. Executions, cancels, deletes, replacements,
+trades, directory updates, and administrative messages are rejected rather
+than interpreted relative to an unknown pre-snapshot state.
+
+The builder reserves its caller-selected capacity at construction. Each
+`push_order` or `push_message` validates nonzero stock locate, `B`/`S` side,
+nonzero displayed shares, unique order references, and the capacity bound. The
+builder owns copied fixed-width records, so the transport buffer may be reused
+after a message is pushed. `reset` clears the entries while retaining its
+reserved capacity for a subsequent recovery attempt.
+
+`ItchOrderBook::install_snapshot` accepts a borrowed slice of already validated
+or manually constructed orders and validates the complete slice again against
+the destination capacity. Only after all entries pass does it clear and refill
+the open-addressed table. A duplicate, invalid order, or capacity failure
+therefore leaves the previous displayed state intact. Installation preserves
+the order table's fixed allocation for later incremental processing; the
+builder's bounded collection is the only recovery-side allocation.
+
+```rust,ignore
+use of_adapters::itch::decode_itch5;
+use of_adapters::{ItchOrderBook, ItchOrderBookSnapshot};
+
+fn install_verified_snapshot(
+    book: &mut ItchOrderBook,
+    add_messages: &[&[u8]],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut snapshot = ItchOrderBookSnapshot::new(book.capacity())?;
+    for payload in add_messages {
+        let message = decode_itch5(payload)?;
+        snapshot.push_message(&message)?;
+    }
+
+    // Verify the provider's snapshot-end marker and sequence boundary before
+    // this call. The generic collection does not own a venue transport.
+    snapshot.install_into(book)?;
+    Ok(())
+}
+```
+
+The profile convenience methods
+`NasdaqItchSoupBinTcpProfile::install_order_book_snapshot` and
+`NasdaqItchMoldUdp64Profile::install_order_book_snapshot` delegate to the same
+atomic order-table operation. They do not update session phase, packet
+sequence, directory contents, or `RecoveryController`. That separation is
+intentional: Nasdaq GLIMPSE reports the TotalView-ITCH sequence represented by
+its snapshot, but the generic profile must not invent how a host requests
+GLIMPSE, authenticates, receives, or validates that provider-specific stream.
+The host installs the verified order set, installs the provider sequence into
+its recovery controller, replays retained contiguous incrementals, and only
+then marks the book live.
+
 ### ITCH transitions and wire-semantic event projection
 
 The compact `ItchOrderBookUpdate` is sufficient when a caller only needs to
@@ -890,6 +949,7 @@ The profile owns three bounded components:
 | `begin_login()` | Records that the host sent a login request; it does not encode or transmit credentials. |
 | `on_server_packet(packet)` | Validates and applies one borrowed server packet, returning an event or layered error. |
 | `on_server_packet_projected(packet, ts_recv_ns, callback)` | Applies one packet and emits copied `ItchProjectedEvent` values in accepted message order. |
+| `install_order_book_snapshot(orders)` | Atomically replaces displayed-order state after the host verifies its provider snapshot boundary; leaves session, sequence, and directory state unchanged. |
 | `reset_market_state()` | Clears directory and order state while retaining session phase; use with an explicit snapshot/recovery procedure. |
 | `disconnect()` | Returns the session to `Disconnected` and clears all day-specific state. |
 
@@ -1840,6 +1900,7 @@ and an `ItchOrderBook` allocated with the caller's capacity.
 | `on_packet(packet, callback)` | Applies an already-decoded packet without copying bytes. |
 | `on_datagram_projected(datagram, max_message_len, ts_recv_ns, callback)` | Validates a datagram and emits copied projected events for contiguous data. |
 | `on_packet_projected(packet, ts_recv_ns, callback)` | Applies an already-decoded packet and emits projected events in block order. |
+| `install_order_book_snapshot(orders)` | Atomically replaces displayed-order state after the host verifies its provider snapshot boundary; leaves receiver sequence and directory state unchanged. |
 | `reset_market_state()` | Clears directory and order state while retaining sequence state. |
 | `reset_session()` | Clears all state and returns to session discovery. |
 

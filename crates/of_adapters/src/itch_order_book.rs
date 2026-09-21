@@ -252,6 +252,73 @@ impl fmt::Display for ItchOrderBookError {
 
 impl Error for ItchOrderBookError {}
 
+/// Failure while assembling or installing a complete displayed-order snapshot.
+///
+/// Snapshot installation is a control-plane operation used after a feed gap,
+/// reconnect, or provider snapshot response. The operation validates the
+/// entire order slice before changing [`ItchOrderBook`], so an error leaves
+/// the previously installed book unchanged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ItchOrderBookSnapshotError {
+    /// A snapshot builder cannot be created with zero capacity.
+    ZeroCapacity,
+    /// The snapshot contains more orders than the destination table can hold.
+    CapacityExceeded {
+        /// Destination or builder capacity.
+        capacity: usize,
+        /// Number of orders requested by the snapshot.
+        required: usize,
+    },
+    /// A snapshot contains the same order reference more than once.
+    DuplicateOrder {
+        /// Zero-based position of the duplicate order.
+        index: usize,
+        /// Conflicting day-unique order reference number.
+        order_reference_number: u64,
+    },
+    /// A decoded message is not an add-order message accepted by the snapshot builder.
+    UnsupportedMessageType {
+        /// Message type supplied to [`ItchOrderBookSnapshot::push_message`].
+        message_type: ItchMessageType,
+    },
+    /// An order failed the same field validation used by live add messages.
+    InvalidOrder {
+        /// Zero-based position of the invalid order.
+        index: usize,
+        /// Validation failure describing the invalid field.
+        error: ItchOrderBookError,
+    },
+}
+
+impl fmt::Display for ItchOrderBookSnapshotError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ZeroCapacity => f.write_str("ITCH order-book snapshot capacity cannot be zero"),
+            Self::CapacityExceeded { capacity, required } => write!(
+                f,
+                "ITCH order-book snapshot requires {required} orders but capacity is {capacity}"
+            ),
+            Self::DuplicateOrder {
+                index,
+                order_reference_number,
+            } => write!(
+                f,
+                "ITCH order-book snapshot entry {index} duplicates order {order_reference_number}"
+            ),
+            Self::UnsupportedMessageType { message_type } => write!(
+                f,
+                "ITCH {message_type} cannot be added to an order-book snapshot"
+            ),
+            Self::InvalidOrder { index, error } => {
+                write!(f, "invalid ITCH order-book snapshot entry {index}: {error}")
+            }
+        }
+    }
+}
+
+impl Error for ItchOrderBookSnapshotError {}
+
 /// State transition produced by one accepted order-lifecycle message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ItchOrderBookUpdate {
@@ -317,6 +384,143 @@ pub struct ItchOrderBookTransition {
     pub before: Option<ItchOrder>,
     /// Copied order state immediately after the transition, when the order remains active.
     pub after: Option<ItchOrder>,
+}
+
+/// A bounded collection of copied orders received from a provider snapshot.
+///
+/// The builder accepts only ITCH `A` and `F` add-order messages because a
+/// complete snapshot describes the orders currently displayed, rather than a
+/// lifecycle stream of executions, cancels, deletes, or replacements. It is
+/// intentionally independent of transport and sequence state: the provider's
+/// snapshot end marker and sequence boundary belong to the corresponding
+/// recovery protocol. Call [`Self::install_into`] only after that boundary has
+/// been verified by the host.
+#[derive(Debug, Clone)]
+pub struct ItchOrderBookSnapshot {
+    orders: Vec<ItchOrder>,
+    max_orders: usize,
+}
+
+impl ItchOrderBookSnapshot {
+    /// Creates an empty snapshot builder with caller-selected bounded capacity.
+    ///
+    /// The vector reserves `capacity` entries immediately. Pushing up to that
+    /// capacity does not grow it, which makes allocation behavior explicit and
+    /// keeps snapshot memory bounded during recovery.
+    pub fn new(capacity: usize) -> Result<Self, ItchOrderBookSnapshotError> {
+        if capacity == 0 {
+            return Err(ItchOrderBookSnapshotError::ZeroCapacity);
+        }
+        Ok(Self {
+            orders: Vec::with_capacity(capacity),
+            max_orders: capacity,
+        })
+    }
+
+    /// Returns the maximum number of orders this builder accepts.
+    pub fn capacity(&self) -> usize {
+        self.max_orders
+    }
+
+    /// Returns the number of copied orders currently collected.
+    pub fn len(&self) -> usize {
+        self.orders.len()
+    }
+
+    /// Returns whether no snapshot orders have been collected.
+    pub fn is_empty(&self) -> bool {
+        self.orders.is_empty()
+    }
+
+    /// Iterates copied snapshot orders without exposing the backing vector.
+    pub fn iter(&self) -> impl Iterator<Item = &ItchOrder> {
+        self.orders.iter()
+    }
+
+    /// Adds one already-owned order after validating its snapshot fields.
+    pub fn push_order(&mut self, order: ItchOrder) -> Result<(), ItchOrderBookSnapshotError> {
+        let index = self.orders.len();
+        validate_snapshot_order(index, &order)?;
+        self.ensure_capacity(index + 1)?;
+        if self
+            .orders
+            .iter()
+            .any(|existing| existing.order_reference_number == order.order_reference_number)
+        {
+            return Err(ItchOrderBookSnapshotError::DuplicateOrder {
+                index,
+                order_reference_number: order.order_reference_number,
+            });
+        }
+        self.orders.push(order);
+        Ok(())
+    }
+
+    /// Decodes and copies one ITCH add-order message into this snapshot.
+    ///
+    /// `A` and `F` are accepted. All other message types are rejected because
+    /// applying lifecycle messages while assembling a snapshot would make the
+    /// result depend on an unknown starting state.
+    pub fn push_message<'a>(
+        &mut self,
+        message: &ItchMessage<'a>,
+    ) -> Result<(), ItchOrderBookSnapshotError> {
+        let order = match message {
+            ItchMessage::AddOrder(order) => ItchOrderBook::build_add_order(AddOrderInput {
+                header: order.header,
+                order_reference_number: order.order_reference_number,
+                buy_sell_indicator: order.buy_sell_indicator,
+                shares: order.shares,
+                stock: order.stock,
+                price: order.price,
+                attribution: None,
+            }),
+            ItchMessage::AddOrderWithMpid(order) => ItchOrderBook::build_add_order(AddOrderInput {
+                header: order.header,
+                order_reference_number: order.order_reference_number,
+                buy_sell_indicator: order.buy_sell_indicator,
+                shares: order.shares,
+                stock: order.stock,
+                price: order.price,
+                attribution: Some(order.attribution),
+            }),
+            other => {
+                return Err(ItchOrderBookSnapshotError::UnsupportedMessageType {
+                    message_type: other.message_type(),
+                })
+            }
+        }
+        .map_err(|error| ItchOrderBookSnapshotError::InvalidOrder {
+            index: self.orders.len(),
+            error,
+        })?;
+        self.push_order(order)
+    }
+
+    /// Installs this verified snapshot into a fixed-capacity order book.
+    ///
+    /// The destination book is validated against the complete snapshot before
+    /// it is reset. Directory, transport sequence, and recovery-controller
+    /// state are not changed by this method.
+    pub fn install_into(&self, book: &mut ItchOrderBook) -> Result<(), ItchOrderBookSnapshotError> {
+        book.install_snapshot(&self.orders)
+    }
+
+    /// Clears collected orders while retaining the reserved snapshot capacity.
+    pub fn reset(&mut self) {
+        self.orders.clear();
+    }
+
+    fn ensure_capacity(&self, required: usize) -> Result<(), ItchOrderBookSnapshotError> {
+        if required <= self.max_orders {
+            Ok(())
+        } else {
+            Err(ItchOrderBookSnapshotError::CapacityExceeded {
+                capacity: self.max_orders,
+                required,
+            })
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -500,6 +704,29 @@ impl ItchOrderBook {
         })
     }
 
+    /// Replaces displayed-order state with a complete validated snapshot.
+    ///
+    /// Every order is checked for a valid stock locate, side, share count,
+    /// duplicate reference, and destination capacity before the current book
+    /// is reset. The normal feed path remains allocation-free; this method is
+    /// intended for a provider snapshot or controlled recovery boundary and
+    /// does not modify directory or transport sequence state.
+    pub fn install_snapshot(
+        &mut self,
+        orders: &[ItchOrder],
+    ) -> Result<(), ItchOrderBookSnapshotError> {
+        validate_snapshot_orders(orders, self.capacity())?;
+        self.reset();
+        for order in orders {
+            let index = self
+                .find_insert_index(order.order_reference_number)
+                .expect("validated snapshot must fit into an empty order table");
+            self.slots[index] = OrderSlot::Occupied(*order);
+        }
+        self.active_count = orders.len();
+        Ok(())
+    }
+
     /// Removes an active order outside the feed stream.
     ///
     /// This is useful when a profile explicitly discards state after a
@@ -528,6 +755,15 @@ impl ItchOrderBook {
         &mut self,
         input: AddOrderInput<'a>,
     ) -> Result<ItchOrderBookUpdate, ItchOrderBookError> {
+        let order_reference_number = input.order_reference_number;
+        let order = Self::build_add_order(input)?;
+        let index = self.find_insert_index(order_reference_number)?;
+        self.slots[index] = OrderSlot::Occupied(order);
+        self.active_count += 1;
+        Ok(ItchOrderBookUpdate::Added { order })
+    }
+
+    fn build_add_order<'a>(input: AddOrderInput<'a>) -> Result<ItchOrder, ItchOrderBookError> {
         if input.header.stock_locate == 0 {
             return Err(ItchOrderBookError::InvalidStockLocate {
                 message_type: input.header.message_type,
@@ -549,7 +785,7 @@ impl ItchOrderBook {
             Some(value) => (copy_field::<4>(value, "attribution")?, true),
             None => ([b' '; 4], false),
         };
-        let order = ItchOrder {
+        Ok(ItchOrder {
             order_reference_number: input.order_reference_number,
             stock_locate: input.header.stock_locate,
             buy_sell_indicator: input.buy_sell_indicator,
@@ -558,11 +794,7 @@ impl ItchOrderBook {
             price: input.price,
             attribution,
             has_attribution,
-        };
-        let index = self.find_insert_index(input.order_reference_number)?;
-        self.slots[index] = OrderSlot::Occupied(order);
-        self.active_count += 1;
-        Ok(ItchOrderBookUpdate::Added { order })
+        })
     }
 
     fn apply_execution(
@@ -798,6 +1030,57 @@ fn hash_order_reference(value: u64) -> usize {
     value
         .wrapping_mul(11_400_714_819_323_198_485)
         .rotate_left(17) as usize
+}
+
+fn validate_snapshot_orders(
+    orders: &[ItchOrder],
+    capacity: usize,
+) -> Result<(), ItchOrderBookSnapshotError> {
+    if orders.len() > capacity {
+        return Err(ItchOrderBookSnapshotError::CapacityExceeded {
+            capacity,
+            required: orders.len(),
+        });
+    }
+    for (index, order) in orders.iter().enumerate() {
+        validate_snapshot_order(index, order)?;
+        if orders[..index]
+            .iter()
+            .any(|existing| existing.order_reference_number == order.order_reference_number)
+        {
+            return Err(ItchOrderBookSnapshotError::DuplicateOrder {
+                index,
+                order_reference_number: order.order_reference_number,
+            });
+        }
+    }
+    Ok(())
+}
+
+fn validate_snapshot_order(
+    index: usize,
+    order: &ItchOrder,
+) -> Result<(), ItchOrderBookSnapshotError> {
+    let error = if order.stock_locate == 0 {
+        Some(ItchOrderBookError::InvalidStockLocate {
+            message_type: ItchMessageType::AddOrder,
+        })
+    } else if ItchOrderSide::from_byte(order.buy_sell_indicator).is_none() {
+        Some(ItchOrderBookError::InvalidSide {
+            order_reference_number: order.order_reference_number,
+            value: order.buy_sell_indicator,
+        })
+    } else if order.shares == 0 {
+        Some(ItchOrderBookError::InvalidShares {
+            message_type: ItchMessageType::AddOrder,
+        })
+    } else {
+        None
+    };
+    match error {
+        Some(error) => Err(ItchOrderBookSnapshotError::InvalidOrder { index, error }),
+        None => Ok(()),
+    }
 }
 
 fn copy_field<const N: usize>(
@@ -1067,5 +1350,93 @@ mod tests {
                 printable: Some(b'N'),
             }
         );
+    }
+
+    #[test]
+    fn snapshot_builder_accepts_adds_and_installs_atomically() {
+        let mut snapshot = ItchOrderBookSnapshot::new(2).unwrap();
+        snapshot.push_message(&add(71, 7, b'B', 25)).unwrap();
+        snapshot.push_message(&add(72, 7, b'S', 50)).unwrap();
+        assert_eq!(snapshot.len(), 2);
+        assert_eq!(snapshot.iter().map(|order| order.shares).sum::<u32>(), 75);
+
+        let mut book = ItchOrderBook::new(4).unwrap();
+        book.apply_message(&add(99, 7, b'B', 10)).unwrap();
+        snapshot.install_into(&mut book).unwrap();
+
+        assert_eq!(book.len(), 2);
+        assert!(!book.contains(99));
+        assert_eq!(book.get(71).unwrap().shares, 25);
+        assert_eq!(book.get(72).unwrap().side(), Some(ItchOrderSide::Sell));
+    }
+
+    #[test]
+    fn snapshot_rejects_duplicate_invalid_and_unsupported_entries_without_mutation() {
+        let mut book = ItchOrderBook::new(4).unwrap();
+        book.apply_message(&add(81, 7, b'B', 10)).unwrap();
+        let before = *book.get(81).unwrap();
+
+        let duplicate = [
+            ItchOrder {
+                order_reference_number: 90,
+                stock_locate: 7,
+                buy_sell_indicator: b'B',
+                shares: 10,
+                stock: *b"AAPL    ",
+                price: 100,
+                attribution: [b' '; 4],
+                has_attribution: false,
+            },
+            ItchOrder {
+                order_reference_number: 90,
+                stock_locate: 7,
+                buy_sell_indicator: b'S',
+                shares: 20,
+                stock: *b"AAPL    ",
+                price: 101,
+                attribution: [b' '; 4],
+                has_attribution: false,
+            },
+        ];
+        assert!(matches!(
+            book.install_snapshot(&duplicate),
+            Err(ItchOrderBookSnapshotError::DuplicateOrder {
+                index: 1,
+                order_reference_number: 90
+            })
+        ));
+        assert_eq!(book.get(81), Some(&before));
+
+        let invalid = [ItchOrder {
+            order_reference_number: 91,
+            stock_locate: 7,
+            buy_sell_indicator: b'?',
+            shares: 10,
+            stock: *b"AAPL    ",
+            price: 100,
+            attribution: [b' '; 4],
+            has_attribution: false,
+        }];
+        assert!(matches!(
+            book.install_snapshot(&invalid),
+            Err(ItchOrderBookSnapshotError::InvalidOrder {
+                index: 0,
+                error: ItchOrderBookError::InvalidSide { value: b'?', .. }
+            })
+        ));
+        assert_eq!(book.get(81), Some(&before));
+
+        let mut builder = ItchOrderBookSnapshot::new(2).unwrap();
+        let cancel = ItchMessage::OrderCancel(ItchOrderCancel {
+            header: header(ItchMessageType::OrderCancel, 7),
+            order_reference_number: 81,
+            canceled_shares: 1,
+        });
+        assert!(matches!(
+            builder.push_message(&cancel),
+            Err(ItchOrderBookSnapshotError::UnsupportedMessageType {
+                message_type: ItchMessageType::OrderCancel
+            })
+        ));
     }
 }

@@ -12,7 +12,8 @@ use std::fmt;
 use crate::itch::{decode_itch5, ItchDecodeError, ItchMessage};
 use crate::itch_directory::{ItchDirectoryError, ItchStockLocateDirectory};
 use crate::itch_order_book::{
-    ItchOrderBook, ItchOrderBookConfigError, ItchOrderBookError, ItchOrderBookUpdate,
+    ItchOrder, ItchOrderBook, ItchOrderBookConfigError, ItchOrderBookError,
+    ItchOrderBookSnapshotError, ItchOrderBookUpdate,
 };
 use crate::itch_projection::{
     validate_projection_context, ItchEventProjector, ItchProjectedEvent, ItchProjectionError,
@@ -156,6 +157,21 @@ impl NasdaqItchSoupBinTcpProfile {
     /// Returns the current displayed-order state.
     pub const fn order_book(&self) -> &ItchOrderBook {
         &self.order_book
+    }
+
+    /// Installs a complete displayed-order snapshot without changing session
+    /// or directory state.
+    ///
+    /// The host should call this only after its provider-specific snapshot end
+    /// marker and sequence boundary have been verified. The operation is
+    /// validated before replacing the current book, so malformed or oversized
+    /// input leaves the existing displayed-order state intact. Callers must
+    /// coordinate the sequence boundary with [`crate::RecoveryController`].
+    pub fn install_order_book_snapshot(
+        &mut self,
+        orders: &[ItchOrder],
+    ) -> Result<(), ItchOrderBookSnapshotError> {
+        self.order_book.install_snapshot(orders)
     }
 
     /// Marks that a caller has sent a SoupBinTCP login request.

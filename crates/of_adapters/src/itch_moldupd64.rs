@@ -12,7 +12,8 @@ use std::fmt;
 use crate::itch::{decode_itch5, ItchDecodeError, ItchMessage};
 use crate::itch_directory::{ItchDirectoryError, ItchStockLocateDirectory};
 use crate::itch_order_book::{
-    ItchOrderBook, ItchOrderBookConfigError, ItchOrderBookError, ItchOrderBookUpdate,
+    ItchOrder, ItchOrderBook, ItchOrderBookConfigError, ItchOrderBookError,
+    ItchOrderBookSnapshotError, ItchOrderBookUpdate,
 };
 use crate::itch_projection::{
     validate_projection_context, ItchEventProjector, ItchProjectedEvent, ItchProjectionError,
@@ -225,6 +226,21 @@ impl NasdaqItchMoldUdp64Profile {
     /// Returns the current displayed-order state.
     pub const fn order_book(&self) -> &ItchOrderBook {
         &self.order_book
+    }
+
+    /// Installs a complete displayed-order snapshot without changing receiver
+    /// sequence or directory state.
+    ///
+    /// The host must verify the provider-specific snapshot end marker and
+    /// sequence boundary before calling this method. Validation happens before
+    /// replacement, so malformed or oversized input leaves the current book
+    /// intact. Coordinate the sequence boundary with
+    /// [`crate::RecoveryController`] before replaying incrementals.
+    pub fn install_order_book_snapshot(
+        &mut self,
+        orders: &[ItchOrder],
+    ) -> Result<(), ItchOrderBookSnapshotError> {
+        self.order_book.install_snapshot(orders)
     }
 
     /// Decodes and applies one complete MoldUDP64 datagram.
