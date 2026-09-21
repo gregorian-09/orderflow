@@ -60,7 +60,8 @@ destinations. Cargo manifests remain the source of truth.
 | `of_adapters` | `cqg` | `(empty feature)` |
 | `of_adapters` | `cqg_proto` | `cqg` |
 | `of_adapters` | `binance` | `(empty feature)` |
-| `of_adapters` | `nasdaq_itch` | `(empty feature)` |
+| `of_adapters` | `soupbintcp` | `(empty feature)` |
+| `of_adapters` | `nasdaq_itch` | `soupbintcp` |
 | `of_signals` | `(none)` | `(empty feature)` |
 | `of_persist` | `(none)` | `(empty feature)` |
 | `of_persist_parquet` | `(none)` | `(empty feature)` |

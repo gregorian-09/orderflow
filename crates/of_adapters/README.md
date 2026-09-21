@@ -15,6 +15,8 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
   [`BinaryDecodeError`]
 - Framing: [`LengthPrefixedFramer`], [`LengthPrefixedFrame`],
   [`FramingError`]
+- Optional SoupBinTCP profile: `SoupBinTcpFramer`, `SoupBinTcpPacket`,
+  `SoupBinTcpSession`, `encode_soupbintcp_packet`
 - Datagram input: [`DatagramBatch`], [`DatagramBatchLimits`],
   [`DatagramBatchError`]
 - Message policy: [`MessagePolicy`], [`MessageLengthRule`],
@@ -85,6 +87,9 @@ What changes for adapter authors:
 - the opt-in `nasdaq_itch` feature provides a complete borrowed payload decoder
   for the pinned Nasdaq TotalView-ITCH 5.0 message set; it does not silently
   add a transport, order book, or recovery implementation.
+- the opt-in `soupbintcp` feature provides a bounded SoupBinTCP 3.0 envelope
+  framer, fixed-width login codec, and synchronous session state machine. It
+  owns no socket, credentials, reconnect timer, or higher-level message codec.
 
 Version policy:
 
@@ -125,6 +130,12 @@ Public types:
 - `ItchOrderCancel`, `ItchOrderDelete`, `ItchOrderReplace`
 - `ItchTrade`, `ItchCrossTrade`, `ItchBrokenTrade`
 - `ItchNoii`, `ItchRpii`
+- `SoupBinTcpPacketType`, `SoupBinTcpDecodeError`, `SoupBinTcpEncodeError`
+- `SoupBinTcpPacket`, `SoupBinTcpFramer`, `SoupBinTcpLoginRequest`
+- `SoupBinTcpLoginAccepted`, `SoupBinTcpLoginRejected`,
+  `SoupBinTcpRejectReason`
+- `SoupBinTcpSessionPhase`, `SoupBinTcpSessionEvent`,
+  `SoupBinTcpSessionError`, `SoupBinTcpSession`
 - [`AdapterConfig`]
 - [`CredentialsRef`]
 - [`TimestampUnit`]
@@ -150,6 +161,7 @@ Public functions and methods:
 - [`describe_adapter_profile`]
 - `decode_itch5`
 - `itch5_message_length`
+- `encode_soupbintcp_packet`
 - [`redact_adapter_endpoint`]
 - [`combine_timestamp_parts`]
 - [`parse_fixed_point`]
@@ -605,6 +617,186 @@ The error contract is intentionally fail-closed:
 It does not retain a copy of the prefix, infer a message type, or parse fields.
 That keeps framing reusable for SoupBinTCP-like envelopes, provider sessions,
 and future binary profiles while leaving codec and session policy explicit.
+
+## SoupBinTCP 3.0 Profile
+
+The optional `soupbintcp` feature implements the envelope and session rules
+from the official [SoupBinTCP Version 3.00 specification](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/soupbintcp.pdf).
+SoupBinTCP is a point-to-point protocol over TCP. It is not an ITCH codec and
+it is not a socket client: its job is to turn an arbitrarily fragmented TCP
+byte stream into bounded logical packets and to expose the login, heartbeat,
+session-end, and implicit sequence semantics to a host transport.
+
+Enable it explicitly in the consumer's `Cargo.toml`:
+
+```toml
+of_adapters = { version = "0.5", features = ["soupbintcp"] }
+```
+
+The `nasdaq_itch` feature enables `soupbintcp` as a dependency, but the two
+modules remain independently usable. A host that already owns another
+higher-level codec can select only `soupbintcp`.
+
+```mermaid
+flowchart LR
+    Read[TCP read chunks] --> Framer[SoupBinTcpFramer]
+    Framer --> Packet[Borrowed SoupBinTcpPacket]
+    Packet --> Session[SoupBinTcpSession]
+    Session --> Message[Sequenced higher-level payload]
+    Message --> Itch[Nasdaq ITCH 5 codec]
+    Itch --> Normalize[Venue mapping and normalization]
+```
+
+The wire layout is deliberately small:
+
+| Bytes | Meaning |
+| ---: | --- |
+| 2 | Big-endian length of the packet type plus payload |
+| 1 | Packet type byte |
+| variable | Opaque higher-level payload |
+
+The two-byte field counts the type byte. Consequently, a zero-length
+higher-level payload still has a wire body length of one, while a body length
+of zero is malformed because it contains no packet type. The specification
+does not define a maximum payload, but the implementation requires the host
+to choose a maximum before connecting. The bound prevents a peer from turning
+one encoded length into an unbounded allocation and makes the required TCP
+scratch memory part of deployment configuration.
+
+### `SoupBinTcpPacketType`
+
+`SoupBinTcpPacketType` maps the standard one-byte packet identifiers. The
+`Unknown(u8)` variant preserves an extension or future packet type instead of
+silently dropping it. The `is_server_packet` and `is_client_packet` methods
+describe the normal direction only; generic encoding remains available for
+test harnesses and protocol gateways that need to construct either direction.
+
+| Variant | Wire byte | Meaning |
+| --- | --- | --- |
+| `Debug` | `+` | Human-readable diagnostic text; application code may ignore it |
+| `LoginAccepted` | `A` | Server accepted credentials and selected a session |
+| `LoginRejected` | `J` | Server rejected credentials or requested session |
+| `SequencedData` | `S` | One higher-level message in the server stream |
+| `ServerHeartbeat` | `H` | Server liveness packet with no payload |
+| `EndOfSession` | `Z` | Current server session is complete |
+| `LoginRequest` | `L` | Client credentials and sequence request |
+| `UnsequencedData` | `U` | Client higher-level message without delivery guarantee |
+| `ClientHeartbeat` | `R` | Client liveness packet with no payload |
+| `LogoutRequest` | `O` | Client request to close the connection |
+| `Unknown(byte)` | any other byte | Extension retained for explicit policy handling |
+
+### `SoupBinTcpFramer<'a>` and `SoupBinTcpPacket<'a>`
+
+`SoupBinTcpFramer` wraps the shared big-endian length-prefix machinery with
+SoupBinTCP's type-byte rule. It borrows caller-owned scratch storage. `push`
+copies one complete bounded read chunk into that storage; `next_packet` returns
+`None` for an incomplete prefix or payload and a `SoupBinTcpPacket` for one
+complete logical packet. No per-packet heap allocation occurs. A caller must
+finish using the packet before calling another mutating framer method because
+the payload is borrowed from scratch storage.
+
+| Method | Meaning |
+| --- | --- |
+| `SoupBinTcpFramer::new(storage, max_payload_len)` | Validates bounded scratch and wire limits |
+| `max_payload_len()` | Returns the configured higher-level payload bound |
+| `buffered_len()` | Returns bytes retained across TCP reads |
+| `push(input)` | Accepts an entire bounded read chunk or returns a typed error |
+| `next_packet()` | Returns one borrowed logical packet or `None` when incomplete |
+| `reset()` | Discards buffered bytes without changing the bound |
+| `SoupBinTcpPacket::packet_type()` | Returns the decoded packet type |
+| `SoupBinTcpPacket::payload()` | Returns opaque higher-level bytes |
+| `SoupBinTcpPacket::payload_len()` | Returns the payload byte count |
+
+Malformed empty bodies return `SoupBinTcpDecodeError::EmptyPacket`. Oversized
+wire lengths return the shared `FramingError::FrameTooLarge` through the
+SoupBinTCP error wrapper. Unknown packet types remain decodable so a host can
+choose whether to reject, preserve, or ignore them after collecting bounded
+evidence.
+
+```rust,ignore
+// Requires the `soupbintcp` Cargo feature.
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    use of_adapters::{SoupBinTcpFramer, SoupBinTcpPacketType};
+
+    let mut scratch = [0_u8; 4096];
+    let mut framer = SoupBinTcpFramer::new(&mut scratch, 4093)?;
+    let tcp_read = [0, 5, b'S', b'I', b'T', b'C', b'H'];
+    framer.push(&tcp_read)?;
+    let packet = framer.next_packet()?.expect("complete SoupBinTCP packet");
+    assert_eq!(packet.packet_type(), SoupBinTcpPacketType::SequencedData);
+    assert_eq!(packet.payload(), b"ITCH");
+    Ok(())
+}
+```
+
+### Login request and server responses
+
+`SoupBinTcpLoginRequest` validates caller-owned username, password, and
+requested-session bytes as ASCII and rejects fields that exceed their fixed
+widths. `encode_into` writes the exact 49-byte packet required by the
+specification: six username bytes, ten password bytes, ten requested-session
+bytes, and a twenty-byte left-padded ASCII sequence. It pads short fields with
+spaces and never stores or logs the password. A host should keep the original
+credential buffers under its own secret-management policy.
+
+`SoupBinTcpPacket::login_accepted` validates the ten-byte session field and
+the twenty-byte decimal next-sequence field. `login_rejected` maps the
+standard `A` unauthorized and `S` session-unavailable codes while preserving
+unknown venue codes through `SoupBinTcpRejectReason::Unknown`. Typed parsing
+does not trim or reinterpret session bytes; the fixed-width value remains
+available for capture and diagnostics exactly as received.
+
+```rust,ignore
+// Requires the `soupbintcp` Cargo feature.
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    use of_adapters::SoupBinTcpLoginRequest;
+
+    let request = SoupBinTcpLoginRequest::new(b"alice", b"secret", b"", 1)?;
+    let mut wire = [0_u8; 49];
+    let written = request.encode_into(&mut wire)?;
+    assert_eq!(written, wire.len());
+    assert_eq!(&wire[..3], &[0, 47, b'L']);
+    Ok(())
+}
+```
+
+### `SoupBinTcpSession`
+
+`SoupBinTcpSession` is a synchronous control-plane state machine. It does not
+open a socket or decide when to reconnect. The host calls `begin_login` after
+writing a login request, then supplies server packets to `on_server_packet`.
+The state machine accepts login response packets only while awaiting login,
+accepts sequenced data and server heartbeats only while active, and transitions
+to `Ended` when the server sends its end marker. Debug packets are surfaced in
+all phases because they are useful for diagnostics and are explicitly
+non-semantic in SoupBinTCP.
+
+After a successful login, the server does not put a sequence number in each
+`S` packet. The login-accepted packet supplies the first sequence, and the
+session assigns that number to the first sequenced payload, incrementing once
+per packet. A sequence counter exhaustion error is fail-closed; the session
+never wraps to zero. A host can persist the last emitted sequence and request
+the next value after a reconnect, while the reconnect policy and recovery
+source remain outside this module.
+
+| Phase | Accepted server packets | Result |
+| --- | --- | --- |
+| `Disconnected` | Debug only | Diagnostic event; login response is rejected |
+| `AwaitingLogin` | Login accepted/rejected, debug | Enters `Active` or `Rejected` |
+| `Active` | Sequenced data, server heartbeat, end marker, debug | Emits data/liveness or enters `Ended` |
+| `Rejected` | Debug only | Caller may begin a new login |
+| `Ended` | Debug only | Caller may begin a new login for the next session |
+
+`SoupBinTcpSessionError` distinguishes invalid phase transitions, unexpected
+packet direction, malformed typed payloads, invalid sequence starts, and
+sequence exhaustion. This prevents a transport reconnect or a server marker
+from being mistaken for a valid order-book boundary.
+
+The session does not implement GLIMPSE, retransmission, or order-book replay.
+Those are feed-specific recovery operations and must be composed with
+`RecoveryController` and the selected ITCH/MoldUDP64 profile. It also does
+not expose credentials through a binding or accept a certificate: TLS and
+secret ownership remain responsibilities of the host transport.
 
 ## Bounded Datagram Input
 

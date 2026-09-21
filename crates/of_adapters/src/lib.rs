@@ -34,6 +34,8 @@ mod profile;
 mod recovery;
 #[path = "sequence.rs"]
 mod sequence;
+#[cfg(feature = "soupbintcp")]
+pub mod soupbintcp;
 #[path = "adapter_status.rs"]
 mod status;
 

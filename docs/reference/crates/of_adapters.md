@@ -18,7 +18,8 @@ multiline declarations, and implementation-specific detail.
 - `cqg`: empty feature
 - `cqg_proto`: `cqg`
 - `binance`: empty feature
-- `nasdaq_itch`: empty feature
+- `soupbintcp`: empty feature
+- `nasdaq_itch`: `soupbintcp`
 
 ## Local Dependencies
 
@@ -221,9 +222,10 @@ multiline declarations, and implementation-specific detail.
 | `fn` | `itch5_message_length` | Returns the exact length for a known ITCH message-type byte | [`crates/of_adapters/src/itch.rs:674`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L674) | `present` |
 | `fn` | `decode_itch5` | Decodes one complete Nasdaq TotalView-ITCH 5 | [`crates/of_adapters/src/itch.rs:682`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch.rs#L682) | `present` |
 | `mod` | `itch` | (no source summary) | [`crates/of_adapters/src/lib.rs:24`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/lib.rs#L24) | `review` |
-| `mod` | `rithmic` | Rithmic adapter implementation (feature-gated) | [`crates/of_adapters/src/lib.rs:63`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/lib.rs#L63) | `present` |
-| `mod` | `cqg` | CQG adapter implementation (feature-gated) | [`crates/of_adapters/src/lib.rs:67`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/lib.rs#L67) | `present` |
-| `mod` | `binance` | Binance adapter implementation (feature-gated) | [`crates/of_adapters/src/lib.rs:71`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/lib.rs#L71) | `present` |
+| `mod` | `soupbintcp` | (no source summary) | [`crates/of_adapters/src/lib.rs:38`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/lib.rs#L38) | `review` |
+| `mod` | `rithmic` | Rithmic adapter implementation (feature-gated) | [`crates/of_adapters/src/lib.rs:65`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/lib.rs#L65) | `present` |
+| `mod` | `cqg` | CQG adapter implementation (feature-gated) | [`crates/of_adapters/src/lib.rs:69`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/lib.rs#L69) | `present` |
+| `mod` | `binance` | Binance adapter implementation (feature-gated) | [`crates/of_adapters/src/lib.rs:73`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/lib.rs#L73) | `present` |
 | `enum` | `UnknownMessagePolicy` | Policy applied when a decoded message identifier has no registered rule | [`crates/of_adapters/src/message_policy.rs:8`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/message_policy.rs#L8) | `present` |
 | `struct` | `MessageLengthRule` | Inclusive payload-length bounds for one message identifier | [`crates/of_adapters/src/message_policy.rs:19`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/message_policy.rs#L19) | `present` |
 | `fn` | `new` | Creates a rule for `id` with inclusive payload bounds | [`crates/of_adapters/src/message_policy.rs:27`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/message_policy.rs#L27) | `present` |
@@ -302,6 +304,61 @@ multiline declarations, and implementation-specific detail.
 | `fn` | `next_expected` | Returns the next contiguous value when it is representable | [`crates/of_adapters/src/sequence.rs:104`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/sequence.rs#L104) | `present` |
 | `fn` | `reset` | Clears the accepted value while retaining the sequence domain | [`crates/of_adapters/src/sequence.rs:112`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/sequence.rs#L112) | `present` |
 | `fn` | `observe` | Classifies and, only for first or contiguous values, accepts `received` | [`crates/of_adapters/src/sequence.rs:121`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/sequence.rs#L121) | `present` |
+| `const` | `SOUPBINTCP_3_SPECIFICATION` | The exact SoupBinTCP specification represented by this module | [`crates/of_adapters/src/soupbintcp.rs:16`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L16) | `present` |
+| `const` | `SOUPBINTCP_LENGTH_PREFIX_LEN` | The width of the SoupBinTCP length field in bytes | [`crates/of_adapters/src/soupbintcp.rs:19`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L19) | `present` |
+| `const` | `SOUPBINTCP_MAX_PAYLOAD_LEN` | The largest payload that can follow a SoupBinTCP packet type | [`crates/of_adapters/src/soupbintcp.rs:22`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L22) | `present` |
+| `const` | `SOUPBINTCP_USERNAME_LEN` | The fixed width of a SoupBinTCP username field | [`crates/of_adapters/src/soupbintcp.rs:25`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L25) | `present` |
+| `const` | `SOUPBINTCP_PASSWORD_LEN` | The fixed width of a SoupBinTCP password field | [`crates/of_adapters/src/soupbintcp.rs:28`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L28) | `present` |
+| `const` | `SOUPBINTCP_SESSION_LEN` | The fixed width of a SoupBinTCP session identifier | [`crates/of_adapters/src/soupbintcp.rs:31`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L31) | `present` |
+| `const` | `SOUPBINTCP_SEQUENCE_LEN` | The fixed width of an ASCII SoupBinTCP sequence field | [`crates/of_adapters/src/soupbintcp.rs:34`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L34) | `present` |
+| `enum` | `SoupBinTcpPacketType` | The packet types defined by SoupBinTCP 3 | [`crates/of_adapters/src/soupbintcp.rs:39`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L39) | `present` |
+| `fn` | `from_byte` | Converts a wire packet-type byte into its typed representation | [`crates/of_adapters/src/soupbintcp.rs:66`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L66) | `present` |
+| `fn` | `as_byte` | Returns the byte used for this packet type on the wire | [`crates/of_adapters/src/soupbintcp.rs:83`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L83) | `present` |
+| `fn` | `is_server_packet` | Returns whether this packet is normally sent by a SoupBinTCP server | [`crates/of_adapters/src/soupbintcp.rs:100`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L100) | `present` |
+| `fn` | `is_client_packet` | Returns whether this packet is normally sent by a SoupBinTCP client | [`crates/of_adapters/src/soupbintcp.rs:113`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L113) | `present` |
+| `enum` | `SoupBinTcpDecodeError` | A failure encountered while framing or decoding a SoupBinTCP packet | [`crates/of_adapters/src/soupbintcp.rs:146`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L146) | `present` |
+| `enum` | `SoupBinTcpEncodeError` | A failure encountered while encoding a SoupBinTCP packet | [`crates/of_adapters/src/soupbintcp.rs:228`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L228) | `present` |
+| `struct` | `SoupBinTcpPacket` | A borrowed packet returned by [`SoupBinTcpFramer`] | [`crates/of_adapters/src/soupbintcp.rs:297`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L297) | `present` |
+| `fn` | `packet_type` | Returns the decoded packet type | [`crates/of_adapters/src/soupbintcp.rs:304`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L304) | `present` |
+| `fn` | `payload` | Returns the opaque higher-level payload without copying it | [`crates/of_adapters/src/soupbintcp.rs:309`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L309) | `present` |
+| `fn` | `payload_len` | Returns the payload length in bytes | [`crates/of_adapters/src/soupbintcp.rs:314`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L314) | `present` |
+| `fn` | `login_accepted` | Parses a login-accepted packet and validates its fixed fields | [`crates/of_adapters/src/soupbintcp.rs:319`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L319) | `present` |
+| `fn` | `login_rejected` | Parses a login-rejected packet and returns its reason code | [`crates/of_adapters/src/soupbintcp.rs:339`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L339) | `present` |
+| `fn` | `sequenced_data` | Returns the higher-level message in a sequenced data packet | [`crates/of_adapters/src/soupbintcp.rs:354`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L354) | `present` |
+| `fn` | `unsequenced_data` | Returns the higher-level message in an unsequenced data packet | [`crates/of_adapters/src/soupbintcp.rs:360`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L360) | `present` |
+| `struct` | `SoupBinTcpFramer` | Incremental, bounded SoupBinTCP packet framer | [`crates/of_adapters/src/soupbintcp.rs:377`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L377) | `present` |
+| `fn` | `new` | Creates a framer over caller-owned scratch storage | [`crates/of_adapters/src/soupbintcp.rs:388`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L388) | `present` |
+| `fn` | `max_payload_len` | Returns the configured maximum higher-level payload length | [`crates/of_adapters/src/soupbintcp.rs:413`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L413) | `present` |
+| `fn` | `buffered_len` | Returns the number of bytes currently buffered | [`crates/of_adapters/src/soupbintcp.rs:418`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L418) | `present` |
+| `fn` | `push` | Appends one TCP read chunk without allocating | [`crates/of_adapters/src/soupbintcp.rs:423`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L423) | `present` |
+| `fn` | `next_packet` | Returns the next complete borrowed SoupBinTCP packet | [`crates/of_adapters/src/soupbintcp.rs:428`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L428) | `present` |
+| `fn` | `reset` | Discards buffered bytes while retaining the configured limit | [`crates/of_adapters/src/soupbintcp.rs:443`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L443) | `present` |
+| `fn` | `encode_soupbintcp_packet` | Encodes one SoupBinTCP packet into caller-provided storage | [`crates/of_adapters/src/soupbintcp.rs:449`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L449) | `present` |
+| `struct` | `SoupBinTcpLoginRequest` | A validated, borrowed SoupBinTCP login request | [`crates/of_adapters/src/soupbintcp.rs:482`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L482) | `present` |
+| `fn` | `new` | Creates a login request from caller-owned credential and session bytes | [`crates/of_adapters/src/soupbintcp.rs:495`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L495) | `present` |
+| `fn` | `username` | Returns the username bytes supplied by the caller | [`crates/of_adapters/src/soupbintcp.rs:517`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L517) | `present` |
+| `fn` | `password` | Returns the password bytes supplied by the caller | [`crates/of_adapters/src/soupbintcp.rs:522`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L522) | `present` |
+| `fn` | `requested_session` | Returns the requested session bytes supplied by the caller | [`crates/of_adapters/src/soupbintcp.rs:527`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L527) | `present` |
+| `fn` | `requested_sequence` | Returns the next sequence number requested from the server | [`crates/of_adapters/src/soupbintcp.rs:532`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L532) | `present` |
+| `fn` | `encode_into` | Encodes the fixed-width login packet into caller-provided storage | [`crates/of_adapters/src/soupbintcp.rs:537`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L537) | `present` |
+| `struct` | `SoupBinTcpLoginAccepted` | A successful SoupBinTCP login response | [`crates/of_adapters/src/soupbintcp.rs:562`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L562) | `present` |
+| `fn` | `session` | Returns the fixed-width session identifier without trimming or copying | [`crates/of_adapters/src/soupbintcp.rs:569`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L569) | `present` |
+| `fn` | `next_sequence` | Returns the first sequenced message number that the server will send | [`crates/of_adapters/src/soupbintcp.rs:574`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L574) | `present` |
+| `enum` | `SoupBinTcpRejectReason` | The reason supplied by a SoupBinTCP login rejection | [`crates/of_adapters/src/soupbintcp.rs:582`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L582) | `present` |
+| `fn` | `from_byte` | Converts the one-byte wire reason code to a typed value | [`crates/of_adapters/src/soupbintcp.rs:593`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L593) | `present` |
+| `struct` | `SoupBinTcpLoginRejected` | A failed SoupBinTCP login response | [`crates/of_adapters/src/soupbintcp.rs:604`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L604) | `present` |
+| `fn` | `reason` | Returns the server's rejection reason | [`crates/of_adapters/src/soupbintcp.rs:610`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L610) | `present` |
+| `enum` | `SoupBinTcpSessionPhase` | Session phase tracked by [`SoupBinTcpSession`] | [`crates/of_adapters/src/soupbintcp.rs:617`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L617) | `present` |
+| `enum` | `SoupBinTcpSessionEvent` | An event emitted after a SoupBinTCP session consumes a server packet | [`crates/of_adapters/src/soupbintcp.rs:632`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L632) | `present` |
+| `enum` | `SoupBinTcpSessionError` | A failure caused by an invalid SoupBinTCP session transition or sequence | [`crates/of_adapters/src/soupbintcp.rs:666`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L666) | `present` |
+| `struct` | `SoupBinTcpSession` | Allocation-free state machine for one SoupBinTCP client session | [`crates/of_adapters/src/soupbintcp.rs:727`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L727) | `present` |
+| `fn` | `new` | Creates a disconnected session with no retained server credentials | [`crates/of_adapters/src/soupbintcp.rs:741`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L741) | `present` |
+| `fn` | `phase` | Returns the current session phase | [`crates/of_adapters/src/soupbintcp.rs:750`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L750) | `present` |
+| `fn` | `session` | Returns the server session identifier retained after login acceptance | [`crates/of_adapters/src/soupbintcp.rs:755`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L755) | `present` |
+| `fn` | `next_sequence` | Returns the next locally assigned sequence number, if logged in | [`crates/of_adapters/src/soupbintcp.rs:760`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L760) | `present` |
+| `fn` | `begin_login` | Marks that the caller has sent a login request | [`crates/of_adapters/src/soupbintcp.rs:765`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L765) | `present` |
+| `fn` | `disconnect` | Forgets the connection and returns to the disconnected phase | [`crates/of_adapters/src/soupbintcp.rs:781`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L781) | `present` |
+| `fn` | `on_server_packet` | Applies one server packet and returns the resulting borrowed event | [`crates/of_adapters/src/soupbintcp.rs:788`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L788) | `present` |
 
 ## Constants, Aliases, Fields, and Variants
 
@@ -666,6 +723,38 @@ multiline declarations, and implementation-specific detail.
 | `variant` | `SequenceDomain` | `Channel` | `Channel` | [`crates/of_adapters/src/sequence.rs:11`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/sequence.rs#L11) |
 | `variant` | `SequenceDomain` | `Partition` | `Partition` | [`crates/of_adapters/src/sequence.rs:13`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/sequence.rs#L13) |
 | `variant` | `SequenceDomain` | `Instrument` | `Instrument` | [`crates/of_adapters/src/sequence.rs:15`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/sequence.rs#L15) |
+| `const` | `-` | `SOUPBINTCP_3_SPECIFICATION` | `: &str = "SoupBinTCP Version 3.00"` | [`crates/of_adapters/src/soupbintcp.rs:16`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L16) |
+| `const` | `-` | `SOUPBINTCP_LENGTH_PREFIX_LEN` | `: usize = 2` | [`crates/of_adapters/src/soupbintcp.rs:19`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L19) |
+| `const` | `-` | `SOUPBINTCP_MAX_PAYLOAD_LEN` | `: usize = u16::MAX as usize - 1` | [`crates/of_adapters/src/soupbintcp.rs:22`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L22) |
+| `const` | `-` | `SOUPBINTCP_USERNAME_LEN` | `: usize = 6` | [`crates/of_adapters/src/soupbintcp.rs:25`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L25) |
+| `const` | `-` | `SOUPBINTCP_PASSWORD_LEN` | `: usize = 10` | [`crates/of_adapters/src/soupbintcp.rs:28`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L28) |
+| `const` | `-` | `SOUPBINTCP_SESSION_LEN` | `: usize = 10` | [`crates/of_adapters/src/soupbintcp.rs:31`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L31) |
+| `const` | `-` | `SOUPBINTCP_SEQUENCE_LEN` | `: usize = 20` | [`crates/of_adapters/src/soupbintcp.rs:34`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L34) |
+| `variant` | `SoupBinTcpPacketType` | `Debug` | `Debug` | [`crates/of_adapters/src/soupbintcp.rs:41`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L41) |
+| `variant` | `SoupBinTcpPacketType` | `LoginAccepted` | `LoginAccepted` | [`crates/of_adapters/src/soupbintcp.rs:43`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L43) |
+| `variant` | `SoupBinTcpPacketType` | `LoginRejected` | `LoginRejected` | [`crates/of_adapters/src/soupbintcp.rs:45`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L45) |
+| `variant` | `SoupBinTcpPacketType` | `SequencedData` | `SequencedData` | [`crates/of_adapters/src/soupbintcp.rs:47`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L47) |
+| `variant` | `SoupBinTcpPacketType` | `ServerHeartbeat` | `ServerHeartbeat` | [`crates/of_adapters/src/soupbintcp.rs:49`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L49) |
+| `variant` | `SoupBinTcpPacketType` | `EndOfSession` | `EndOfSession` | [`crates/of_adapters/src/soupbintcp.rs:51`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L51) |
+| `variant` | `SoupBinTcpPacketType` | `LoginRequest` | `LoginRequest` | [`crates/of_adapters/src/soupbintcp.rs:53`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L53) |
+| `variant` | `SoupBinTcpPacketType` | `UnsequencedData` | `UnsequencedData` | [`crates/of_adapters/src/soupbintcp.rs:55`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L55) |
+| `variant` | `SoupBinTcpPacketType` | `ClientHeartbeat` | `ClientHeartbeat` | [`crates/of_adapters/src/soupbintcp.rs:57`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L57) |
+| `variant` | `SoupBinTcpPacketType` | `LogoutRequest` | `LogoutRequest` | [`crates/of_adapters/src/soupbintcp.rs:59`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L59) |
+| `variant` | `SoupBinTcpPacketType` | `Unknown` | `Unknown(u8)` | [`crates/of_adapters/src/soupbintcp.rs:61`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L61) |
+| `variant` | `SoupBinTcpDecodeError` | `Framing` | `Framing(FramingError)` | [`crates/of_adapters/src/soupbintcp.rs:148`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L148) |
+| `variant` | `SoupBinTcpDecodeError` | `EmptyPacket` | `EmptyPacket` | [`crates/of_adapters/src/soupbintcp.rs:150`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L150) |
+| `variant` | `SoupBinTcpRejectReason` | `NotAuthorized` | `NotAuthorized` | [`crates/of_adapters/src/soupbintcp.rs:584`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L584) |
+| `variant` | `SoupBinTcpRejectReason` | `SessionNotAvailable` | `SessionNotAvailable` | [`crates/of_adapters/src/soupbintcp.rs:586`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L586) |
+| `variant` | `SoupBinTcpRejectReason` | `Unknown` | `Unknown(u8)` | [`crates/of_adapters/src/soupbintcp.rs:588`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L588) |
+| `variant` | `SoupBinTcpSessionPhase` | `Disconnected` | `Disconnected` | [`crates/of_adapters/src/soupbintcp.rs:619`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L619) |
+| `variant` | `SoupBinTcpSessionPhase` | `AwaitingLogin` | `AwaitingLogin` | [`crates/of_adapters/src/soupbintcp.rs:621`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L621) |
+| `variant` | `SoupBinTcpSessionPhase` | `Active` | `Active` | [`crates/of_adapters/src/soupbintcp.rs:623`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L623) |
+| `variant` | `SoupBinTcpSessionPhase` | `Rejected` | `Rejected` | [`crates/of_adapters/src/soupbintcp.rs:625`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L625) |
+| `variant` | `SoupBinTcpSessionPhase` | `Ended` | `Ended` | [`crates/of_adapters/src/soupbintcp.rs:627`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L627) |
+| `variant` | `SoupBinTcpSessionEvent` | `ServerHeartbeat` | `ServerHeartbeat` | [`crates/of_adapters/src/soupbintcp.rs:658`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L658) |
+| `variant` | `SoupBinTcpSessionEvent` | `EndOfSession` | `EndOfSession` | [`crates/of_adapters/src/soupbintcp.rs:660`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L660) |
+| `variant` | `SoupBinTcpSessionError` | `Decode` | `Decode(SoupBinTcpDecodeError)` | [`crates/of_adapters/src/soupbintcp.rs:668`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L668) |
+| `variant` | `SoupBinTcpSessionError` | `SequenceExhausted` | `SequenceExhausted` | [`crates/of_adapters/src/soupbintcp.rs:689`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/soupbintcp.rs#L689) |
 
 ## Audit Requirements
 

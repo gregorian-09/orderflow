@@ -19,7 +19,8 @@ rithmic = []
 cqg = []
 cqg_proto = ["cqg"]
 binance = []
-nasdaq_itch = []
+soupbintcp = []
+nasdaq_itch = ["soupbintcp"]
 
 [package.metadata.docs.rs]
 all-features = true
