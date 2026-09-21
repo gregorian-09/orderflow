@@ -10,6 +10,8 @@ pub(crate) use crate::validate_startup_config;
 #[path = "checkpoint.rs"]
 mod checkpoint;
 pub use checkpoint::*;
+#[path = "supervisor.rs"]
+mod supervisor;
 pub(crate) use of_adapters::{
     adapter_descriptors, create_adapter, describe_adapter, AdapterConfig, AdapterConnectionState,
     AdapterDescriptor, AdapterHealth, AdapterOperationalStatus, AdapterRuntimeMode,
@@ -46,6 +48,7 @@ pub(crate) use of_persist::{
 pub(crate) use of_signals::{
     SignalExplanation, SignalGateDecision, SignalModule, SignalReasonCode,
 };
+pub use supervisor::*;
 
 #[path = "clock.rs"]
 mod clock;

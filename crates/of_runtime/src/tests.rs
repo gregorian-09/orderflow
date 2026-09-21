@@ -21,6 +21,66 @@ mod tests {
     use super::*;
 
     #[test]
+    fn adapter_supervisor_aggregates_health_and_routes_events() {
+        let mut primary = MockAdapter::default();
+        primary.push_event(RawEvent::Trade(TradePrint {
+            symbol: SymbolId {
+                venue: "CME".to_owned(),
+                symbol: "ESM6".to_owned(),
+            },
+            price: 5_000,
+            size: 1,
+            aggressor_side: Side::Ask,
+            sequence: 1,
+            ts_exchange_ns: 1,
+            ts_recv_ns: 2,
+        }));
+        let mut supervisor = AdapterSupervisor::with_config(
+            AdapterSupervisorConfig::new().with_minimum_healthy(2),
+        );
+        let primary_handle = supervisor
+            .add_adapter("primary", Box::new(primary))
+            .expect("add primary");
+        let failing_handle = supervisor
+            .add_adapter("secondary", Box::new(FailingAdapter::default()))
+            .expect("add secondary");
+
+        let connected = supervisor.connect_all();
+        assert_eq!(connected.aggregate, AdapterAggregateHealth::Healthy);
+        assert_eq!(connected.healthy_adapters, 2);
+        assert!(connected.is_available());
+
+        let mut events = Vec::new();
+        let polled = supervisor.poll_all(&mut events);
+        assert_eq!(polled.aggregate, AdapterAggregateHealth::Unavailable);
+        assert_eq!(polled.healthy_adapters, 1);
+        assert!(!polled.is_available());
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].adapter, primary_handle);
+        assert!(matches!(events[0].event, RawEvent::Trade(_)));
+        let secondary = &polled.adapters[failing_handle.index()];
+        assert_eq!(secondary.state, SupervisedAdapterState::Degraded);
+        assert_eq!(secondary.poll_errors, 1);
+        assert_eq!(supervisor.adapter_id(primary_handle), Some("primary"));
+    }
+
+    #[test]
+    fn adapter_supervisor_rejects_duplicate_and_empty_ids() {
+        let mut supervisor = AdapterSupervisor::new();
+        assert_eq!(
+            supervisor.add_adapter(" ", Box::new(MockAdapter::default())),
+            Err(AdapterSupervisorError::EmptyId)
+        );
+        supervisor
+            .add_adapter("primary", Box::new(MockAdapter::default()))
+            .expect("add primary");
+        assert_eq!(
+            supervisor.add_adapter("primary", Box::new(MockAdapter::default())),
+            Err(AdapterSupervisorError::DuplicateId("primary".to_owned()))
+        );
+    }
+
+    #[test]
     fn engine_preserves_unwind_safety_auto_traits() {
         fn assert_unwind_safe<T: std::panic::UnwindSafe + std::panic::RefUnwindSafe>() {}
 

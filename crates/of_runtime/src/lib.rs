@@ -8,10 +8,12 @@ pub use config::{
     ConfigCompatibilityMode, ConfigLoadReport,
 };
 pub use engine::{
-    adapter_inventory_json, build_default_engine, signal_descriptor_inventory_json, DefaultEngine,
-    Engine, EngineConfig, ExternalFeedPolicy, IngressPolicy, ManualRuntimeClock,
-    RuntimeAdapterStatus, RuntimeCheckpointReport, RuntimeClock, RuntimeError, RuntimeReadiness,
-    SystemRuntimeClock,
+    adapter_inventory_json, build_default_engine, signal_descriptor_inventory_json,
+    AdapterAggregateHealth, AdapterHandle, AdapterSupervisor, AdapterSupervisorConfig,
+    AdapterSupervisorError, AdapterSupervisorSnapshot, DefaultEngine, Engine, EngineConfig,
+    ExternalFeedPolicy, IngressPolicy, ManualRuntimeClock, RuntimeAdapterStatus,
+    RuntimeCheckpointReport, RuntimeClock, RuntimeError, RuntimeReadiness, SupervisedAdapterEvent,
+    SupervisedAdapterState, SupervisedAdapterStatus, SystemRuntimeClock,
 };
 
 #[cfg(test)]

@@ -11,6 +11,10 @@ signals, book state, persistence, health reporting, and external ingest flows.
 | `RuntimeError` | enum | Runtime error contract |
 | `RuntimeReadiness` | enum | Explicit market-data synchronization and recovery state |
 | `RuntimeCheckpointReport` | struct | Durable checkpoint barrier result |
+| `AdapterSupervisor` | struct | Synchronous owner for multiple adapters |
+| `AdapterSupervisorSnapshot` | struct | Aggregate and per-adapter health |
+| `AdapterAggregateHealth` | enum | Aggregate healthy/degraded/ unavailable state |
+| `SupervisedAdapterEvent` | struct | Event tagged with its adapter handle |
 | `IngressPolicy` | enum | Action for an over-limit adapter poll |
 | `RuntimeClock` | trait | Injectable nanosecond time source for supervision |
 | `SystemRuntimeClock` | struct | Default monotonic high-water-mark system clock |
@@ -153,6 +157,17 @@ so tests can advance time without sleeping or taking a mutex.
 | `shutdown_market_data_persistence()` | `Result<Option<Metrics>, RuntimeError>` | Drains, syncs, joins, and disables persistence |
 | `save_market_data_checkpoint(store, checkpoint)` | `Result<RuntimeCheckpointReport, RuntimeError>` | Flushes an owned WAL and atomically saves a durable checkpoint |
 | `last_checkpoint()` | `Option<&RuntimeCheckpointReport>` | Returns the latest runtime-coordinated checkpoint |
+
+### Multi-adapter supervision methods
+
+| Method | Return | Meaning |
+| --- | --- | --- |
+| `AdapterSupervisor::new()` | `AdapterSupervisor` | Creates a supervisor requiring one healthy adapter |
+| `AdapterSupervisor::with_config(config)` | `AdapterSupervisor` | Creates a supervisor with an explicit minimum-health policy |
+| `add_adapter(id, adapter)` | `Result<AdapterHandle, AdapterSupervisorError>` | Registers one boxed adapter before connection |
+| `connect_all()` | `&AdapterSupervisorSnapshot` | Attempts every adapter independently and refreshes aggregate health |
+| `poll_all(out)` | `&AdapterSupervisorSnapshot` | Polls connected adapters and tags emitted events with handles |
+| `snapshot()` | `&AdapterSupervisorSnapshot` | Reads the latest aggregate status without polling |
 | `market_data_persistence_health()` | `MarketDataPersistenceHealth` | Typed queue/durability/failure health |
 | `market_data_persistence_health_json()` | `String` | Stable compact operational JSON |
 | `market_data_persistence_blocks_trading()` | `bool` | Safety-policy readiness gate |
@@ -393,3 +408,63 @@ A host-owned WAL producer is rejected because `Engine` does not own its flush
 lifecycle; the host must flush it and call the `of_persist` store directly.
 Without a normalized WAL, the runtime preserves the caller-provided sequence
 and returns `persistence_flushed: false`.
+
+## Multi-adapter supervision
+
+`AdapterSupervisor` is a separate synchronous orchestration component for
+hosts that use more than one venue, feed, or recovery source. It is additive:
+the existing `Engine<A, S>` remains the right choice for one adapter, and the
+existing language bindings are unchanged. The supervisor owns boxed
+`MarketDataAdapter` values, assigns each a stable `AdapterHandle`, and tags
+each normalized event with that handle so the host can route it to the correct
+runtime or symbol partition.
+
+```rust,no_run
+use of_adapters::MockAdapter;
+use of_runtime::{
+    AdapterSupervisor, AdapterSupervisorConfig, SupervisedAdapterEvent,
+};
+
+let mut supervisor = AdapterSupervisor::with_config(
+    AdapterSupervisorConfig::new().with_minimum_healthy(1),
+);
+let primary = supervisor.add_adapter("primary", Box::new(MockAdapter::default()))?;
+let backup = supervisor.add_adapter("backup", Box::new(MockAdapter::default()))?;
+
+let health = supervisor.connect_all();
+assert!(health.is_available());
+
+let mut events: Vec<SupervisedAdapterEvent> = Vec::new();
+let health = supervisor.poll_all(&mut events);
+for routed in &events {
+    let adapter_name = supervisor.adapter_id(routed.adapter).unwrap_or("unknown");
+    // Route `routed.event` to the engine or symbol partition owned by
+    // `adapter_name`. The event is moved only after this inspection.
+    let _ = (adapter_name, primary, backup);
+}
+assert!(health.is_available());
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+`AdapterSupervisorConfig::with_minimum_healthy` defines the readiness gate.
+With two adapters and a threshold of one, one healthy adapter yields
+`AdapterAggregateHealth::Degraded` and remains available; with a threshold of
+two, the same condition yields `Unavailable`. `Healthy` means every registered
+adapter is streaming and healthy. `Empty` means no adapter has been
+registered. A connection failure is isolated to that adapter, while other
+adapters are still attempted.
+
+`poll_all` clears and reuses its caller-provided output vector and one internal
+scratch event vector. An adapter that returns an error after appending a
+partial batch has that partial batch discarded, because admitting an incomplete
+provider batch can corrupt sequence continuity. The snapshot records the
+discard count, poll error count, consecutive failures, adapter health, and
+typed operational status. Diagnostics allocate when snapshots are refreshed;
+the existing `Engine` ingestion path remains the latency-sensitive path.
+
+The supervisor does not silently reconnect or retry. It does not own a
+backoff, restart budget, or circuit-breaker policy yet, and it never sleeps in
+`poll_all`. Hosts can therefore make their own control-plane decision from the
+aggregate state while preserving deterministic event handling. Downstream
+signals and execution should require `snapshot().is_available()` and apply
+their own stricter policy when all adapters are required.

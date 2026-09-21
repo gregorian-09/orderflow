@@ -41,6 +41,9 @@ What changes for runtime users:
 - runtime-coordinated checkpoints can flush an engine-owned normalized WAL,
   anchor the checkpoint to its actual durable sequence, and save through the
   existing atomic `of_persist` checkpoint store.
+- multi-venue hosts can use the additive synchronous `AdapterSupervisor` to
+  connect and poll several adapters while applying one explicit minimum-health
+  gate to downstream consumers.
 
 Version policy:
 
@@ -57,6 +60,15 @@ Version policy:
 - [`RuntimeError`] - lifecycle/config/adapter/io errors.
 - [`RuntimeReadiness`] - explicit market-data synchronization and recovery state.
 - [`RuntimeCheckpointReport`] - result of a runtime durability barrier and checkpoint save.
+- [`AdapterSupervisor`] - synchronous owner for multiple boxed market-data adapters.
+- [`AdapterSupervisorConfig`] - minimum healthy-adapter policy.
+- [`AdapterSupervisorSnapshot`] - aggregate and per-adapter health view.
+- [`AdapterSupervisorError`] - adapter-registration validation error.
+- [`AdapterHandle`] - stable adapter slot identifier for routed events.
+- [`SupervisedAdapterEvent`] - normalized event tagged with its adapter handle.
+- [`SupervisedAdapterState`] - per-adapter lifecycle and health state.
+- [`AdapterAggregateHealth`] - aggregate available/degraded/unavailable state.
+- [`SupervisedAdapterStatus`] - per-adapter counters and typed status.
 - [`IngressPolicy`] - explicit overload action for bounded adapter polling.
 - [`RuntimeClock`] - injectable nanosecond time source for supervision decisions.
 - [`SystemRuntimeClock`] - monotonic high-water-mark system clock used by default.
@@ -159,6 +171,17 @@ Public `Engine<A, S>` methods:
 - [`Engine::with_clock`]
 - [`Engine::with_circuit_breaker`]
 
+Public supervisor methods:
+
+- [`AdapterSupervisor::new`]
+- [`AdapterSupervisor::with_config`]
+- [`AdapterSupervisor::add_adapter`]
+- [`AdapterSupervisor::connect_all`]
+- [`AdapterSupervisor::poll_all`]
+- [`AdapterSupervisor::snapshot`]
+- [`AdapterSupervisor::adapter_count`]
+- [`AdapterSupervisor::adapter_id`]
+
 ### What the public runtime items mean
 
 `Engine<A, S>` owns the deterministic orchestration loop for one adapter and
@@ -205,6 +228,22 @@ represented by that record, and `persistence_flushed` tells the host whether
 an engine-owned normalized WAL was flushed first. The payload remains caller
 owned and versioned because providers and hosts may need different book,
 analytics, sequence, or signal-state encodings.
+
+`AdapterSupervisor` is the additive multi-venue runtime owner. It does not
+change the existing `Engine<A, S>` generic shape or the C/Python/Java binding
+surface. A host registers adapters before connecting them, receives a stable
+`AdapterHandle` for each registration, and uses the handle on each
+`SupervisedAdapterEvent` to route events into the appropriate engine or symbol
+partition. `AdapterSupervisorSnapshot` distinguishes a fully healthy group
+from a partially available group and from a group below its configured
+minimum. The supervisor records per-adapter poll failures and discards partial
+failed batches so one broken venue cannot silently inject an incomplete batch.
+
+The supervisor deliberately does not reconnect adapters, sleep, or apply
+retry backoff. Those are policy-heavy control-plane operations covered by the
+restart-policy layer. A failed adapter is recorded while other adapters
+continue to be polled. This keeps the failure domain explicit and avoids
+turning a local provider failure into a synchronous cascade.
 
 ## EngineConfig Field Reference
 
