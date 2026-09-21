@@ -37,6 +37,8 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
   [`compiled_adapter_profile_descriptors`], [`describe_adapter_profile`]
 - Optional Nasdaq codec: `NasdaqItch5Codec`, `ItchMessage`, `decode_itch5`,
   `itch5_message_length`
+- Optional Nasdaq directory: `ItchStockLocateDirectory`, `ItchInstrument`,
+  `ItchDirectoryError`
 
 ## New In 0.5.0
 
@@ -89,6 +91,10 @@ What changes for adapter authors:
 - the opt-in `nasdaq_itch` feature provides a complete borrowed payload decoder
   for the pinned Nasdaq TotalView-ITCH 5.0 message set; it does not silently
   add a transport, order book, or recovery implementation.
+- the same `nasdaq_itch` feature provides a preallocated stock-locate directory
+  for decoded `R` Stock Directory messages. It replaces entries in place, keeps
+  the day/session boundary explicit, and does not claim that a locate code is a
+  permanent symbol identity.
 - the opt-in `soupbintcp` feature provides a bounded SoupBinTCP 3.0 envelope
   framer, fixed-width login codec, and synchronous session state machine. It
   owns no socket, credentials, reconnect timer, or higher-level message codec.
@@ -135,6 +141,7 @@ Public types:
 - `ItchOrderCancel`, `ItchOrderDelete`, `ItchOrderReplace`
 - `ItchTrade`, `ItchCrossTrade`, `ItchBrokenTrade`
 - `ItchNoii`, `ItchRpii`
+- `ItchInstrument`, `ItchDirectoryError`, `ItchStockLocateDirectory`
 - `SoupBinTcpPacketType`, `SoupBinTcpDecodeError`, `SoupBinTcpEncodeError`
 - `SoupBinTcpPacket`, `SoupBinTcpFramer`, `SoupBinTcpLoginRequest`
 - `SoupBinTcpLoginAccepted`, `SoupBinTcpLoginRejected`,
@@ -170,6 +177,10 @@ Public functions and methods:
 - [`describe_adapter_profile`]
 - `decode_itch5`
 - `itch5_message_length`
+- `ItchInstrument::stock`, `ItchInstrument::symbol`,
+  `ItchInstrument::issue_sub_type`
+- `ItchStockLocateDirectory::new`, `capacity`, `len`, `is_empty`, `get`,
+  `contains`, `iter`, `apply`, `apply_message`, `remove`, `reset`
 - `encode_soupbintcp_packet`
 - `encode_moldupd64_packet`
 - `encode_moldupd64_control`
@@ -371,6 +382,69 @@ read the type byte and needs to validate a bounded message slice. It returns
 `None` for an unknown type and never guesses a length. `ItchMessage::header`
 and `ItchMessage::message_type` expose common metadata without reparsing the
 borrowed payload.
+
+### Day-scoped stock-locate directory
+
+Nasdaq ITCH order messages identify an instrument with a two-byte
+`stock_locate` value. That value is assigned for the feed's trading day; it is
+not a durable symbol id and must not be carried into the next session without
+rebuilding the mapping. The `R` Stock Directory message supplies the security
+symbol and the instrument metadata needed to interpret later messages.
+
+`ItchStockLocateDirectory` makes this boundary explicit. Its constructor
+allocates a table with one slot for every possible `u16` locate value. Calling
+`apply` copies one decoded `ItchStockDirectory` record into its locate slot.
+Updating an already populated slot replaces the copied record and does not
+grow a map or allocate on the hot path. `get` and `contains` are direct indexed
+lookups; `iter` is intended for diagnostics, readiness reporting, and
+snapshots, not for every decoded message. `reset` clears the day/session state
+while retaining the table allocation.
+
+The directory deliberately copies the fixed-width metadata fields. The
+borrowed `ItchMessage` view is valid only while its input frame is alive,
+whereas a session directory must outlive individual packet buffers. The
+`ItchInstrument::stock` accessor returns the original eight-byte field,
+including right-padding; `symbol` returns a borrowed view with trailing ASCII
+spaces removed and still performs no allocation. This lets a profile choose
+its own symbol validation or interning policy rather than forcing a string
+allocation into the decoder.
+
+`apply_message` accepts only `ItchMessage::StockDirectory` and returns a typed
+`ItchDirectoryError` for every other message variant. A zero locate is rejected
+because it is reserved for messages that do not identify a stock. Duplicate
+directory messages are not treated as an error: the later record is the
+current authoritative value for that day, which is useful when replaying a
+feed that republishes metadata.
+
+```rust,ignore
+use of_adapters::{ItchInstrument, ItchStockLocateDirectory};
+use of_adapters::itch::decode_itch5;
+
+fn accept_directory_frame(
+    directory: &mut ItchStockLocateDirectory,
+    payload: &[u8],
+) -> Result<Option<ItchInstrument>, Box<dyn std::error::Error>> {
+    let message = decode_itch5(payload)?;
+    directory.apply_message(&message)?;
+
+    // The decoded view borrows `payload`; the copied directory entry does not.
+    let locate = message.header().stock_locate;
+    Ok(directory.get(locate).copied())
+}
+
+fn begin_next_trading_day(directory: &mut ItchStockLocateDirectory) {
+    directory.reset();
+}
+```
+
+The directory is intentionally not a complete Nasdaq venue adapter. It does
+not emit `BookUpdate` or `TradePrint`, convert an ITCH symbol into `SymbolId`,
+maintain order references, or decide whether a session is ready after a
+snapshot. A production profile composes it with SoupBinTCP or MoldUDP64
+delivery, sequence/recovery policy, an order-level state machine, and an
+explicit canonical-symbol registry. This separation keeps the directory
+reusable for replay and certification tooling and prevents a metadata update
+from being mistaken for a market-data event.
 
 ## Canonical Timestamp and Fixed-Point Normalization
 

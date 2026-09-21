@@ -22,6 +22,8 @@ mod factory;
 mod framing;
 #[cfg(feature = "nasdaq_itch")]
 pub mod itch;
+#[cfg(feature = "nasdaq_itch")]
+pub mod itch_directory;
 #[path = "message_policy.rs"]
 mod message_policy;
 #[path = "adapter_mock.rs"]
@@ -52,6 +54,8 @@ pub use datagram::*;
 pub use discovery::*;
 pub use factory::*;
 pub use framing::*;
+#[cfg(feature = "nasdaq_itch")]
+pub use itch_directory::*;
 pub use message_policy::*;
 pub use mock::*;
 pub use normalization::*;

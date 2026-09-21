@@ -28,6 +28,9 @@ normalized `BookUpdate` and `TradePrint` events.
 | `ItchHeader` | struct | Common ITCH message type, locate, tracking, and timestamp fields |
 | `ItchMessage` | enum | Borrowed typed view of one ITCH payload message |
 | `NasdaqItch5Codec` | struct | Stateless decoder for the pinned ITCH 5.0 payload contract |
+| `ItchInstrument` | struct | Copied day-scoped instrument metadata keyed by stock-locate |
+| `ItchDirectoryError` | enum | Invalid locate or non-directory update failure |
+| `ItchStockLocateDirectory` | struct | Preallocated day/session stock-locate mapping |
 | `SoupBinTcpPacketType` | enum | SoupBinTCP 3.0 packet identifier, including unknown extensions |
 | `SoupBinTcpDecodeError` | enum | Fail-closed framing and typed-packet validation error |
 | `SoupBinTcpEncodeError` | enum | Bounded output, field-width, and ASCII encoding error |
@@ -442,6 +445,74 @@ borrow the input for the lifetime of the returned message and perform no
 filesystem, network, JSON, or floating-point work. `itch5_message_length` is a
 constant-time lookup for a type byte and returns `None` rather than guessing an
 unknown message's size.
+
+### `ItchStockLocateDirectory` and `ItchInstrument`
+
+Nasdaq TotalView-ITCH uses a two-byte stock-locate field in order and trade
+messages. It is a feed-session/trading-day address, not a permanent security
+identifier. The `R` Stock Directory message is the metadata authority that
+associates that address with an eight-byte symbol and the listing, status,
+round-lot, IPO, LULD, and ETP fields needed by a venue profile. A consumer
+must rebuild this association when the feed starts a new directory day.
+
+`ItchInstrument` is the owned copy of one decoded Stock Directory record. It
+copies the fixed-width fields because a decoded `ItchMessage` borrows a packet
+buffer that may be reused as soon as the message has been dispatched. The
+public fields retain the wire representation: code fields remain bytes,
+`stock` remains eight bytes including right-padding, and numeric fields remain
+the exact unsigned values published by ITCH. `stock()` and
+`issue_sub_type()` expose the original fixed-width fields. `symbol()` returns
+a borrowed slice with trailing ASCII spaces removed, without allocating or
+silently applying case conversion, symbol aliases, or a global interning
+policy.
+
+`ItchStockLocateDirectory` owns one fixed table with 65,536 slots, covering
+the complete `u16` locate domain. The table is allocated once by `new` or
+`default`; `apply` replaces a slot in place, so an already-running session
+does not allocate as directory messages arrive. `get` and `contains` are
+constant-time indexed lookups. `iter` scans the bounded table and is intended
+for diagnostics, readiness checks, and snapshots. `remove` supports explicit
+profile cleanup, while `reset` clears all entries and retains the allocation
+for the next session.
+
+The update contract is deliberately narrow:
+
+| Operation | Behavior | Why it matters |
+| --- | --- | --- |
+| `apply(directory)` | Copies one `R` record into its locate slot. | The directory outlives the borrowed packet. |
+| `apply_message(message)` | Accepts only `StockDirectory`; rejects other message types. | Metadata and market-data messages cannot be mixed accidentally. |
+| Locate `0` | Returns `InvalidStockLocate`. | Zero is used by ITCH messages without a stock identity. |
+| Existing locate | Replaces the current record and leaves `len()` unchanged. | Replay and feed refreshes remain deterministic. |
+| `reset()` | Clears mappings without releasing the table. | A new day cannot inherit stale locate meanings. |
+
+```rust,ignore
+use of_adapters::{ItchInstrument, ItchStockLocateDirectory};
+use of_adapters::itch::decode_itch5;
+
+fn apply_stock_directory(
+    directory: &mut ItchStockLocateDirectory,
+    payload: &[u8],
+) -> Result<Option<ItchInstrument>, Box<dyn std::error::Error>> {
+    let message = decode_itch5(payload)?;
+    directory.apply_message(&message)?;
+
+    let locate = message.header().stock_locate;
+    Ok(directory.get(locate).copied())
+}
+
+fn start_new_directory_day(directory: &mut ItchStockLocateDirectory) {
+    directory.reset();
+}
+```
+
+This feature stops at metadata ownership. It does not turn `stock` into a
+canonical `SymbolId`, emit `BookUpdate` or `TradePrint`, maintain ITCH order
+references, or declare the book synchronized. A full venue profile composes
+the directory with the selected SoupBinTCP or MoldUDP64 delivery, sequence
+and recovery controls, order-level state, and a separately configured symbol
+registry. Keeping those responsibilities separate makes the directory useful
+for live sessions, deterministic replay, and certification fixtures without
+adding hidden allocation or semantic guesses to the payload decoder.
 
 ## Canonical Timestamp and Fixed-Point Normalization
 
