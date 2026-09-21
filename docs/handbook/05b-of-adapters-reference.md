@@ -28,6 +28,10 @@ normalized `BookUpdate` and `TradePrint` events.
 | `BinaryByteOrder` | enum | Explicit byte order for binary fields |
 | `BinaryDecodeError` | enum | Bounded binary read failure |
 | `ByteCursor` | struct | Borrowed allocation-free binary frame cursor |
+| `TimestampUnit` | enum | Wire timestamp unit convertible to canonical nanoseconds |
+| `TimestampConversionError` | enum | Checked timestamp overflow, precision, or component failure |
+| `FixedPointScale` | struct | Validated decimal precision and integer multiplier |
+| `FixedPointError` | enum | Strict fixed-point parsing or bounded formatting failure |
 | `SequenceDomain` | enum | Scope of a provider sequence number |
 | `SequenceObservation` | enum | Classification of an observed sequence value |
 | `SequenceTracker` | struct | Allocation-free contiguous-sequence tracker |
@@ -220,6 +224,174 @@ let length = cursor.read_u8()? as usize;
 assert_eq!(cursor.read_bytes(length)?, b"HELLO");
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
+
+## Canonical Timestamp and Fixed-Point Normalization
+
+### Why protocol conversion needs a shared boundary
+
+Wire protocols encode time and numeric values according to their own
+bandwidth, venue, and historical constraints. Nasdaq TotalView-ITCH 5.0 uses
+nanoseconds since midnight for timestamps and integer price fields accompanied
+by a decimal precision. FIX uses textual timestamp types whose normal
+precision is milliseconds but may be extended by bilateral agreement. A
+provider adapter must preserve these distinctions at the wire boundary and
+then produce the stable Orderflow representation: non-negative nanoseconds
+for timestamps and integer-normalized values for prices and sizes.
+
+The normalization module is deliberately independent of the runtime, core
+analytics, transport, and clock. It performs checked arithmetic and parsing;
+the venue profile supplies context such as the trading date, epoch, symbol
+tick size, or the scale specified by the venue. This keeps replay deterministic
+and prevents a host locale or floating-point rounding mode from changing a
+normalized event.
+
+### `TimestampUnit`
+
+`TimestampUnit` identifies the unit of a non-negative integer timestamp:
+`Seconds`, `Milliseconds`, `Microseconds`, or `Nanoseconds`. Its
+`nanoseconds_multiplier` method returns the exact multiplier used by the
+conversion. The type does not represent a calendar timestamp and does not
+encode a timezone or epoch.
+
+`to_nanoseconds(value)` performs checked multiplication and returns the
+canonical `u64` value. It returns `TimestampConversionError::Overflow` when
+the input cannot fit. `from_nanoseconds(nanoseconds)` performs an exact
+division and returns `PrecisionLoss` when the value contains subunits that
+would be discarded. The latter behavior is intentional: a conversion helper
+must not silently turn a nanosecond event into an earlier millisecond event.
+
+```rust
+use of_adapters::{TimestampConversionError, TimestampUnit};
+
+assert_eq!(
+    TimestampUnit::Milliseconds.to_nanoseconds(1_700_000_000_123)?,
+    1_700_000_000_123_000_000
+);
+assert_eq!(
+    TimestampUnit::Milliseconds.from_nanoseconds(1),
+    Err(TimestampConversionError::PrecisionLoss {
+        unit: TimestampUnit::Milliseconds
+    })
+);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+### `TimestampConversionError`
+
+`TimestampConversionError` distinguishes three conditions:
+
+| Variant | Definition | Correct response |
+| --- | --- | --- |
+| `Overflow` | Multiplication or addition cannot fit in `u64` nanoseconds. | Reject the event or mark the feed malformed according to the profile. |
+| `PrecisionLoss { unit }` | A canonical timestamp is not exactly representable in the requested coarser unit. | Do not truncate; retain nanoseconds or reject the conversion. |
+| `InvalidSubsecond { nanoseconds }` | A seconds-plus-fraction input has a fraction greater than or equal to one second. | Reject the malformed timestamp. |
+
+### `combine_timestamp_parts`
+
+`combine_timestamp_parts(seconds, subsecond_nanoseconds)` is for protocols
+that split a timestamp into a whole-second field and a nanosecond fraction. It
+checks that the fraction is in `[0, 1_000_000_000)` and checks both the
+seconds multiplication and final addition. The result is directly suitable
+for the existing `ts_exchange_ns` and `ts_recv_ns` fields.
+
+```rust
+use of_adapters::combine_timestamp_parts;
+
+let timestamp = combine_timestamp_parts(34_200, 125_000_000)?;
+assert_eq!(timestamp, 34_200_125_000_000);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The helper does not add a date. If a venue publishes seconds since midnight,
+the profile must associate the value with the correct trading date before
+converting it to an epoch timestamp. If the normalized model is intentionally
+session-relative, the profile can retain the returned nanoseconds as a
+session-relative value. That decision belongs to the profile, not to this
+arithmetic primitive.
+
+### `FixedPointScale`
+
+`FixedPointScale` is a validated decimal precision. `new(decimal_places)`
+accepts zero through 18 places and computes the corresponding integer factor
+without floating-point operations. `decimal_places()` returns the precision;
+`factor()` returns `10^decimal_places`.
+
+The 18-place limit is deliberate. It keeps the factor within `u64` while
+leaving the normalized result bounded by `i64`, which is the representation
+used by `of_core` for prices and sizes. Profiles should select the precision
+defined by the provider message, not the display precision chosen by a UI.
+
+### `FixedPointError`
+
+`FixedPointError` covers both input parsing and output formatting:
+
+| Variant | Definition |
+| --- | --- |
+| `InvalidScale { decimal_places }` | More than 18 decimal places were requested. |
+| `Empty` | No input bytes were supplied. |
+| `NoDigits` | The input contained only a sign or decimal point. |
+| `InvalidCharacter { offset }` | The input contains whitespace, exponent notation, or another unsupported byte. |
+| `MultipleDecimalPoints { offset }` | A second decimal point was encountered. |
+| `TooManyFractionalDigits { offset, max }` | The wire value has non-zero fractional digits beyond the profile scale. Trailing zeroes are accepted. |
+| `Overflow` | The exact scaled value cannot fit in `i64`. |
+| `BufferTooSmall { required }` | The caller's formatting buffer cannot hold the exact output. |
+
+The parser rejects instead of rounding. For example, a scale of four accepts
+`65000.5` and returns the exact integer `650005000`; it also accepts a wider
+wire representation such as `65000.5000` because the extra digits are zero.
+It rejects `65000.50001` because that value would require rounding. A profile
+that has a documented rounding rule must perform that rule explicitly before
+calling the helper and record the policy in its
+capability/evidence documentation.
+
+### `parse_fixed_point`
+
+`parse_fixed_point(input, scale)` accepts an ASCII byte slice with an optional
+leading `+` or `-`, an optional decimal point, and decimal digits. Missing
+fractional digits are padded with zero. The returned `i64` is the exact value
+multiplied by `scale.factor()`. The function does not allocate, create a
+temporary string, accept exponent notation, or use a floating-point parser.
+
+```rust
+use of_adapters::{parse_fixed_point, FixedPointScale};
+
+let scale = FixedPointScale::new(4)?;
+assert_eq!(parse_fixed_point(b"-0.5", scale)?, -5_000);
+assert_eq!(parse_fixed_point(b"7", scale)?, 70_000);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The caller should pass the borrowed field slice directly from a codec view.
+If the codec exposes a `&str`, calling `.as_bytes()` is still allocation-free.
+The `of_adapters` Binance profile uses this same parser for its configured
+price and quantity precision, so malformed or overflowing decimals follow the
+same strict contract as custom profiles.
+
+### `format_fixed_point`
+
+`format_fixed_point(value, scale, output)` is the bounded inverse of the
+parser. It writes exactly `scale.decimal_places()` fractional digits into the
+caller-owned output slice and returns the number of bytes written. It writes
+no terminator and returns `BufferTooSmall { required }` before mutating the
+output when capacity is insufficient. This makes it suitable for a protocol
+encoder that already owns a scratch buffer.
+
+```rust
+use of_adapters::{format_fixed_point, FixedPointScale};
+
+let scale = FixedPointScale::new(4)?;
+let mut output = [0_u8; 16];
+let length = format_fixed_point(-5_000, scale, &mut output)?;
+assert_eq!(&output[..length], b"-0.5000");
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+These helpers preserve the existing public data model. They add reusable
+conversion tools for adapter authors; they do not change `BookUpdate`,
+`TradePrint`, any `#[repr(C)]` layout, or any binding signature. See the
+[Nasdaq TotalView-ITCH 5.0 specification](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHSpecification_5.0.pdf)
+and [FIX timestamp definitions](https://www.fixtrading.org/online-specification/introduction/)
+when deciding which source unit and precision a venue profile must declare.
 
 ## Sequence Foundation
 

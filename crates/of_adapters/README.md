@@ -19,6 +19,8 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
   [`DatagramBatchError`]
 - Message policy: [`MessagePolicy`], [`MessageLengthRule`],
   [`MessageDisposition`], [`UnknownMessagePolicy`]
+- Normalization: [`TimestampUnit`], [`FixedPointScale`],
+  [`parse_fixed_point`], [`format_fixed_point`]
 - Recovery: [`RecoveryController`], [`RecoveryState`],
   [`RecoveryDecision`], [`RecoveryError`]
 - Sequence foundation: [`SequenceDomain`], [`SequenceTracker`],
@@ -62,6 +64,12 @@ What changes for adapter authors:
 - binary profiles can use [`MessagePolicy`] to validate per-message payload
   bounds and make unknown-message handling an explicit reject, skip, or
   preserve decision.
+- protocol profiles can use [`TimestampUnit`] and [`combine_timestamp_parts`]
+  to convert wire timestamps to canonical nanoseconds without floating-point
+  arithmetic or saturating overflow.
+- price and quantity decoders can use [`FixedPointScale`],
+  [`parse_fixed_point`], and [`format_fixed_point`] for exact, bounded ASCII
+  conversion without temporary strings or implicit rounding.
 - snapshot/incremental profiles can use [`RecoveryController`] to make the
   initial snapshot barrier, gap detection, bounded buffering, replay, and
   live-readiness transition explicit.
@@ -91,6 +99,10 @@ Public types:
 - [`AdapterDescriptor`]
 - [`AdapterConfig`]
 - [`CredentialsRef`]
+- [`TimestampUnit`]
+- [`TimestampConversionError`]
+- [`FixedPointScale`]
+- [`FixedPointError`]
 - [`RecoveryController`]
 - [`RecoveryState`]
 - [`RecoveryOperation`]
@@ -106,6 +118,9 @@ Public functions and methods:
 - [`describe_adapter`]
 - [`adapter_feature_enabled`]
 - [`redact_adapter_endpoint`]
+- [`combine_timestamp_parts`]
+- [`parse_fixed_point`]
+- [`format_fixed_point`]
 - [`MockAdapter::push_event`]
 
 [`MarketDataAdapter`] trait methods:
@@ -178,6 +193,81 @@ after it has checked the frame boundary. `BinaryDecodeError::UnexpectedEof`
 means that more bytes may be needed; `LengthOverflow` means the requested
 range cannot be represented; `InvalidValue` is for a complete field whose
 value violates a profile rule.
+
+## Canonical Timestamp and Fixed-Point Normalization
+
+Protocol specifications frequently encode the same concepts with different
+wire representations. Nasdaq TotalView-ITCH 5.0 represents timestamps as
+nanoseconds since midnight and prices as integer fields with an associated
+decimal precision. FIX timestamp precision can be negotiated beyond the
+traditional millisecond form. A profile must preserve the exact wire value
+while converting it to Orderflow's existing `u64` nanosecond timestamps and
+`i64` integer price/size values.
+
+[`TimestampUnit`] provides checked conversions for whole seconds,
+milliseconds, microseconds, and nanoseconds. `to_nanoseconds` multiplies with
+overflow checking. `from_nanoseconds` requires exact divisibility and returns
+`TimestampConversionError::PrecisionLoss` instead of silently truncating a
+subunit timestamp. `combine_timestamp_parts` handles feeds that split a
+timestamp into whole seconds plus a nanosecond fraction, rejecting a fraction
+greater than one second and rejecting `u64` overflow.
+
+These helpers do not read a clock, apply a timezone, interpret a trading date,
+or convert between calendar epochs. A venue profile remains responsible for
+the epoch or session date. This narrow contract matters for replay: the same
+wire value always produces the same canonical value regardless of host clock
+or locale.
+
+```rust
+use of_adapters::{
+    combine_timestamp_parts, TimestampUnit,
+};
+
+let event_timestamp = TimestampUnit::Milliseconds.to_nanoseconds(1_700_000_000_123)?;
+assert_eq!(event_timestamp, 1_700_000_000_123_000_000);
+
+let itch_timestamp = combine_timestamp_parts(34_200, 125_000_000)?;
+assert_eq!(itch_timestamp, 34_200_125_000_000);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+[`FixedPointScale`] expresses a decimal precision from zero through 18 places.
+[`parse_fixed_point`] accepts an ASCII decimal byte slice and returns the
+exact scaled integer. It permits an optional sign, a decimal point, and fewer
+fractional digits than the configured precision; missing digits are padded
+with zero. Extra fractional digits are accepted only when they are trailing
+zeroes, so a wire field can carry a wider exact representation without
+introducing rounding. It rejects exponent notation, whitespace, invalid
+characters, multiple decimal points, non-zero excess fractional digits, and
+values outside `i64`. It never rounds and never allocates. This is appropriate for prices and
+quantities where a rounded value can move an order across a tick or quantity
+boundary.
+
+[`format_fixed_point`] performs the inverse operation into caller-owned
+storage. It writes exactly the configured number of fractional digits and
+returns the byte length without writing a terminator. A short output buffer
+returns `FixedPointError::BufferTooSmall` with the exact required length.
+
+```rust
+use of_adapters::{format_fixed_point, parse_fixed_point, FixedPointScale};
+
+let scale = FixedPointScale::new(4)?;
+let price = parse_fixed_point(b"65000.5000", scale)?;
+assert_eq!(price, 650_005_000);
+
+let mut wire_value = [0_u8; 16];
+let length = format_fixed_point(price, scale, &mut wire_value)?;
+assert_eq!(&wire_value[..length], b"65000.5000");
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The built-in Binance profile uses these helpers for its configured price and
+quantity precisions, so malformed or overflowing decimal input is rejected by
+the same strict parser available to custom profiles. The shared functions are
+transport-neutral and can also be used by ITCH, SBE, REST, or WebSocket
+decoders. See the [Nasdaq TotalView-ITCH 5.0 specification](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHSpecification_5.0.pdf)
+and the [FIX timestamp type definitions](https://www.fixtrading.org/online-specification/introduction/)
+for the wire-format distinctions that profiles must preserve.
 
 ## Explicit Sequence Domains
 

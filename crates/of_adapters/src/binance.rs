@@ -4,13 +4,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use of_core::{BookAction, BookUpdate, Side, SymbolId, TradePrint};
 
 use crate::{
-    redact_adapter_endpoint, AdapterConfig, AdapterConnectionState, AdapterError, AdapterHealth,
-    AdapterOperationalStatus, AdapterResult, AdapterRuntimeMode, MarketDataAdapter, RawEvent,
-    SubscribeReq, TextWebSocket,
+    parse_fixed_point, redact_adapter_endpoint, AdapterConfig, AdapterConnectionState,
+    AdapterError, AdapterHealth, AdapterOperationalStatus, AdapterResult, AdapterRuntimeMode,
+    FixedPointScale, MarketDataAdapter, RawEvent, SubscribeReq, TextWebSocket, TimestampUnit,
 };
 
 const PRICE_SCALE: i64 = 1_000_000;
-const SIZE_SCALE: i64 = 1_000;
+const PRICE_DECIMAL_PLACES: u8 = 6;
+const SIZE_DECIMAL_PLACES: u8 = 3;
 const REPLAY_RECV_TS_NS: u64 = 0;
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -909,25 +910,9 @@ fn extract_bool_field(raw: &str, key: &str) -> Option<bool> {
     }
 }
 
-fn parse_scaled_decimal(v: &str, scale: i64) -> Option<i64> {
-    let s = v.trim();
-    if s.is_empty() {
-        return None;
-    }
-    let negative = s.starts_with('-');
-    let abs = if negative { &s[1..] } else { s };
-    let (whole, frac) = abs.split_once('.').unwrap_or((abs, ""));
-    let whole_i = whole.parse::<i64>().ok()?;
-    let mut frac_digits = frac.chars().take(12).collect::<String>();
-    while frac_digits.len() < 12 {
-        frac_digits.push('0');
-    }
-    let frac_i = frac_digits.parse::<i64>().ok()?;
-    let scaled = whole_i.saturating_mul(scale)
-        + frac_i
-            .saturating_mul(scale)
-            .saturating_div(1_000_000_000_000);
-    Some(if negative { -scaled } else { scaled })
+fn parse_scaled_decimal(v: &str, decimal_places: u8) -> Option<i64> {
+    let scale = FixedPointScale::new(decimal_places).ok()?;
+    parse_fixed_point(v.trim().as_bytes(), scale).ok()
 }
 
 fn extract_depth_pairs(raw: &str, key: &str) -> Vec<(i64, i64)> {
@@ -958,8 +943,8 @@ fn extract_depth_pairs(raw: &str, key: &str) -> Vec<(i64, i64)> {
     let mut out = Vec::new();
     let mut idx = 0usize;
     while idx + 1 < tokens.len() {
-        let price = parse_scaled_decimal(&tokens[idx], PRICE_SCALE).unwrap_or(0);
-        let size = parse_scaled_decimal(&tokens[idx + 1], SIZE_SCALE).unwrap_or(0);
+        let price = parse_scaled_decimal(&tokens[idx], PRICE_DECIMAL_PLACES).unwrap_or(0);
+        let size = parse_scaled_decimal(&tokens[idx + 1], SIZE_DECIMAL_PLACES).unwrap_or(0);
         out.push((price, size));
         idx += 2;
     }
@@ -968,10 +953,11 @@ fn extract_depth_pairs(raw: &str, key: &str) -> Vec<(i64, i64)> {
 
 fn parse_agg_trade(raw: &str, seq: &mut u64, ts_recv_ns: u64) -> Option<TradePrint> {
     let symbol = extract_string_field(raw, "s")?.to_string();
-    let price = parse_scaled_decimal(extract_string_field(raw, "p")?, PRICE_SCALE)?;
-    let size = parse_scaled_decimal(extract_string_field(raw, "q")?, SIZE_SCALE).unwrap_or(1);
+    let price = parse_scaled_decimal(extract_string_field(raw, "p")?, PRICE_DECIMAL_PLACES)?;
+    let size =
+        parse_scaled_decimal(extract_string_field(raw, "q")?, SIZE_DECIMAL_PLACES).unwrap_or(1);
     let ts_exchange_ns = extract_u64_field(raw, "T")
-        .map(|ms| ms.saturating_mul(1_000_000))
+        .and_then(|ms| TimestampUnit::Milliseconds.to_nanoseconds(ms).ok())
         .unwrap_or_else(BinanceAdapter::now_ns);
     let is_buyer_maker = extract_bool_field(raw, "m").unwrap_or(false);
     let aggressor_side = if is_buyer_maker { Side::Bid } else { Side::Ask };

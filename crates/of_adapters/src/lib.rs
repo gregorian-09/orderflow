@@ -24,6 +24,8 @@ mod framing;
 mod message_policy;
 #[path = "adapter_mock.rs"]
 mod mock;
+#[path = "normalization.rs"]
+mod normalization;
 #[path = "recovery.rs"]
 mod recovery;
 #[path = "sequence.rs"]
@@ -44,6 +46,7 @@ pub use factory::*;
 pub use framing::*;
 pub use message_policy::*;
 pub use mock::*;
+pub use normalization::*;
 pub use recovery::*;
 pub use sequence::*;
 pub use status::*;
