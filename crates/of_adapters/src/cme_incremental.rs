@@ -552,6 +552,22 @@ impl<'a> CmeMdpMbpIncremental<'a> {
         }
     }
 
+    /// Combines tag 60 with packet and host timestamps for latency attribution.
+    ///
+    /// `gateway_time_ns` normally comes from
+    /// [`crate::CmeMdpUdpPacket::sending_time_ns`]
+    /// and `receive_time_ns` is captured by the host at datagram ingress. The
+    /// method preserves all three clock domains and does not reject skewed
+    /// values; callers can use [`crate::CmeMdpEventTimestamps::is_ordered`] and the
+    /// checked latency accessors to apply their clock-quality policy.
+    pub const fn event_timestamps(
+        self,
+        gateway_time_ns: u64,
+        receive_time_ns: u64,
+    ) -> crate::CmeMdpEventTimestamps {
+        crate::CmeMdpEventTimestamps::new(self.transact_time_ns, gateway_time_ns, receive_time_ns)
+    }
+
     /// Returns bytes after the MBP group, usually the linked MBO group.
     pub const fn trailing_bytes(self) -> &'a [u8] {
         self.trailing_bytes
@@ -754,6 +770,9 @@ mod tests {
         .unwrap();
         assert_eq!(refresh.transact_time_ns(), 123);
         assert_eq!(refresh.match_event_indicator(), 0b0000_0100);
+        let timestamps = refresh.event_timestamps(130, 140);
+        assert_eq!(timestamps.gateway_latency_ns(), Some(7));
+        assert_eq!(timestamps.end_to_end_latency_ns(), Some(17));
         assert_eq!(refresh.len(), 2);
         let entries: Vec<_> = refresh.entries().map(Result::unwrap).collect();
         assert_eq!(entries[0].side, CmeMdpMbpSide::Bid);

@@ -129,6 +129,11 @@ normalized `BookUpdate` and `TradePrint` events.
 | `CmeMdpInstrumentDefinitionApply` | enum | Definition table mutation outcome |
 | `CmeMdpInstrumentDefinitionError` | enum | Stale, ambiguous, missing, or capacity failure |
 | `CmeMdpInstrumentDefinitionTable` | struct | Fixed-capacity `SecurityID` reference-data table |
+| `CmeMdpEventTimestamps` | struct | Exchange, gateway, and host receive clock record |
+| `CmeMdpInstrumentDirectoryEntry` | struct | Scalar definition joined to copied symbol bytes |
+| `CmeMdpInstrumentDirectoryError` | enum | Symbol, capacity, or timestamp mapping failure |
+| `CmeMdpInstrumentDirectoryApply` | enum | Identity directory mutation outcome |
+| `CmeMdpInstrumentDirectory` | struct | Fixed-capacity `SecurityID` to symbol directory |
 | `CmeMdpMbpSide` | enum | Aggregate bid or offer side |
 | `CmeMdpMbpUpdateAction` | enum | CME MBP New/Change/Delete/Overlay action |
 | `CmeMdpMbpLevel` | struct | Aggregate price, quantity, and order count |
@@ -1127,6 +1132,153 @@ Security Definition profile. It does not select a channel, download
 or decide that an instrument is tradable. Those decisions depend on the exact
 channel, schema version, product family, and deployment policy selected by the
 host.
+
+## CME Instrument Identity And Event Time
+
+### Why the mapping is separate
+
+CME book rows identify an instrument with `SecurityID` tag 48. That integer is
+the correct hot-path key, but it is not a user-facing symbol and it is not
+globally stable across every channel, product, or trade-date lifecycle. A
+venue adapter therefore needs two related but distinct records: a fixed-width
+reference definition for routing and book configuration, and a bounded symbol
+mapping for canonical events, logs, and subscriptions.
+
+[`CmeMdpInstrumentDirectory`] provides the second boundary without changing
+the existing [`CmeMdpInstrumentDefinitionTable`]. Each entry stores a copied
+`CmeMdpInstrumentDefinition` plus symbol bytes in a const-generic array. The
+copy is deliberate: retaining a borrowed tag 55 field from a UDP receive
+buffer would make the buffer lifetime escape into the directory. The lookup
+path returns a small copied entry, and `symbol()` borrows only from that entry.
+The host can convert the bytes to its owned `SymbolId` exactly once when it
+creates a normalized `BookUpdate` or `TradePrint`.
+
+The directory trims leading and trailing ASCII spaces from fixed-width symbol
+fields and rejects empty, over-capacity, and non-printable bytes. It does not
+guess Unicode normalization, contract aliases, expiry formatting, or
+cross-channel identity. Those are product-profile policies and should be
+tested against the exact Security Definition schema and channel configuration.
+
+### Definition updates and atomicity
+
+The directory intentionally does not introduce a second action enum. It
+reuses [`CmeMdpInstrumentDefinitionAction`] so the reference table
+and identity table cannot disagree about the meaning of `Initial`, `Modify`,
+and `Delete`.
+
+| Input | Symbol argument | Behavior |
+| --- | --- | --- |
+| `Initial` | Required | Insert a new mapping or compare a repeated identity |
+| `Modify` | Optional | Replace definition and symbol, or retain symbol when tag 55 is absent |
+| `Delete` | Ignored | Validate timestamp, remove the mapping, and return the previous entry |
+
+The timestamp check happens before slot mutation. An older tag 779 update is
+`StaleUpdate`; different content at the same tag 779 value is
+`AmbiguousUpdate`; an identical definition and symbol is `Duplicate`. Hash
+table removal rehashes the bounded collision cluster so later lookups remain
+correct. There is no heap allocation, lock, or unbounded search on the normal
+path, although the configured table capacity determines the worst-case probe
+bound.
+
+```mermaid
+flowchart LR
+    Definition[Decoded Security Definition] --> Scalar[CmeMdpInstrumentDefinition]
+    Symbol[Tag 55 symbol bytes] --> Trim[Trim fixed-width ASCII padding]
+    Scalar --> Directory[CmeMdpInstrumentDirectory]
+    Trim --> Directory
+    Directory --> Lookup[SecurityID lookup]
+    Lookup --> Owned[Host-owned canonical SymbolId]
+    Directory -->|Stale or ambiguous| Reject[No mutation]
+```
+
+```rust
+use of_adapters::{
+    CmeMdpInstrumentDefinition, CmeMdpInstrumentDefinitionAction,
+    CmeMdpInstrumentDirectory, CmeMdpInstrumentDirectoryApply,
+};
+
+let definition = CmeMdpInstrumentDefinition::new(
+    12345, // SecurityID 48
+    7,     // ApplID 1180
+    2,     // MarketSegmentID 1300
+    10,    // MarketDepth 264
+    1_700_000_000_000_000_000, // LastUpdateTime 779
+    17,    // MDSecurityTradingStatus 1682
+)?;
+let mut directory = CmeMdpInstrumentDirectory::<1024, 32>::new()?;
+assert_eq!(
+    directory.apply(
+        CmeMdpInstrumentDefinitionAction::Initial,
+        definition,
+        Some(b" ES  "),
+    )?,
+    CmeMdpInstrumentDirectoryApply::Inserted
+);
+let entry = directory.get(12345).expect("definition was inserted");
+assert_eq!(entry.symbol(), b"ES");
+assert_eq!(entry.definition().market_depth, 10);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+### Event-time domains and clock quality
+
+An order-flow event can carry at least three useful times. `TransactTime`
+describes when the exchange event was generated or matched according to the
+venue message. The UDP technical-header sending time describes when the CME
+gateway placed the packet on the feed. The host receive time describes when
+the local process observed the datagram. They answer different questions and
+must not be collapsed into one timestamp:
+
+| Field | Source | Use |
+| --- | --- | --- |
+| `exchange_time_ns` | Tag 60 `TransactTime` | Market-event ordering and replay |
+| `gateway_time_ns` | CME UDP technical header | Feed-path latency attribution |
+| `receive_time_ns` | Host ingress clock | Local processing and end-to-end latency |
+
+[`CmeMdpEventTimestamps`] preserves all three values and calculates derived
+latencies only with checked subtraction. If a host clock is behind the
+gateway, `ingress_latency_ns()` returns `None`; the raw timestamps remain
+available for a clock-skew monitor. This is safer than clamping the result to
+zero or allowing unsigned subtraction to wrap.
+
+[`CmeMdpMbpIncremental::event_timestamps`] connects the decoded tag 60 field
+to packet and host times without copying the refresh. A receive loop can use
+it as follows:
+
+```rust
+use of_adapters::{
+    CmeMdpChannel310BookProfile, CmeMdpEventTimestamps, CmeMdpMbpEntryLayout,
+    CmeMdpMbpIncremental, CmeMdpMbpIncrementalLayout, SbeGroupLimits, SbeMessage,
+};
+
+// Layout values must come from the exact CME templates.xml selected by the host.
+let entry_layout = CmeMdpMbpEntryLayout::new(32, 0, 8, 12, 16, 20, 24, 25, 26);
+let layout = CmeMdpMbpIncrementalLayout::new(16, 0, 8, entry_layout);
+let frame = [
+    16, 0, 46, 0, 1, 0, 13, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
+    32, 0, 0, 0,
+];
+let message = SbeMessage::decode(frame, CmeMdpChannel310BookProfile::new().byte_order())?;
+let refresh = CmeMdpMbpIncremental::decode(
+    message,
+    CmeMdpChannel310BookProfile::new(),
+    layout,
+    SbeGroupLimits::new(64, 64 * 32)?,
+)?;
+let times: CmeMdpEventTimestamps = refresh.event_timestamps(
+    1_700_000_000_000_000_100, // packet sending time
+    1_700_000_000_000_000_140, // host receive time
+);
+assert!(times.is_ordered());
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+This mapping does not decide whether a product is tradable, whether a
+SecurityID may be reused after deletion, or whether a timestamp should gate a
+book update. The exact venue profile owns those policies. The reusable layer
+only supplies bounded identity storage and lossless clock-domain evidence.
 
 ## CME MBP Snapshot And Incremental Recovery
 

@@ -35,6 +35,9 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
   [`CmeMdpInstrumentDefinitionAction`], [`CmeMdpInstrumentDefinitionApply`],
   [`CmeMdpInstrumentDefinitionTable`],
   [`CmeMdpInstrumentDefinitionError`]
+- CME identity and event time: [`CmeMdpEventTimestamps`],
+  [`CmeMdpInstrumentDirectoryEntry`], [`CmeMdpInstrumentDirectoryError`],
+  [`CmeMdpInstrumentDirectoryApply`], [`CmeMdpInstrumentDirectory`]
 - CME aggregate book state: [`CmeMdpMbpBook`], [`CmeMdpMbpLevel`],
   [`CmeMdpMbpUpdate`], [`CmeMdpMbpUpdateAction`], [`CmeMdpMbpApply`],
   [`CmeMdpMbpBookError`]
@@ -157,6 +160,26 @@ reference data needed to configure one CME instrument's book. It indexes
 that share a timestamp, so a delayed replay cannot silently replace newer
 reference data. Variable-length symbol text, SBE decoding, channel selection,
 and the policy that interprets trading status remain in the venue profile.
+
+The additive [`CmeMdpInstrumentDirectory`] composes that scalar definition
+with a bounded, copied symbol representation. It is keyed by `SecurityID`,
+trims fixed-width ASCII padding, retains the previous symbol when a modify
+message omits tag 55, and applies the same tag 779 stale/ambiguous protections
+before mutation. The two const-generic capacities make memory explicit: one
+controls the number of instruments and the other controls bytes per symbol.
+Lookups return copied fixed-storage entries, while `symbol()` borrows the
+stored bytes without creating a `String`. The host can allocate a canonical
+[`of_core::SymbolId`] only when it crosses into an owned event or subscription
+boundary.
+
+The additive [`CmeMdpEventTimestamps`] keeps three clock domains separate:
+tag 60 `TransactTime`, the packet gateway sending timestamp, and the host's
+receive timestamp. `gateway_latency_ns`, `ingress_latency_ns`, and
+`end_to_end_latency_ns` use checked subtraction and return `None` when clock
+ordering is invalid. This prevents a skewed system clock from becoming a
+large wrapped latency value. [`CmeMdpMbpIncremental::event_timestamps`]
+constructs this view directly from a decoded refresh and host-supplied packet
+timestamps.
 
 The additive [`CmeMdpMbpBook`] applies already-decoded CME Market by Price
 updates to one instrument. Its compile-time storage capacity bounds memory,
@@ -442,6 +465,11 @@ Public types:
 - [`CmeMdpInstrumentDefinitionApply`]
 - [`CmeMdpInstrumentDefinitionError`]
 - [`CmeMdpInstrumentDefinitionTable`]
+- [`CmeMdpEventTimestamps`]
+- [`CmeMdpInstrumentDirectoryEntry`]
+- [`CmeMdpInstrumentDirectoryError`]
+- [`CmeMdpInstrumentDirectoryApply`]
+- [`CmeMdpInstrumentDirectory`]
 - [`CmeMdpMbpSide`]
 - [`CmeMdpMbpUpdateAction`]
 - [`CmeMdpMbpLevel`]
@@ -547,7 +575,8 @@ Public functions and methods:
   `null_values`
 - [`CmeMdpMbpIncrementalLayout::new`], `root_block_length_min`, `entry`
 - [`CmeMdpMbpIncremental::decode`], `template`, `transact_time_ns`,
-  `match_event_indicator`, `len`, `is_empty`, `entries`, `trailing_bytes`
+  `match_event_indicator`, `len`, `is_empty`, `entries`, `event_timestamps`,
+  `trailing_bytes`
 - [`CmeMdpMbpEntry::into_update`]
 - [`CmeMdpUdpPacket::decode`], `sequence`, `sending_time_ns`, `message_bytes`,
   `messages`
@@ -568,6 +597,12 @@ Public functions and methods:
 - [`CmeMdpInstrumentDefinition::new`]
 - [`CmeMdpInstrumentDefinitionTable::new`], `capacity`, `len`, `is_empty`,
   `get`, `contains`, `iter`, `apply`, `remove`, `reset`
+- [`CmeMdpEventTimestamps::new`], `gateway_latency_ns`, `ingress_latency_ns`,
+  `end_to_end_latency_ns`, `is_ordered`
+- [`CmeMdpInstrumentDirectoryEntry::new`], `definition`, `security_id`,
+  `symbol`, `symbol_capacity`, `last_update_time_ns`
+- [`CmeMdpInstrumentDirectory::new`], `capacity`, `symbol_capacity`, `len`,
+  `is_empty`, `get`, `iter`, `apply`, `remove`, `reset`
 - [`CmeMdpMbpUpdateAction::from_wire`], `wire_value`
 - [`CmeMdpMbpLevel::new`]
 - [`CmeMdpMbpUpdate::new`]
