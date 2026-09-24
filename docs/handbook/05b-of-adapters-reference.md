@@ -110,6 +110,12 @@ normalized `BookUpdate` and `TradePrint` events.
 | `CmeMdpMbpApply` | enum | Result of applying one MBP update |
 | `CmeMdpMbpBookError` | enum | Fail-closed MBP validation error |
 | `CmeMdpMbpBook` | struct | Fixed-capacity per-instrument MBP state |
+| `CmeMdpMbpRecoveryState` | enum | CME MBP recovery/readiness state |
+| `CmeMdpMbpRecoveryOperation` | enum | Operation named by an invalid recovery transition |
+| `CmeMdpMbpRecoveryError` | enum | Fail-closed recovery coordination error |
+| `CmeMdpMbpRecoverySnapshot` | struct | Decoded tag 369, tag 83, and tag 60 snapshot boundary |
+| `CmeMdpMbpRecoveryDecision` | enum | Snapshot and incremental reconciliation result |
+| `CmeMdpMbpRecoveryCoordinator` | struct | Allocation-free one-instrument recovery boundary |
 | `TimestampUnit` | enum | Wire timestamp unit convertible to canonical nanoseconds |
 | `TimestampConversionError` | enum | Checked timestamp overflow, precision, or component failure |
 | `FixedPointScale` | struct | Validated decimal precision and integer multiplier |
@@ -661,6 +667,147 @@ store, or a complete CME adapter. CME documents that implied and multiple-depth
 books should be maintained separately and merged only by a profile that knows
 the product's eligibility and update rules. Keeping those state machines
 separate avoids applying implied-book semantics to ordinary MBP instruments.
+
+## CME MBP Snapshot And Incremental Recovery
+
+`CmeMdpMbpRecoveryCoordinator` is the boundary between CME packet recovery and
+the state owners that decode and install a market-recovery snapshot. It is not
+another book, queue, socket, or SBE template decoder. The packet arbitrator
+decides whether a UDP packet is first, contiguous, duplicate, or a gap. The
+instrument sequence table decides whether tag 83 `RptSeq` is contiguous. The
+MBP book validates and mutates price levels. This coordinator decides when
+those independent checks describe one trustworthy recovery cycle.
+
+The coordinator is intentionally scalar and allocation-free. It retains the
+instrument identifier, the most recent packet sequence, the most recent
+instrument sequence, the most recent transaction timestamp, and one accepted
+snapshot boundary. It never retains decoded SBE bytes, price levels, or live
+incremental payloads. The host must own those objects in separately bounded
+storage and must perform the actual book installation and replay.
+
+### Snapshot boundary fields
+
+`CmeMdpMbpRecoverySnapshot` is the profile-decoded boundary offered to the
+coordinator after the exact CME schema and template have been validated:
+
+| Method | FIX/CME field | Meaning |
+| --- | --- | --- |
+| `security_id()` | tag 48 `SecurityID` | Instrument identity owned by this coordinator |
+| `last_msg_seq_num_processed()` | tag 369 `LastMsgSeqNumProcessed` | Last incremental packet represented by the snapshot |
+| `rpt_seq()` | tag 83 `RptSeq` | Instrument update sequence represented by the snapshot |
+| `transact_time_ns()` | tag 60 `TransactTime` | Snapshot event time in canonical UTC nanoseconds |
+
+The coordinator does not infer these values from arbitrary fields. A venue
+profile must map the selected Market Recovery Snapshot template to this type,
+validate the message's instrument and timestamp semantics, and install the
+decoded levels into `CmeMdpMbpBook` only after the coordinator accepts the
+boundary. CME's recovery guidance also requires the host to consider
+instrument definitions and to process the complete snapshot; the coordinator
+therefore cannot by itself declare a book ready.
+
+### State model and transition contract
+
+| State | Meaning | Allowed host action |
+| --- | --- | --- |
+| `AwaitingLiveBoundary` | No initial live packet/instrument boundary exists | Call `mark_live` after establishing one |
+| `Live` | Incrementals may be applied to the verified book | Call `observe_incremental` for admitted live updates |
+| `RecoveryRequired` | A packet, `RptSeq`, book, or timestamp invariant failed | Stop book mutation and obtain an authoritative snapshot |
+| `Synchronizing` | A snapshot is pending or has been accepted | Keep live arrivals out of the book and complete snapshot installation |
+| `Ready` | Snapshot installation succeeded; retained replay remains | Call `observe_replay_incremental`, then `complete_recovery` |
+| `Failed` | Reserved fail-closed state for an unrecoverable transition | Reset the instrument/session explicitly |
+
+`mark_recovery_required` is idempotent while recovery is already in progress.
+`observe_incremental` rejects older packet numbers before mutating scalar
+state. In `RecoveryRequired` or `Synchronizing`, a newer update is returned as
+`Buffered`; the caller must put its complete decoded update into its own
+fixed-capacity queue. A packet below snapshot tag 369 is returned as
+`Discarded` because the snapshot already represents it. At the equal packet
+boundary, tag 60 must match. A timestamp conflict returns
+`SnapshotNeedsNextCycle`, clears the accepted snapshot, and leaves the
+coordinator fail-closed rather than choosing one source silently.
+
+`observe_replay_incremental` is deliberately separate from live admission.
+While waiting for a snapshot, the live stream can advance beyond the snapshot
+boundary. Consequently a replay queue can legitimately contain packet numbers
+older than the latest live number seen by the coordinator. Replay discards
+snapshot-covered updates and returns newer updates as `Applied`. The host
+applies each returned update to the newly installed book and calls
+`complete_recovery` only after replay has reached the required packet boundary.
+
+```mermaid
+stateDiagram-v2
+    [*] --> AwaitingLiveBoundary
+    AwaitingLiveBoundary --> Live: mark_live
+    Live --> Live: observe_incremental / Applied
+    Live --> RecoveryRequired: packet or instrument gap
+    RecoveryRequired --> Synchronizing: observe_snapshot
+    Synchronizing --> Synchronizing: snapshot pending
+    Synchronizing --> Ready: complete_snapshot_installation
+    Ready --> Ready: observe_replay_incremental
+    Ready --> RecoveryRequired: timestamp conflict
+    Ready --> Live: complete_recovery
+    RecoveryRequired --> AwaitingLiveBoundary: reset
+    Synchronizing --> AwaitingLiveBoundary: reset
+    Ready --> AwaitingLiveBoundary: reset
+```
+
+### Complete host-side composition
+
+The following example shows the ownership and ordering contract. A production
+host would wrap the coordinator, fixed-capacity packet queue, decoded snapshot
+storage, and `CmeMdpMbpBook` in one instrument session object. The example
+keeps the payload out of the coordinator so the allocation and memory budget
+remain visible.
+
+```rust
+use of_adapters::{
+    CmeMdpMbpRecoveryCoordinator, CmeMdpMbpRecoveryDecision,
+    CmeMdpMbpRecoverySnapshot,
+};
+
+let mut recovery = CmeMdpMbpRecoveryCoordinator::new(12345);
+recovery.mark_live(10_000, 700, 1_000_000)?;
+
+assert!(matches!(
+    recovery.observe_incremental(10_001, 701, 1_000_001)?,
+    CmeMdpMbpRecoveryDecision::Applied { .. }
+));
+
+// A packet or instrument sequence boundary detected a gap.
+recovery.mark_recovery_required()?;
+
+// The host decoded and validated the exact Market Recovery Snapshot template.
+let snapshot = CmeMdpMbpRecoverySnapshot::new(12345, 10_001, 701, 1_000_001);
+assert!(matches!(
+    recovery.observe_snapshot(snapshot)?,
+    CmeMdpMbpRecoveryDecision::SnapshotAccepted { .. }
+));
+
+// Atomically install the decoded levels into CmeMdpMbpBook before continuing.
+recovery.complete_snapshot_installation()?;
+
+assert!(matches!(
+    recovery.observe_replay_incremental(10_001, 701, 1_000_001)?,
+    CmeMdpMbpRecoveryDecision::Discarded { .. }
+));
+assert!(matches!(
+    recovery.observe_replay_incremental(10_002, 702, 1_000_002)?,
+    CmeMdpMbpRecoveryDecision::Applied { .. }
+));
+recovery.complete_recovery(10_002, 702, 1_000_002)?;
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The coordinator follows the relationship between the snapshot's last
+processed packet and the live incremental stream, but it does not choose a
+recovery service or claim that an instrument is tradable. It does not join a
+multicast group, implement TCP historical replay, perform credential or
+certificate handling, or replace channel-specific certification logic. Those
+responsibilities remain in the selected CME channel profile and operational
+host. See CME's [MDP 3.0 MBP/MBOFD market recovery
+guidance](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457672425/MDP%2B3.0%2B%2BMBP%2Band%2BMBOFD%2BMarket%2BRecovery)
+for the venue-specific rules around tag 369, timestamps, instrument
+definitions, snapshot processing, and per-instrument recovery.
 
 ## Nasdaq TotalView-ITCH 5.0 Payload Codec
 
