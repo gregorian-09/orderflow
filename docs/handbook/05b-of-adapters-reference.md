@@ -94,6 +94,11 @@ normalized `BookUpdate` and `TradePrint` events.
 | `SbeRepeatingGroup` | struct | Borrowed bounded fixed-width group entries |
 | `SbeGroupEntry` | struct | Indexed borrowed repeating-group entry |
 | `SbeRepeatingGroupIter` | struct | Exact-size group entry iterator |
+| `SbeGroupCursorError` | enum | Nested-group traversal and entry-tail error |
+| `SbeRepeatingGroupCursor` | struct | Depth-first borrowed group cursor |
+| `SbeVariableDataLength` | enum | SBE variable-data length-member width |
+| `SbeVariableDataError` | enum | Variable-data budget or frame-boundary error |
+| `SbeVariableData` | struct | Borrowed length-prefixed variable-data field |
 | `CmeMdpBookTemplate` | enum | Supported channel-310 MBP/MBOFD template kind |
 | `CmeMdpProfileError` | enum | Exact CME profile identity and block validation error |
 | `CmeMdpChannel310BookProfile` | struct | Stateless channel-310 schema and template validator |
@@ -444,6 +449,100 @@ let group = SbeRepeatingGroup::decode(
 assert_eq!(group.entries().nth(1).unwrap().bytes(), &[22, 23]);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
+
+### `SbeRepeatingGroupCursor<'a>` for nested groups
+
+The contiguous [`SbeRepeatingGroup`] view is correct when every entry consists
+only of its fixed block. SBE also permits each entry to contain nested groups
+and variable-data fields after that block. Those fields are encoded
+depth-first, so the next entry starts only after the current entry's tail has
+been consumed. An outer group cannot safely be modeled as one
+`count * block_length` slice in that case.
+
+[`SbeRepeatingGroupCursor`] is the explicit traversal API for this layout. It
+owns a copied borrowed cursor and exposes the following state machine:
+
+| Operation | Effect |
+| --- | --- |
+| `decode` | Reads dimensions and applies count/fixed-byte budgets |
+| `next_fixed` | Opens the next entry and returns only its fixed block |
+| `entry_tail_cursor` | Returns a cursor over nested groups and variable data for the open entry |
+| `finish_entry` | Consumes the number of tail bytes parsed and closes the entry |
+| `into_cursor` | Returns bytes after the complete group, only after every entry is finished |
+
+Calling `next_fixed` twice without `finish_entry` returns
+`EntryAlreadyOpen`. Calling `into_cursor` before the group is complete returns
+`Incomplete`. A tail length beyond the remaining frame is rejected without
+advancing the cursor. These states make it impossible for a caller to skip a
+malformed nested tail and continue decoding the next entry as if the layout
+were flat.
+
+### `SbeVariableData<'a>`
+
+`SbeVariableData` represents an SBE variable-data field as a borrowed byte
+slice. [`SbeVariableDataLength`] identifies the schema's length member width:
+`U8` reads one octet, while `U16` reads two octets using the requested
+[`BinaryByteOrder`]. The length is measured in octets, not characters. Text
+encoding is intentionally outside this wire primitive, so a venue profile may
+validate ASCII, UTF-8, or opaque binary data separately.
+
+`SbeVariableData::decode` takes an explicit maximum payload size. It reads the
+length first, rejects an over-budget value before borrowing any payload, and
+then checks the frame boundary. A zero length is a valid empty field; a zero
+budget therefore means that only an empty field is accepted. On an error, the
+cursor remains immediately after the length member, which lets a streaming
+decoder classify the failure without partially consuming the field.
+
+```rust
+use of_adapters::{
+    BinaryByteOrder, SbeGroupLimits, SbeRepeatingGroupCursor,
+    SbeVariableData, SbeVariableDataLength,
+};
+
+let bytes = [
+    1, 0, 2, 0, // group block length = 1, entry count = 2
+    7, 1, b'A', // entry 0 fixed block plus uint8 variable data
+    8, 0, 0,    // entry 1 fixed block plus empty uint16 variable data
+    99,         // bytes after the group
+];
+let mut group = SbeRepeatingGroupCursor::decode(
+    &bytes,
+    BinaryByteOrder::LittleEndian,
+    SbeGroupLimits::new(4, 16)?,
+)?;
+
+let first = group.next_fixed()?.expect("first entry");
+assert_eq!(first.bytes(), &[7]);
+let mut first_tail = group.entry_tail_cursor()?;
+let first_data = SbeVariableData::decode(
+    &mut first_tail,
+    BinaryByteOrder::LittleEndian,
+    SbeVariableDataLength::U8,
+    1,
+)?;
+assert_eq!(first_data.bytes(), b"A");
+group.finish_entry(first_tail.position())?;
+
+let second = group.next_fixed()?.expect("second entry");
+assert_eq!(second.bytes(), &[8]);
+let mut second_tail = group.entry_tail_cursor()?;
+let second_data = SbeVariableData::decode(
+    &mut second_tail,
+    BinaryByteOrder::LittleEndian,
+    SbeVariableDataLength::U16,
+    0,
+)?;
+assert!(second_data.is_empty());
+group.finish_entry(second_tail.position())?;
+
+assert_eq!(group.into_cursor()?.remaining_bytes(), &[99]);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+This API is still only a wire boundary. It does not decide whether a variable
+field is a symbol, text, JSON, or opaque binary; it does not infer nested group
+schemas; and it does not allocate an owned representation. Those decisions
+belong to the exact venue profile and its schema evidence.
 
 This shared layer is not a CME MDP implementation. A CME profile must still
 pin its official schema and template versions, message-size framing, channel

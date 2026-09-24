@@ -64,6 +64,10 @@ mod recovery;
 mod rest_snapshot;
 #[path = "sbe.rs"]
 mod sbe;
+#[path = "sbe_group.rs"]
+mod sbe_group;
+#[path = "sbe_variable.rs"]
+mod sbe_variable;
 #[path = "sequence.rs"]
 mod sequence;
 #[cfg(feature = "soupbintcp")]
@@ -111,6 +115,8 @@ pub use profile::*;
 pub use recovery::*;
 pub use rest_snapshot::*;
 pub use sbe::*;
+pub use sbe_group::*;
+pub use sbe_variable::*;
 pub use sequence::*;
 pub use status::*;
 #[cfg(any(feature = "binance", feature = "rithmic"))]

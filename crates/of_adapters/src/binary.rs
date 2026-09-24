@@ -92,6 +92,11 @@ impl<'a> ByteCursor<'a> {
         self.bytes.len() - self.offset
     }
 
+    /// Returns the unread borrowed bytes without advancing the cursor.
+    pub fn remaining_bytes(&self) -> &'a [u8] {
+        &self.bytes[self.offset..]
+    }
+
     /// Returns whether the cursor has consumed the complete frame.
     pub const fn is_empty(&self) -> bool {
         self.offset == self.bytes.len()

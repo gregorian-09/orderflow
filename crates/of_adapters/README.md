@@ -15,7 +15,8 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
   [`BinaryDecodeError`]
 - SBE foundation: [`SbeMessageHeader`], [`SbeMessage`], [`SbeGroupLimits`],
   [`SbeRepeatingGroup`], [`SbeGroupEntry`], [`SbeRepeatingGroupIter`],
-  [`SbeDecodeError`]
+  [`SbeRepeatingGroupCursor`], [`SbeVariableData`],
+  [`SbeVariableDataLength`], [`SbeVariableDataError`], [`SbeDecodeError`]
 - Exact CME channel profile: [`CmeMdpChannel310BookProfile`],
   [`CmeMdpBookTemplate`], [`CmeMdpProfileError`]
 - CME MDP packet boundary: [`CmeMdpUdpPacket`], [`CmeMdpMessageIter`],
@@ -151,11 +152,22 @@ incrementals, and order book in separately bounded storage.
 
 The shared SBE layer now provides [`SbeMessageHeader`] and [`SbeMessage`] for
 borrowed eight-byte-header frames, an explicit two-byte size-prefix decoder,
-and [`SbeRepeatingGroup`] for bounded fixed-width group entries. It validates
-schema/template identity and block lengths without allocating. It deliberately
-does not embed CME template identifiers, channel sequence rules, timestamp
+[`SbeRepeatingGroup`] for bounded fixed-width group entries, and
+[`SbeRepeatingGroupCursor`] for depth-first entries with nested groups or
+variable tails. [`SbeVariableData`] decodes the SBE length member and borrows
+the following octets under an explicit byte budget. These views validate
+schema/template identity and block lengths without allocating. They deliberately
+do not embed CME template identifiers, channel sequence rules, timestamp
 semantics, instrument mappings, or recovery behavior: those belong to a
 versioned venue profile that can cite its exact schema and transport evidence.
+
+Use [`SbeRepeatingGroup`] when the schema guarantees that each entry is only a
+fixed block and all entries are contiguous. Use [`SbeRepeatingGroupCursor`]
+when an entry contains nested groups or variable data. The cursor requires the
+decoder to finish each entry explicitly, so bytes belonging to a nested tail
+cannot be mistaken for the fixed block of the next entry. This is a small
+amount of deliberate control-plane code around a zero-allocation data-plane
+view, and it makes malformed depth-first layouts fail closed.
 
 The additive [`CmeMdpChannel310BookProfile`] binds the first CME profile to
 the current official channel-310 contract: CME MDP Premium, CME Globex
@@ -353,6 +365,11 @@ Public types:
 - [`SbeRepeatingGroup`]
 - [`SbeGroupEntry`]
 - [`SbeRepeatingGroupIter`]
+- [`SbeRepeatingGroupCursor`]
+- [`SbeGroupCursorError`]
+- [`SbeVariableDataLength`]
+- [`SbeVariableDataError`]
+- [`SbeVariableData`]
 - [`CmeMdpBookTemplate`]
 - [`CmeMdpProfileError`]
 - [`CmeMdpChannel310BookProfile`]
@@ -460,6 +477,12 @@ Public functions and methods:
 - [`SbeGroupLimits::new`], `max_entries`, `max_total_bytes`
 - [`SbeRepeatingGroup::decode`], `block_length`, `len`, `is_empty`, `entries`
 - [`SbeGroupEntry::index`], `bytes`
+- [`SbeGroupEntry::cursor`]
+- [`SbeRepeatingGroupCursor::decode`], `block_length`, `remaining_entries`,
+  `is_complete`, `remaining_bytes`, `next_fixed`, `entry_tail_cursor`,
+  `finish_entry`, `into_cursor`
+- [`SbeVariableDataLength::encoded_len`], `read`
+- [`SbeVariableData::decode`], `length_encoding`, `len`, `is_empty`, `bytes`
 - [`CmeMdpBookTemplate::from_template_id`], `template_id`
 - [`CmeMdpChannel310BookProfile::new`], `channel_id`, `schema_id`,
   `schema_version`, `byte_order`, `template`, `validate_header`,
@@ -624,6 +647,79 @@ let group = SbeRepeatingGroup::decode(
 assert_eq!(group.entries().nth(1).map(|entry| entry.bytes()), Some(&[22, 23][..]));
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
+
+### Nested groups and variable-length fields
+
+SBE places the fixed block of each group entry before that entry's nested
+groups and variable-data fields. Consequently, an outer group cannot always
+be represented as one contiguous `count * block_length` slice: entry zero may
+have a different tail length from entry one. [`SbeRepeatingGroupCursor`]
+models that layout directly. It opens one fixed block, gives the profile a
+borrowed cursor over its tail, and requires an explicit `finish_entry` call
+with the number of tail bytes consumed.
+
+The explicit commit is a correctness boundary. It prevents a decoder from
+silently interpreting an unconsumed nested group or variable field as the
+fixed block of the next entry. It also makes resource accounting visible:
+the outer group limits the count and fixed-block budget, while each nested
+group or variable field receives its own [`SbeGroupLimits`] or byte budget.
+
+[`SbeVariableData`] implements the SBE variable-data rule: a `uint8` or
+`uint16` length member immediately precedes the raw octets. The length width
+and byte order are supplied by the schema profile. The decoder rejects a
+payload above the caller's maximum before borrowing it, accepts an explicitly
+empty field, and leaves the cursor after the length prefix when the payload is
+over budget or truncated.
+
+```rust
+use of_adapters::{
+    BinaryByteOrder, SbeGroupLimits, SbeRepeatingGroupCursor,
+    SbeVariableData, SbeVariableDataLength,
+};
+
+// Group dimensions: fixed block length = 1, entry count = 2.
+// Entry 0: fixed byte 7, then a uint8 length-prefixed "A".
+// Entry 1: fixed byte 8, then an empty uint16 length-prefixed field.
+let bytes = [1, 0, 2, 0, 7, 1, b'A', 8, 0, 0, 99];
+let mut group = SbeRepeatingGroupCursor::decode(
+    &bytes,
+    BinaryByteOrder::LittleEndian,
+    SbeGroupLimits::new(4, 16)?,
+)?;
+
+let first = group.next_fixed()?.expect("first entry");
+assert_eq!(first.bytes(), &[7]);
+let mut first_tail = group.entry_tail_cursor()?;
+let first_data = SbeVariableData::decode(
+    &mut first_tail,
+    BinaryByteOrder::LittleEndian,
+    SbeVariableDataLength::U8,
+    1,
+)?;
+assert_eq!(first_data.bytes(), b"A");
+group.finish_entry(first_tail.position())?;
+
+let second = group.next_fixed()?.expect("second entry");
+assert_eq!(second.bytes(), &[8]);
+let mut second_tail = group.entry_tail_cursor()?;
+let second_data = SbeVariableData::decode(
+    &mut second_tail,
+    BinaryByteOrder::LittleEndian,
+    SbeVariableDataLength::U16,
+    0,
+)?;
+assert!(second_data.is_empty());
+group.finish_entry(second_tail.position())?;
+
+assert_eq!(group.into_cursor()?.remaining_bytes(), &[99]);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The cursor does not allocate an entry collection, infer a length width, or
+interpret raw bytes as text. A schema-generated or handwritten profile owns
+those choices. `SbeGroupEntry::cursor()` is available for decoding fields in a
+fixed entry block; `entry_tail_cursor()` is the correct boundary for nested
+groups and variable data that follow that block.
 
 This foundation is intentionally not a CME adapter. CME MDP 3.0 profiles must
 still bind a documented core schema version, template set, channel and

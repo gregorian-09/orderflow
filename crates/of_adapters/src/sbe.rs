@@ -363,6 +363,40 @@ impl SbeGroupLimits {
     }
 }
 
+/// Reads and validates SBE group dimensions for fixed or cursor-based views.
+pub(crate) fn decode_group_dimensions(
+    cursor: &mut ByteCursor<'_>,
+    order: BinaryByteOrder,
+    limits: SbeGroupLimits,
+) -> Result<(usize, usize, usize), SbeDecodeError> {
+    let block_length = usize::from(cursor.read_u16(order)?);
+    let count = usize::from(cursor.read_u16(order)?);
+    if count > limits.max_entries {
+        return Err(SbeDecodeError::GroupLimitExceeded {
+            count,
+            block_length,
+            max_entries: limits.max_entries,
+            max_total_bytes: limits.max_total_bytes,
+        });
+    }
+    let total_bytes =
+        count
+            .checked_mul(block_length)
+            .ok_or(SbeDecodeError::GroupLengthOverflow {
+                count,
+                block_length,
+            })?;
+    if total_bytes > limits.max_total_bytes {
+        return Err(SbeDecodeError::GroupLimitExceeded {
+            count,
+            block_length,
+            max_entries: limits.max_entries,
+            max_total_bytes: limits.max_total_bytes,
+        });
+    }
+    Ok((block_length, count, total_bytes))
+}
+
 /// A validated, borrowed SBE repeating group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SbeRepeatingGroup<'a> {
@@ -378,31 +412,7 @@ impl<'a> SbeRepeatingGroup<'a> {
         order: BinaryByteOrder,
         limits: SbeGroupLimits,
     ) -> Result<Self, SbeDecodeError> {
-        let block_length = usize::from(cursor.read_u16(order)?);
-        let count = usize::from(cursor.read_u16(order)?);
-        if count > limits.max_entries {
-            return Err(SbeDecodeError::GroupLimitExceeded {
-                count,
-                block_length,
-                max_entries: limits.max_entries,
-                max_total_bytes: limits.max_total_bytes,
-            });
-        }
-        let total_bytes =
-            count
-                .checked_mul(block_length)
-                .ok_or(SbeDecodeError::GroupLengthOverflow {
-                    count,
-                    block_length,
-                })?;
-        if total_bytes > limits.max_total_bytes {
-            return Err(SbeDecodeError::GroupLimitExceeded {
-                count,
-                block_length,
-                max_entries: limits.max_entries,
-                max_total_bytes: limits.max_total_bytes,
-            });
-        }
+        let (block_length, count, total_bytes) = decode_group_dimensions(cursor, order, limits)?;
         let entries = cursor.read_bytes(total_bytes)?;
         Ok(Self {
             block_length,
@@ -445,6 +455,10 @@ pub struct SbeGroupEntry<'a> {
 }
 
 impl<'a> SbeGroupEntry<'a> {
+    pub(crate) const fn new(index: usize, bytes: &'a [u8]) -> Self {
+        Self { index, bytes }
+    }
+
     /// Returns the zero-based entry index.
     pub const fn index(self) -> usize {
         self.index
@@ -453,6 +467,16 @@ impl<'a> SbeGroupEntry<'a> {
     /// Returns the borrowed fixed-size entry payload.
     pub const fn bytes(self) -> &'a [u8] {
         self.bytes
+    }
+
+    /// Creates a cursor over this entry for nested groups or variable data.
+    ///
+    /// SBE encodes nested groups and variable fields depth-first within an
+    /// entry. The cursor borrows the entry and performs no allocation, so a
+    /// schema decoder can recursively call [`SbeRepeatingGroup::decode`] or
+    /// [`crate::SbeVariableData::decode`] with the entry's own bounds.
+    pub const fn cursor(self) -> ByteCursor<'a> {
+        ByteCursor::new(self.bytes)
     }
 }
 

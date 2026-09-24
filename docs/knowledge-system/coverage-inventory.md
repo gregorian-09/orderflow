@@ -38,7 +38,7 @@ Coverage states are:
 
 | Surface | Authority | Baseline |
 | --- | --- | ---: |
-| Rust declaration candidates | Cargo package `src/` trees | `4901` |
+| Rust declaration candidates | Cargo package `src/` trees | `4924` |
 | C ABI symbol references | `bindings/api_manifest.toml` | `101` |
 | Python public classes | `bindings/python/orderflow/` | `74` |
 | Python public methods | `bindings/python/orderflow/` | `91` |
@@ -193,7 +193,7 @@ Candidate public declarations: `197`
 
 ## `of_adapters` Source Surface
 
-Candidate public declarations: `713`
+Candidate public declarations: `736`
 
 | Source file | Candidate declarations |
 | --- | ---: |
@@ -204,7 +204,7 @@ Candidate public declarations: `713`
 | `crates/of_adapters/src/adapter_mock.rs` | `2` |
 | `crates/of_adapters/src/adapter_status.rs` | `20` |
 | `crates/of_adapters/src/binance.rs` | `17` |
-| `crates/of_adapters/src/binary.rs` | `19` |
+| `crates/of_adapters/src/binary.rs` | `20` |
 | `crates/of_adapters/src/cme_instrument_definition.rs` | `18` |
 | `crates/of_adapters/src/cme_instrument_sequence.rs` | `13` |
 | `crates/of_adapters/src/cme_mbp.rs` | `24` |
@@ -237,7 +237,9 @@ Candidate public declarations: `713`
 | `crates/of_adapters/src/recovery.rs` | `20` |
 | `crates/of_adapters/src/rest_snapshot.rs` | `27` |
 | `crates/of_adapters/src/rithmic.rs` | `4` |
-| `crates/of_adapters/src/sbe.rs` | `34` |
+| `crates/of_adapters/src/sbe.rs` | `35` |
+| `crates/of_adapters/src/sbe_group.rs` | `11` |
+| `crates/of_adapters/src/sbe_variable.rs` | `10` |
 | `crates/of_adapters/src/sequence.rs` | `12` |
 | `crates/of_adapters/src/soupbintcp.rs` | `55` |
 | `crates/of_adapters/src/websocket_policy.rs` | `19` |
