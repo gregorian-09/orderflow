@@ -38,7 +38,7 @@ Coverage states are:
 
 | Surface | Authority | Baseline |
 | --- | --- | ---: |
-| Rust declaration candidates | Cargo package `src/` trees | `4721` |
+| Rust declaration candidates | Cargo package `src/` trees | `4743` |
 | C ABI symbol references | `bindings/api_manifest.toml` | `101` |
 | Python public classes | `bindings/python/orderflow/` | `74` |
 | Python public methods | `bindings/python/orderflow/` | `91` |
@@ -193,7 +193,7 @@ Candidate public declarations: `197`
 
 ## `of_adapters` Source Surface
 
-Candidate public declarations: `533`
+Candidate public declarations: `555`
 
 | Source file | Candidate declarations |
 | --- | ---: |
@@ -203,7 +203,7 @@ Candidate public declarations: `533`
 | `crates/of_adapters/src/adapter_factory.rs` | `1` |
 | `crates/of_adapters/src/adapter_mock.rs` | `2` |
 | `crates/of_adapters/src/adapter_status.rs` | `20` |
-| `crates/of_adapters/src/binance.rs` | `14` |
+| `crates/of_adapters/src/binance.rs` | `17` |
 | `crates/of_adapters/src/binary.rs` | `19` |
 | `crates/of_adapters/src/cqg/book.rs` | `3` |
 | `crates/of_adapters/src/cqg/config.rs` | `3` |
@@ -233,6 +233,7 @@ Candidate public declarations: `533`
 | `crates/of_adapters/src/rithmic.rs` | `4` |
 | `crates/of_adapters/src/sequence.rs` | `12` |
 | `crates/of_adapters/src/soupbintcp.rs` | `55` |
+| `crates/of_adapters/src/websocket_policy.rs` | `19` |
 
 ## `of_signals` Source Surface
 

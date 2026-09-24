@@ -56,6 +56,8 @@ mod sequence;
 pub mod soupbintcp;
 #[path = "adapter_status.rs"]
 mod status;
+#[path = "websocket_policy.rs"]
+mod websocket_policy;
 
 #[cfg(any(feature = "binance", feature = "cqg", feature = "rithmic"))]
 pub(crate) use config::openssl_s_client_args;
@@ -92,6 +94,7 @@ pub use sequence::*;
 pub use status::*;
 #[cfg(any(feature = "binance", feature = "rithmic"))]
 pub(crate) use websocket::TextWebSocket;
+pub use websocket_policy::*;
 
 #[cfg(feature = "rithmic")]
 /// Rithmic adapter implementation (feature-gated).

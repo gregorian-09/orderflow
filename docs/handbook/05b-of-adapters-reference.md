@@ -1639,6 +1639,87 @@ and `Exhausted` means the sequence domain can no longer be advanced safely.
 the underlying bounded-controller errors, so an operator can choose refetch,
 reset, or fail-closed behavior without parsing diagnostic strings.
 
+### WebSocket lifetime and control-plane policy
+
+WebSocket framing is not the same thing as a market-data session contract. RFC
+6455 defines how frames move over a connection, but each provider still
+defines how many streams a connection may carry, how often control messages may
+be sent, when a connection must be rotated, and which ping/pong traffic counts
+toward a limit. A generic adapter that only checks whether the TCP socket is
+open can therefore appear healthy while it is approaching a provider-enforced
+disconnect or ban.
+
+[`WebSocketPolicy`] records the three limits that can be enforced without
+knowing a provider's message schema:
+
+| Limit | Meaning | Enforcement point |
+| --- | --- | --- |
+| `max_connection_age` | Planned rotation threshold before a provider's hard connection lifetime | Poll boundary and control admission |
+| `max_control_messages_per_second` | Application subscribe/unsubscribe budget in a one-second window | Before a control frame is sent |
+| `max_streams` | Maximum provider streams on one connection | Before a subscription is admitted |
+
+[`WebSocketPolicyState`] is the allocation-free runtime counter. The host
+passes an [`Instant`] at each decision, which makes the behavior deterministic
+in unit tests and avoids an internal timer thread. `connected` resets the
+connection age, rate window, and active stream count. `disconnected` clears
+session accounting. `rotation_due` is a read-only check; `admit_control`,
+`reserve_streams`, and `release_streams` are the mutating admission operations.
+They return typed [`WebSocketPolicyError`] values and never sleep. The caller
+must schedule a reconnect or retry after the returned interval.
+
+The built-in Binance convenience adapter initializes
+`WebSocketPolicy::binance_spot()`. The default rotates ten minutes before the
+documented 24-hour connection lifetime, permits four application control
+messages per second to leave headroom below the documented five incoming
+messages per second, and caps a connection at 1,024 streams. These values are
+conservative Spot-market defaults, not universal Binance values: Binance
+products and endpoints can publish different limits. The [Binance general
+information documentation](https://developers.binance.com/en/docs/products/spot/rest-api)
+and the applicable product-specific stream documentation remain authoritative.
+Users can replace the policy with the additive
+`BinanceAdapter::with_websocket_policy` or `set_websocket_policy` methods when
+their venue, account tier, or deployment topology requires another contract.
+
+The policy is deliberately applied only to control-plane actions. It does not
+throttle normalized market-data events, introduce a lock into `poll`, or
+perform network I/O. The socket worker continues to answer protocol ping
+frames, while the adapter decides when a connection should be rotated and when
+application subscription commands may be emitted. This division keeps the
+hot path synchronous and lets an application use the same policy with a
+different transport implementation.
+
+```rust,ignore
+use std::time::{Duration, Instant};
+
+use of_adapters::{WebSocketPolicy, WebSocketPolicyState};
+
+let policy = WebSocketPolicy::new(Duration::from_secs(60 * 60), 4, 1024)?;
+let connected_at = Instant::now();
+let mut state = WebSocketPolicyState::new(policy);
+state.connected(connected_at);
+
+// The adapter performs this admission before sending one subscription frame.
+state.reserve_streams(connected_at, 2)?;
+assert_eq!(state.active_streams(), 2);
+
+// Poll loops rotate without sleeping or allocating when the age is due.
+if state.rotation_due(connected_at + Duration::from_secs(60 * 60)) {
+    state.disconnected();
+    // Schedule reconnect in the owner and replay subscriptions on the new
+    // session, subject to the same control and stream limits.
+}
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The policy is not a certification claim. A profile author must still document
+the exact provider product, endpoint, connection lifetime, control-message
+definition, stream count, ping/pong behavior, and rate-limit source used to
+choose defaults. When a venue's limits cannot be proven, the adapter should
+require a caller-supplied policy or report the profile as incomplete rather
+than inventing a permissive default. REST request weights and HTTP `429` or
+`418` responses are separate concerns and belong to the host's HTTP client;
+the WebSocket state machine does not pretend to enforce those HTTP limits.
+
 ### `ItchOrderBookRecovery`
 
 `ItchOrderBookRecovery` is the composed control and state boundary for a
@@ -2850,9 +2931,19 @@ offline examples.
   repeatable fixture tests.
 - Supervises live activity timeout and reconnects with capped exponential
   backoff plus deterministic jitter.
+- Applies the default conservative `WebSocketPolicy::binance_spot()` to live
+  sessions: planned connection rotation, bounded application control-message
+  admission, and the documented maximum stream count are enforced without
+  sleeping in `poll`.
+- Direct `BinanceAdapter` users can replace that policy with
+  `with_websocket_policy(...)` or `set_websocket_policy(...)`; the policy
+  remains transport-neutral and does not fetch REST snapshots.
 - Exposes Binance health metadata for messages received, normalized events,
   parse errors, dropped events, backpressure events, duplicate depth updates,
   gap count, snapshot rebuild count, queue depth, and max queue depth.
+- Also exposes connection age, policy connection-age limit, control-message
+  rate, active stream count, and policy stream limit in the additive protocol
+  metadata string.
 - Reports parse latency and normalization latency as aggregate sample,
   average-nanosecond, and max-nanosecond health fields.
 - Reports per-symbol last depth update ids and redacts endpoint userinfo,

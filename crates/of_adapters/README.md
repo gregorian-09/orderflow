@@ -29,6 +29,8 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
   [`RecoveryDecision`], [`RecoveryError`]
 - Range-based snapshot recovery: [`UpdateRange`], [`RestSnapshotRecovery`],
   [`RestSnapshotRecoveryDecision`], [`RestSnapshotRecoveryError`]
+- WebSocket policy: [`WebSocketPolicy`], [`WebSocketPolicyState`],
+  [`WebSocketPolicyError`]
 - Optional Nasdaq recovery composition: `ItchOrderBookRecovery`,
   `ItchOrderBookRecoveryDecision`, and `ItchOrderBookRecoveryError`
 - Sequence foundation: [`SequenceDomain`], [`SequenceTracker`],
@@ -75,6 +77,16 @@ decodes the response, validates the venue's snapshot body, and passes only the
 trusted `last_update_id` into the coordinator. This keeps certificates,
 proxies, rate limits, endpoint-specific headers, and deployment policy under
 the user's control.
+
+The same transport-neutral approach applies to WebSocket control-plane
+limits. [`WebSocketPolicy`] describes a maximum connection age, an application
+control-message budget, and a provider stream ceiling. [`WebSocketPolicyState`]
+tracks only timestamps and counters, so an adapter can enforce rotation and
+subscription admission without a mutex, allocation, timer task, or async
+runtime. The built-in Binance adapter uses a conservative Spot policy by
+default and exposes additive `with_websocket_policy`,
+`set_websocket_policy`, and `websocket_policy` methods for providers or
+environments with different documented limits.
 
 ## New In 0.5.0
 
@@ -260,6 +272,9 @@ Public types:
 - [`RestSnapshotRecovery`]
 - [`RestSnapshotRecoveryDecision`]
 - [`RestSnapshotRecoveryError`]
+- [`WebSocketPolicy`]
+- [`WebSocketPolicyError`]
+- [`WebSocketPolicyState`]
 - [`MockAdapter`]
 
 Public functions and methods:
@@ -308,6 +323,11 @@ Public functions and methods:
   `observe_incremental`, `observe_live_range`, `install_snapshot`,
   `complete_replay`, `reset`
 - [`RestSnapshotRecoveryDecision::is_applied`], `range`
+- [`WebSocketPolicy::new`], `binance_spot`, `max_connection_age`,
+  `max_control_messages_per_second`, `max_streams`
+- [`WebSocketPolicyState::new`], `policy`, `set_policy`, `connected`,
+  `disconnected`, `connection_age`, `rotation_due`, `active_streams`,
+  `admit_control`, `reserve_streams`, `release_streams`
 - `encode_soupbintcp_packet`
 - `encode_moldupd64_packet`
 - `encode_moldupd64_control`

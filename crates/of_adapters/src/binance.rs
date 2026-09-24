@@ -8,7 +8,7 @@ use crate::{
     AdapterError, AdapterHealth, AdapterOperationalStatus, AdapterResult, AdapterRuntimeMode,
     FixedPointScale, MarketDataAdapter, RawEvent, RestSnapshotRecovery,
     RestSnapshotRecoveryDecision, SequenceDomain, SubscribeReq, TextWebSocket, TimestampUnit,
-    UpdateRange,
+    UpdateRange, WebSocketPolicy, WebSocketPolicyError, WebSocketPolicyState,
 };
 
 const PRICE_SCALE: i64 = 1_000_000;
@@ -116,6 +116,13 @@ enum BinanceTransport {
     Live(TextWebSocket),
 }
 
+#[derive(Debug, Clone, Copy)]
+enum BinanceStreamChange {
+    Reserve,
+    Release,
+    ControlOnly,
+}
+
 /// Binance websocket adapter with mock/live transport support.
 #[derive(Debug)]
 pub struct BinanceAdapter {
@@ -151,6 +158,7 @@ pub struct BinanceAdapter {
     reconnect_attempt: u32,
     last_reconnect_delay_ms: u64,
     next_reconnect_at: Option<Instant>,
+    websocket_policy: WebSocketPolicyState,
     last_message_at: Option<Instant>,
     last_market_data_at: Option<Instant>,
     healthy_since: Option<Instant>,
@@ -198,10 +206,35 @@ impl BinanceAdapter {
             reconnect_attempt: 0,
             last_reconnect_delay_ms: 0,
             next_reconnect_at: None,
+            websocket_policy: WebSocketPolicyState::new(WebSocketPolicy::binance_spot()),
             last_message_at: None,
             last_market_data_at: None,
             healthy_since: None,
         })
+    }
+
+    /// Returns a copy of this adapter using `policy` for future live sessions.
+    ///
+    /// The policy controls connection rotation, application control-message
+    /// admission, and provider stream limits. It does not change the
+    /// `MarketDataAdapter` contract or create an HTTP/TLS client.
+    pub fn with_websocket_policy(mut self, policy: WebSocketPolicy) -> Self {
+        self.websocket_policy.set_policy(policy);
+        self
+    }
+
+    /// Applies a WebSocket policy to this adapter.
+    ///
+    /// The policy is evaluated on the next connection and on subsequent
+    /// control-plane operations. Calling this while connected is safe; it does
+    /// not mutate the normalized event queue or book sequence state.
+    pub fn set_websocket_policy(&mut self, policy: WebSocketPolicy) {
+        self.websocket_policy.set_policy(policy);
+    }
+
+    /// Returns the currently configured WebSocket policy.
+    pub const fn websocket_policy(&self) -> WebSocketPolicy {
+        self.websocket_policy.policy()
     }
 
     /// Returns a copy of this adapter with a maximum pending event queue depth.
@@ -393,17 +426,64 @@ impl BinanceAdapter {
     }
 
     fn send_binance_subscription(&mut self, symbol: &SymbolId, method: &str) -> AdapterResult<()> {
-        let sym = symbol.symbol.to_ascii_lowercase();
-        let payload = format!(
-            "{{\"method\":\"{}\",\"params\":[\"{}@aggTrade\",\"{}@depth@100ms\"],\"id\":{}}}",
+        let stream_change = match method {
+            "SUBSCRIBE" => BinanceStreamChange::Reserve,
+            "UNSUBSCRIBE" => BinanceStreamChange::Release,
+            _ => BinanceStreamChange::ControlOnly,
+        };
+        self.send_binance_subscriptions(std::slice::from_ref(symbol), method, stream_change)
+    }
+
+    fn send_binance_subscription_control_only(
+        &mut self,
+        symbol: &SymbolId,
+        method: &str,
+    ) -> AdapterResult<()> {
+        self.send_binance_subscriptions(
+            std::slice::from_ref(symbol),
             method,
-            sym,
-            sym,
+            BinanceStreamChange::ControlOnly,
+        )
+    }
+
+    fn send_binance_subscriptions(
+        &mut self,
+        symbols: &[SymbolId],
+        method: &str,
+        stream_change: BinanceStreamChange,
+    ) -> AdapterResult<()> {
+        if self.is_mock_mode() || symbols.is_empty() {
+            return Ok(());
+        }
+        let now = Instant::now();
+        let stream_count = symbols.len().saturating_mul(2);
+        let policy_result = match stream_change {
+            BinanceStreamChange::Reserve => {
+                self.websocket_policy.reserve_streams(now, stream_count)
+            }
+            BinanceStreamChange::Release => {
+                self.websocket_policy.release_streams(now, stream_count)
+            }
+            BinanceStreamChange::ControlOnly => self.websocket_policy.admit_control(now),
+        };
+        policy_result.map_err(binance_policy_error)?;
+        let mut params = String::new();
+        for symbol in symbols {
+            let sym = symbol.symbol.to_ascii_lowercase();
+            if !params.is_empty() {
+                params.push(',');
+            }
+            params.push_str(&format!("\"{}@aggTrade\",\"{}@depth@100ms\"", sym, sym));
+        }
+        let payload = format!(
+            "{{\"method\":\"{}\",\"params\":[{}],\"id\":{}}}",
+            method,
+            params,
             self.next_request_id()
         );
         match &mut self.transport {
             BinanceTransport::Live(ws) => ws.send_text("binance", payload),
-            BinanceTransport::Mock => Ok(()),
+            BinanceTransport::Mock => unreachable!("mock transport returned above"),
         }
     }
 
@@ -413,6 +493,16 @@ impl BinanceAdapter {
 
     fn send_binance_unsubscribe(&mut self, symbol: &SymbolId) -> AdapterResult<()> {
         self.send_binance_subscription(symbol, "UNSUBSCRIBE")
+    }
+
+    fn subscribed_symbols(&self) -> Vec<SymbolId> {
+        let mut symbols: Vec<_> = self.subscribed.keys().cloned().collect();
+        symbols.sort_unstable_by(|left, right| {
+            left.venue
+                .cmp(&right.venue)
+                .then_with(|| left.symbol.cmp(&right.symbol))
+        });
+        symbols
     }
 
     fn parse_live_message(&mut self, msg: &str, ts_recv_ns: u64) {
@@ -593,10 +683,15 @@ impl BinanceAdapter {
             BinanceTransport::Mock => return Ok(()),
         }
         self.connected = true;
-        let existing: Vec<SymbolId> = self.subscribed.keys().cloned().collect();
+        self.websocket_policy.connected(Instant::now());
+        let existing = self.subscribed_symbols();
         self.depth_state.clear();
-        for sym in existing {
-            self.send_binance_subscribe(&sym)?;
+        if let Err(err) =
+            self.send_binance_subscriptions(&existing, "SUBSCRIBE", BinanceStreamChange::Reserve)
+        {
+            self.connected = false;
+            self.websocket_policy.disconnected();
+            return Err(err);
         }
         self.next_reconnect_at = None;
         self.last_message_at = Some(Instant::now());
@@ -618,9 +713,27 @@ impl BinanceAdapter {
             .unwrap_or(now);
         if now.duration_since(last) > Duration::from_secs(15) {
             self.connected = false;
+            self.websocket_policy.disconnected();
             self.degraded = true;
             self.healthy_since = None;
             self.last_error = Some("binance market data timeout".to_string());
+            if self.next_reconnect_at.is_none() {
+                self.schedule_reconnect();
+            }
+        }
+    }
+
+    fn check_connection_policy(&mut self) {
+        if self.is_mock_mode() || !self.connected {
+            return;
+        }
+        let now = Instant::now();
+        if self.websocket_policy.rotation_due(now) {
+            self.connected = false;
+            self.websocket_policy.disconnected();
+            self.degraded = true;
+            self.healthy_since = None;
+            self.last_error = Some("binance websocket connection rotation due".to_string());
             if self.next_reconnect_at.is_none() {
                 self.schedule_reconnect();
             }
@@ -650,6 +763,7 @@ impl MarketDataAdapter for BinanceAdapter {
         match &mut self.transport {
             BinanceTransport::Mock => {
                 self.connected = true;
+                self.websocket_policy.connected(Instant::now());
             }
             BinanceTransport::Live(ws) => {
                 if let Err(err) = ws.connect("binance") {
@@ -659,9 +773,18 @@ impl MarketDataAdapter for BinanceAdapter {
                     return Err(err);
                 }
                 self.connected = true;
-                let existing: Vec<SymbolId> = self.subscribed.keys().cloned().collect();
-                for sym in existing {
-                    self.send_binance_subscribe(&sym)?;
+                self.websocket_policy.connected(Instant::now());
+                let existing = self.subscribed_symbols();
+                if let Err(err) = self.send_binance_subscriptions(
+                    &existing,
+                    "SUBSCRIBE",
+                    BinanceStreamChange::Reserve,
+                ) {
+                    self.connected = false;
+                    self.websocket_policy.disconnected();
+                    self.degraded = true;
+                    self.last_error = Some(err.to_string());
+                    return Err(err);
                 }
             }
         }
@@ -676,29 +799,48 @@ impl MarketDataAdapter for BinanceAdapter {
             return Err(AdapterError::Disconnected);
         }
         if req.depth_levels == 0 {
+            let was_subscribed = self.subscribed.contains_key(&req.symbol);
+            if was_subscribed {
+                self.send_binance_unsubscribe(&req.symbol)?;
+            } else {
+                self.send_binance_subscription_control_only(&req.symbol, "UNSUBSCRIBE")?;
+            }
             self.subscribed.remove(&req.symbol);
             self.depth_state.remove(&req.symbol);
-            self.send_binance_unsubscribe(&req.symbol)?;
             return Ok(());
         }
 
-        self.subscribed.insert(req.symbol.clone(), req.depth_levels);
-        self.depth_state.remove(&req.symbol);
+        let already_subscribed = self.subscribed.contains_key(&req.symbol);
         if self.is_mock_mode() {
+            self.subscribed.insert(req.symbol.clone(), req.depth_levels);
+            self.depth_state.remove(&req.symbol);
             self.synth_trade(&req.symbol);
             return Ok(());
         }
 
-        self.send_binance_subscribe(&req.symbol)
+        if already_subscribed {
+            self.send_binance_subscription_control_only(&req.symbol, "SUBSCRIBE")?
+        } else {
+            self.send_binance_subscribe(&req.symbol)?
+        }
+        self.subscribed.insert(req.symbol.clone(), req.depth_levels);
+        self.depth_state.remove(&req.symbol);
+        Ok(())
     }
 
     fn unsubscribe(&mut self, symbol: SymbolId) -> AdapterResult<()> {
         if !self.connected {
             return Err(AdapterError::Disconnected);
         }
+        let was_subscribed = self.subscribed.contains_key(&symbol);
+        if was_subscribed {
+            self.send_binance_unsubscribe(&symbol)?;
+        } else {
+            self.send_binance_subscription_control_only(&symbol, "UNSUBSCRIBE")?;
+        }
         self.subscribed.remove(&symbol);
         self.depth_state.remove(&symbol);
-        self.send_binance_unsubscribe(&symbol)
+        Ok(())
     }
 
     fn poll(&mut self, out: &mut Vec<RawEvent>) -> AdapterResult<usize> {
@@ -716,6 +858,13 @@ impl MarketDataAdapter for BinanceAdapter {
             }
             self.last_market_data_at = Some(Instant::now());
         } else {
+            self.check_connection_policy();
+            if !self.connected {
+                self.reconnect_if_due()?;
+                if !self.connected {
+                    return Err(AdapterError::Disconnected);
+                }
+            }
             self.check_market_data_timeout();
             if !self.connected {
                 self.reconnect_if_due()?;
@@ -731,6 +880,7 @@ impl MarketDataAdapter for BinanceAdapter {
                         Ok(None) => break,
                         Err(e) => {
                             self.connected = false;
+                            self.websocket_policy.disconnected();
                             self.degraded = true;
                             self.healthy_since = None;
                             self.last_error = Some(e.to_string());
@@ -772,6 +922,12 @@ impl MarketDataAdapter for BinanceAdapter {
         let endpoint =
             redact_adapter_endpoint(&self.cfg.endpoint).unwrap_or_else(|| "<redacted>".to_string());
         let depth_update_ids = format_depth_update_ids(&self.depth_state);
+        let connection_age_ms = self
+            .websocket_policy
+            .connection_age(Instant::now())
+            .map(duration_ms)
+            .unwrap_or(0);
+        let websocket_policy = self.websocket_policy.policy();
         let parse_latency_avg_ns =
             average_ns(self.parse_latency_total_ns, self.parse_latency_samples);
         let normalization_latency_avg_ns = average_ns(
@@ -787,9 +943,13 @@ impl MarketDataAdapter for BinanceAdapter {
             degraded: self.degraded,
             last_error: self.last_error.clone(),
             protocol_info: Some(format!(
-                "provider=binance;market=crypto;mode={mode};endpoint={endpoint};reconnect_attempt={};reconnect_delay_ms={};subscribed={};messages_received={};normalized_events={};parse_errors={};dropped_events={};backpressure_events={};raw_capture_depth={raw_capture_depth};raw_capture_capacity={};raw_capture_dropped={};parse_latency_samples={};parse_latency_avg_ns={parse_latency_avg_ns};parse_latency_max_ns={};normalization_latency_samples={};normalization_latency_avg_ns={normalization_latency_avg_ns};normalization_latency_max_ns={};duplicate_depth_updates={};out_of_order_depth_updates={};gap_count={};snapshot_rebuild_count={};queue_depth={queue_depth};max_queue_depth={};last_update_ids={depth_update_ids};last_message_age_ms={last_message_age_ms};last_market_data_age_ms={last_market_data_age_ms}",
+                "provider=binance;market=crypto;mode={mode};endpoint={endpoint};reconnect_attempt={};reconnect_delay_ms={};connection_age_ms={connection_age_ms};max_connection_age_ms={};control_rate_per_second={};active_streams={};max_streams={};subscribed={};messages_received={};normalized_events={};parse_errors={};dropped_events={};backpressure_events={};raw_capture_depth={raw_capture_depth};raw_capture_capacity={};raw_capture_dropped={};parse_latency_samples={};parse_latency_avg_ns={parse_latency_avg_ns};parse_latency_max_ns={};normalization_latency_samples={};normalization_latency_avg_ns={normalization_latency_avg_ns};normalization_latency_max_ns={};duplicate_depth_updates={};out_of_order_depth_updates={};gap_count={};snapshot_rebuild_count={};queue_depth={queue_depth};max_queue_depth={};last_update_ids={depth_update_ids};last_message_age_ms={last_message_age_ms};last_market_data_age_ms={last_market_data_age_ms}",
                 self.reconnect_attempt,
                 self.last_reconnect_delay_ms,
+                duration_ms(websocket_policy.max_connection_age()),
+                websocket_policy.max_control_messages_per_second(),
+                self.websocket_policy.active_streams(),
+                websocket_policy.max_streams(),
                 self.subscribed.len(),
                 self.messages_received,
                 self.normalized_events,
@@ -1011,8 +1171,18 @@ fn duration_ns(elapsed: Duration) -> u64 {
     u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX)
 }
 
+fn duration_ms(elapsed: Duration) -> u64 {
+    u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+}
+
 fn average_ns(total_ns: u64, samples: u64) -> u64 {
     total_ns.checked_div(samples).unwrap_or(0)
+}
+
+fn binance_policy_error(error: WebSocketPolicyError) -> AdapterError {
+    AdapterError::Other(format!(
+        "binance websocket policy rejected operation: {error}"
+    ))
 }
 
 fn reconnect_delay_ms(attempt: u32, salt: u64) -> u64 {
@@ -1149,6 +1319,81 @@ mod tests {
         assert_eq!(status.queue_capacity, Some(8));
         assert!(status.raw_capture_enabled);
         assert_eq!(status.raw_capture_capacity, 4);
+    }
+
+    #[test]
+    fn websocket_policy_limits_live_control_messages_without_changing_adapter_api() {
+        let policy = WebSocketPolicy::new(Duration::from_secs(60), 1, 4).expect("policy");
+        let mut adapter = BinanceAdapter::from_config(&cfg("ws://test.live/ws"))
+            .expect("cfg")
+            .with_websocket_policy(policy);
+        adapter.connect().expect("connect");
+
+        let symbol = SymbolId {
+            venue: "BINANCE".to_string(),
+            symbol: "BTCUSDT".to_string(),
+        };
+        adapter
+            .subscribe(SubscribeReq {
+                symbol: symbol.clone(),
+                depth_levels: 5,
+            })
+            .expect("first control message");
+        let error = adapter
+            .subscribe(SubscribeReq {
+                symbol: symbol.clone(),
+                depth_levels: 5,
+            })
+            .expect_err("second immediate control message must be rate limited");
+        assert!(error.to_string().contains("control-message rate"));
+        assert_eq!(adapter.websocket_policy.active_streams(), 2);
+        assert_eq!(adapter.subscribed.get(&symbol), Some(&5));
+    }
+
+    #[test]
+    fn websocket_policy_rotates_an_aged_live_connection() {
+        let policy = WebSocketPolicy::new(Duration::from_secs(1), 4, 4).expect("policy");
+        let mut adapter = BinanceAdapter::from_config(&cfg("ws://test.live/ws"))
+            .expect("cfg")
+            .with_websocket_policy(policy);
+        adapter.connect().expect("connect");
+        adapter
+            .websocket_policy
+            .connected(Instant::now() - Duration::from_secs(2));
+
+        let mut out = Vec::new();
+        assert!(matches!(
+            adapter.poll(&mut out),
+            Err(AdapterError::Disconnected)
+        ));
+        assert!(adapter
+            .last_error
+            .as_deref()
+            .unwrap_or_default()
+            .contains("connection rotation"));
+    }
+
+    #[test]
+    fn reconnect_resubscribes_multiple_symbols_in_one_control_message() {
+        let mut adapter = BinanceAdapter::from_config(&cfg("ws://test.live/ws")).expect("cfg");
+        adapter.connect().expect("connect");
+        for symbol in ["BTCUSDT", "ETHUSDT"] {
+            adapter
+                .subscribe(SubscribeReq {
+                    symbol: SymbolId {
+                        venue: "BINANCE".to_string(),
+                        symbol: symbol.to_string(),
+                    },
+                    depth_levels: 5,
+                })
+                .expect("subscribe");
+        }
+        adapter.connected = false;
+        adapter.next_reconnect_at = Some(Instant::now());
+        let mut out = Vec::new();
+        adapter.poll(&mut out).expect("reconnect");
+        assert_eq!(adapter.websocket_policy.active_streams(), 4);
+        assert!(adapter.connected);
     }
 
     #[test]
