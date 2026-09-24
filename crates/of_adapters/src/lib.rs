@@ -8,6 +8,8 @@ pub(crate) use std::{env, path::Path};
 
 #[path = "binary.rs"]
 mod binary;
+#[path = "cme_incremental.rs"]
+mod cme_incremental;
 #[path = "cme_instrument_definition.rs"]
 mod cme_instrument_definition;
 #[path = "cme_instrument_sequence.rs"]
@@ -82,6 +84,7 @@ pub(crate) use config::openssl_s_client_args;
 #[cfg(any(feature = "binance", feature = "rithmic"))]
 mod websocket;
 pub use binary::*;
+pub use cme_incremental::*;
 pub use cme_instrument_definition::*;
 pub use cme_instrument_sequence::*;
 pub use cme_mbp::*;

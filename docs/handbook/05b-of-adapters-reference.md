@@ -102,6 +102,14 @@ normalized `BookUpdate` and `TradePrint` events.
 | `CmeMdpBookTemplate` | enum | Supported channel-310 MBP/MBOFD template kind |
 | `CmeMdpProfileError` | enum | Exact CME profile identity and block validation error |
 | `CmeMdpChannel310BookProfile` | struct | Stateless channel-310 schema and template validator |
+| `CmeMdpMbpNullValues` | struct | CME nullable price and signed-quantity sentinels |
+| `CmeMdpMbpEntryLayout` | struct | Schema-derived MBP group field offsets |
+| `CmeMdpMbpIncrementalLayout` | struct | Schema-derived root and MBP group layout |
+| `CmeMdpMbpDecodeError` | enum | Fail-closed schema-layout or template error |
+| `CmeMdpMbpEntryError` | enum | Invalid MBP row scalar or wire value |
+| `CmeMdpMbpEntry` | struct | Borrowed decoded CME MBP row |
+| `CmeMdpMbpIncremental` | struct | Borrowed template-46 MBP refresh view |
+| `CmeMdpMbpEntryIter` | struct | Allocation-free decoded MBP row iterator |
 | `CmeMdpDecodeError` | enum | Fail-closed CME MDP packet or SBE message error |
 | `CmeMdpUdpPacket` | struct | Borrowed CME MDP UDP technical header and payload |
 | `CmeMdpMessageIter` | struct | Lazy iterator over size-prefixed SBE messages |
@@ -636,6 +644,89 @@ assert_eq!(
 );
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
+
+### Schema-layout-driven template-46 MBP decoding
+
+`CmeMdpChannel310BookProfile` validates identity, but identity alone is not a
+decoder. CME's official message-schema guidance allows appended extensions to
+increase the root or repeating-group block length without changing a template
+identifier. A production decoder must therefore take field offsets from the
+exact `templates.xml` installed for the deployment and validate them against
+the lengths carried by each message.
+
+[`CmeMdpMbpIncrementalLayout`] represents that deployment input. Its root
+layout identifies the offsets of tag 60 `TransactTime` and tag 5799
+`MatchEventIndicator`; its [`CmeMdpMbpEntryLayout`] identifies the fixed
+offsets of tag 270 `MDEntryPx`, tag 271 `MDEntrySize`, tag 48 `SecurityID`,
+tag 83 `RptSeq`, tag 346 `NumberOfOrders`, tag 1023 `MDPriceLevel`, tag 279
+`MDUpdateAction`, and tag 269 `MDEntryType`. The layout does not copy or own
+the XML schema. The caller can generate it from the schema artifact or keep a
+reviewed constant beside a pinned venue profile.
+
+The decoder accepts only template 46, which CME documents as the combined MBP
+and MBOFD incremental template. It rejects template 47 because that template
+is MBOFD-only and its rows cannot be interpreted as aggregate price levels.
+After validating the root and group bounds, [`CmeMdpMbpIncremental::entries`]
+returns borrowed [`CmeMdpMbpEntry`] values. The bytes after the MBP group are
+returned by `trailing_bytes()` so a profile can decode the linked MBOFD group
+with its own schema contract. No MBO bytes are guessed or discarded.
+
+[`CmeMdpMbpEntry::into_update`] is the handoff to [`CmeMdpMbpBook`]. It keeps
+the wire representation separate from state mutation: nullable signed values
+remain `Option`s until the action is known, negative quantities are rejected,
+and a delete may use zero placeholders because the existing level is retained
+by the book's delete operation. A failed field conversion cannot partially
+mutate book state.
+
+```rust
+use of_adapters::{
+    CmeMdpChannel310BookProfile, CmeMdpMbpEntryLayout,
+    CmeMdpMbpIncremental, CmeMdpMbpIncrementalLayout, SbeGroupLimits,
+    SbeMessage,
+};
+
+// These offsets are illustrative schema-derived values. In a live profile,
+// generate or review them against the exact CME templates.xml in use.
+let entry_layout = CmeMdpMbpEntryLayout::new(
+    32, // minimum group-entry block length
+    0,  // MDEntryPx: PRICENULL9
+    8,  // MDEntrySize: Int32NULL
+    12, // SecurityID: Int32
+    16, // RptSeq: UInt32
+    20, // NumberOfOrders: Int32NULL
+    24, // MDPriceLevel: UInt8
+    25, // MDUpdateAction
+    26, // MDEntryType
+);
+let layout = CmeMdpMbpIncrementalLayout::new(16, 0, 8, entry_layout);
+let profile = CmeMdpChannel310BookProfile::new();
+let frame = [
+    16, 0, 46, 0, 1, 0, 13, 0, // SBE header
+    0, 0, 0, 0, 0, 0, 0, 0, // TransactTime
+    0, 0, 0, 0, 0, 0, 0, 0, // MatchEventIndicator and root padding
+    32, 0, 0, 0, // empty MBP group: block length, count
+];
+let message = SbeMessage::decode(frame, profile.byte_order())?;
+let refresh = CmeMdpMbpIncremental::decode(
+    message,
+    profile,
+    layout,
+    SbeGroupLimits::new(64, 64 * 32)?,
+)?;
+
+for entry in refresh.entries() {
+    let update = entry?.into_update()?;
+    // Pass `update` to the caller-owned CmeMdpMbpBook after RptSeq admission.
+    let _ = update;
+}
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+This design is intentionally schema-aware without making the shared adapter
+crate a schema generator. It preserves the low-latency boundary: field reads
+borrow the packet, all budgets are explicit, no JSON or filesystem work occurs
+in the decoder, and the host decides how template extensions and the linked
+MBOFD group are handled.
 
 `CmeMdpProfileError::UnsupportedTemplate` is deliberately not an extension
 point that silently forwards unknown messages. A host that needs security

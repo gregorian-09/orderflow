@@ -19,6 +19,10 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
   [`SbeVariableDataLength`], [`SbeVariableDataError`], [`SbeDecodeError`]
 - Exact CME channel profile: [`CmeMdpChannel310BookProfile`],
   [`CmeMdpBookTemplate`], [`CmeMdpProfileError`]
+- CME incremental MBP view: [`CmeMdpMbpNullValues`],
+  [`CmeMdpMbpEntryLayout`], [`CmeMdpMbpIncrementalLayout`],
+  [`CmeMdpMbpDecodeError`], [`CmeMdpMbpEntryError`],
+  [`CmeMdpMbpEntry`], [`CmeMdpMbpIncremental`], [`CmeMdpMbpEntryIter`]
 - CME MDP packet boundary: [`CmeMdpUdpPacket`], [`CmeMdpMessageIter`],
   [`CmeMdpArbitrator`], [`CmeMdpPacketObservation`],
   [`CmeMdpSequenceError`], [`CmeMdpDecodeError`]
@@ -187,6 +191,23 @@ the message body's actual bound, and the exact schema version, while leaving
 field offsets, signedness, repeating-group interpretation, and variable data
 to the schema-aware decoder layer. Unknown templates fail closed instead of
 being sent to the MBP state machine.
+
+The additive [`CmeMdpMbpIncremental`] view is the next semantic boundary. It
+decodes the MBP `MDEntries` group from template 46 after the host supplies the
+field offsets from that exact schema artifact. The layout is deliberately
+data-driven because CME can append fields and increase SBE root or group
+block lengths while retaining a template identifier. The decoder validates
+every required field range against the message's declared block lengths,
+borrows the group entries, and exposes any bytes after the MBP group for the
+separate linked MBOFD group.
+
+Template 47 is rejected by this view because CME documents it as MBOFD-only;
+silently treating order-level rows as aggregate price levels would corrupt the
+book. The view also keeps null handling and signed quantity validation
+explicit. Delete actions may omit quantity and order count because the
+existing book level supplies them, while New, Change, and Overlay require
+non-negative values before [`CmeMdpMbpEntry::into_update`] constructs the
+atomic [`CmeMdpMbpUpdate`] contract.
 
 ## New In 0.5.0
 
@@ -373,6 +394,14 @@ Public types:
 - [`CmeMdpBookTemplate`]
 - [`CmeMdpProfileError`]
 - [`CmeMdpChannel310BookProfile`]
+- [`CmeMdpMbpNullValues`]
+- [`CmeMdpMbpEntryLayout`]
+- [`CmeMdpMbpIncrementalLayout`]
+- [`CmeMdpMbpDecodeError`]
+- [`CmeMdpMbpEntryError`]
+- [`CmeMdpMbpEntry`]
+- [`CmeMdpMbpIncremental`]
+- [`CmeMdpMbpEntryIter`]
 - [`CmeMdpDecodeError`]
 - [`CmeMdpUdpPacket`]
 - [`CmeMdpMessageIter`]
@@ -487,6 +516,13 @@ Public functions and methods:
 - [`CmeMdpChannel310BookProfile::new`], `channel_id`, `schema_id`,
   `schema_version`, `byte_order`, `template`, `validate_header`,
   `validate_message`
+- [`CmeMdpMbpNullValues::new`]
+- [`CmeMdpMbpEntryLayout::new`], `with_null_values`, `block_length_min`,
+  `null_values`
+- [`CmeMdpMbpIncrementalLayout::new`], `root_block_length_min`, `entry`
+- [`CmeMdpMbpIncremental::decode`], `template`, `transact_time_ns`,
+  `match_event_indicator`, `len`, `is_empty`, `entries`, `trailing_bytes`
+- [`CmeMdpMbpEntry::into_update`]
 - [`CmeMdpUdpPacket::decode`], `sequence`, `sending_time_ns`, `message_bytes`,
   `messages`
 - [`CmeMdpMessageIter::remaining_bytes`], `is_empty`, `next`
