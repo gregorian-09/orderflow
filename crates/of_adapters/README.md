@@ -16,6 +16,9 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
 - SBE foundation: [`SbeMessageHeader`], [`SbeMessage`], [`SbeGroupLimits`],
   [`SbeRepeatingGroup`], [`SbeGroupEntry`], [`SbeRepeatingGroupIter`],
   [`SbeDecodeError`]
+- CME MDP packet boundary: [`CmeMdpUdpPacket`], [`CmeMdpMessageIter`],
+  [`CmeMdpArbitrator`], [`CmeMdpPacketObservation`],
+  [`CmeMdpSequenceError`], [`CmeMdpDecodeError`]
 - Framing: [`LengthPrefixedFramer`], [`LengthPrefixedFrame`],
   [`FramingError`]
 - Optional SoupBinTCP profile: `SoupBinTcpFramer`, `SoupBinTcpPacket`,
@@ -90,6 +93,14 @@ runtime. The built-in Binance adapter uses a conservative Spot policy by
 default and exposes additive `with_websocket_policy`,
 `set_websocket_policy`, and `websocket_policy` methods for providers or
 environments with different documented limits.
+
+The CME MDP packet boundary is also additive. [`CmeMdpUdpPacket`] validates
+the channel-local packet sequence and gateway sending timestamp, then exposes
+the packet's size-prefixed SBE messages through [`CmeMdpMessageIter`].
+[`CmeMdpArbitrator`] classifies redundant Feed A and Feed B packets as first,
+contiguous, duplicate, gap, or recovery-pending without retaining packets or
+allocating on the decision path. It does not open multicast or TCP sockets and
+does not claim a CME market-data certification level.
 
 The shared SBE layer now provides [`SbeMessageHeader`] and [`SbeMessage`] for
 borrowed eight-byte-header frames, an explicit two-byte size-prefix decoder,
@@ -276,6 +287,12 @@ Public types:
 - [`SbeRepeatingGroup`]
 - [`SbeGroupEntry`]
 - [`SbeRepeatingGroupIter`]
+- [`CmeMdpDecodeError`]
+- [`CmeMdpUdpPacket`]
+- [`CmeMdpMessageIter`]
+- [`CmeMdpPacketObservation`]
+- [`CmeMdpSequenceError`]
+- [`CmeMdpArbitrator`]
 - [`TimestampUnit`]
 - [`TimestampConversionError`]
 - [`FixedPointScale`]
@@ -353,6 +370,12 @@ Public functions and methods:
 - [`SbeGroupLimits::new`], `max_entries`, `max_total_bytes`
 - [`SbeRepeatingGroup::decode`], `block_length`, `len`, `is_empty`, `entries`
 - [`SbeGroupEntry::index`], `bytes`
+- [`CmeMdpUdpPacket::decode`], `sequence`, `sending_time_ns`, `message_bytes`,
+  `messages`
+- [`CmeMdpMessageIter::remaining_bytes`], `is_empty`, `next`
+- [`CmeMdpArbitrator::new`], `observe_packet`, `observe_sequence`,
+  `reset_after_recovery`, `reset`, `next_sequence`, `last_sequence`,
+  `recovery_required`, `gap_count`, `duplicate_count`
 - `encode_soupbintcp_packet`
 - `encode_moldupd64_packet`
 - `encode_moldupd64_control`
@@ -495,6 +518,68 @@ deduplication, incremental refresh semantics, and recovery service. Keeping
 those rules above the shared wire layer allows the same bounded SBE machinery
 to support other SBE venues without falsely treating their schemas as
 interchangeable.
+
+## CME MDP 3.0 Packet And Arbitration Boundary
+
+CME MDP 3.0 puts a technical packet header in front of one or more SBE
+messages. The UDP header contains a channel-local packet sequence (`uInt32`)
+and a gateway UTC sending timestamp (`uInt64` nanoseconds since the Unix
+epoch). Each embedded message is preceded by its message size and then carries
+the ordinary SBE header. The packet sequence, rather than an individual SBE
+message sequence, is the recovery boundary.
+
+[`CmeMdpUdpPacket::decode`] reads that 12-byte little-endian technical header
+and borrows the remaining packet bytes. It performs no socket I/O, packet
+copying, message allocation, or venue-template interpretation. `messages()`
+returns [`CmeMdpMessageIter`], which lazily validates each two-byte-size
+prefixed SBE message through [`SbeMessage::decode_sized`]. If one embedded
+message is malformed, the iterator returns one typed error and then stops;
+later bytes are not guessed as independent valid events.
+
+The official CME client-systems guidance recommends consuming both
+Incremental Feed A and Feed B. The same packet can arrive first on either
+feed, so the host must arbitrate by packet sequence and discard a sequence
+already applied. [`CmeMdpArbitrator`] is that allocation-free boundary:
+
+| Observation | Host action |
+| --- | --- |
+| `First` | Establish the initial channel boundary, then apply the packet |
+| `Applied` | Apply the packet's SBE messages in packet order |
+| `Duplicate` | Discard the redundant packet from the other feed |
+| `Gap` | Stop applying live packets and begin the configured recovery procedure |
+| `AwaitingRecovery` | Keep the channel fail-closed until recovery installs a boundary |
+
+The arbitrator does not retain the missing packet range or queue out-of-order
+packets. This is deliberate: a packet queue would require a memory budget and
+would still not prove that the reconstructed book is valid. A host must choose
+the appropriate CME recovery service, such as bounded TCP historical replay or
+market recovery, and call `reset_after_recovery(last_sequence)` only after it
+has validated that service's complete boundary. Packets offered after a gap
+are never silently applied, including a late packet whose sequence equals the
+old expected value.
+
+```mermaid
+flowchart LR
+    A[UDP Feed A packet] --> Arb[CmeMdpArbitrator]
+    B[UDP Feed B packet] --> Arb
+    Arb -->|First or Applied| Decode[CmeMdpUdpPacket::messages]
+    Arb -->|Duplicate| Drop[Discard duplicate]
+    Arb -->|Gap| Recover[Host-owned TCP or market recovery]
+    Arb -->|AwaitingRecovery| Hold[Do not mutate books]
+    Recover --> Boundary[Validate last recovered packet]
+    Boundary --> Reset[reset_after_recovery]
+    Reset --> Decode
+    Decode --> Profile[Versioned CME SBE template profile]
+    Profile --> Ready[Book readiness barrier]
+```
+
+This boundary is not a complete CME adapter. It does not implement multicast
+membership, firewall or NIC configuration, TCP replay request messages,
+market-recovery snapshot loops, instrument-definition refresh, MBP/MBO book
+state, dual-feed packet buffering, or AutoCert+ scenarios. Those features
+require the exact CME channel, product, schema version, recovery service, and
+official test evidence. The packet and arbitration types are intentionally
+reusable foundations for those later profile components.
 
 ## Nasdaq TotalView-ITCH 5.0 Payload Codec
 

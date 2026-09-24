@@ -94,6 +94,12 @@ normalized `BookUpdate` and `TradePrint` events.
 | `SbeRepeatingGroup` | struct | Borrowed bounded fixed-width group entries |
 | `SbeGroupEntry` | struct | Indexed borrowed repeating-group entry |
 | `SbeRepeatingGroupIter` | struct | Exact-size group entry iterator |
+| `CmeMdpDecodeError` | enum | Fail-closed CME MDP packet or SBE message error |
+| `CmeMdpUdpPacket` | struct | Borrowed CME MDP UDP technical header and payload |
+| `CmeMdpMessageIter` | struct | Lazy iterator over size-prefixed SBE messages |
+| `CmeMdpPacketObservation` | enum | Redundant-feed sequence classification |
+| `CmeMdpSequenceError` | enum | Exhausted CME packet sequence failure |
+| `CmeMdpArbitrator` | struct | Allocation-free Feed A/B packet arbitration |
 | `TimestampUnit` | enum | Wire timestamp unit convertible to canonical nanoseconds |
 | `TimestampConversionError` | enum | Checked timestamp overflow, precision, or component failure |
 | `FixedPointScale` | struct | Validated decimal precision and integer multiplier |
@@ -421,6 +427,77 @@ and instrument identifiers, packet and instrument sequence domains, dual-feed
 deduplication, incremental refresh semantics, timestamps, and snapshot
 recovery. Those rules belong in a separate versioned profile so one venue's
 assumptions cannot leak into another venue's SBE decoder.
+
+## CME MDP 3.0 Packet And Arbitration Boundary
+
+### Packet structure
+
+CME MDP 3.0 places a technical header before the SBE messages in each packet.
+For the UDP feeds, the header contains a channel-local `uInt32` packet
+sequence and a `uInt64` UTC sending timestamp in nanoseconds since the Unix
+epoch. The packet can contain one or more messages, and each message carries a
+two-byte size prefix before its SBE header. CME sequences packets, not the
+individual messages inside them, for recovery purposes.
+
+[`CmeMdpUdpPacket`] is the borrowed boundary for that structure. `decode`
+reads the fixed 12-byte little-endian technical header and retains a slice of
+the remaining bytes. It does not join a multicast group, copy the datagram,
+decode a CME template, or mutate a book. `sequence()` identifies the packet's
+channel position; `sending_time_ns()` preserves the gateway timestamp for
+latency attribution; `message_bytes()` exposes the unparsed message region.
+
+`messages()` returns [`CmeMdpMessageIter`]. The iterator calls the shared
+[`SbeMessage::decode_sized`] boundary for each embedded message and yields
+borrowed SBE views. A malformed size prefix or SBE header yields one typed
+error, then the iterator stops. The stop is important: treating bytes after a
+malformed message as independent messages could create events that never
+existed on the wire.
+
+### Feed A and Feed B arbitration
+
+CME sends redundant Incremental Feed A and Feed B packets with the same
+channel sequence space. Either feed can arrive first. [`CmeMdpArbitrator`]
+therefore receives both feeds before the host applies a packet to a book:
+
+| Observation | Meaning | Required host action |
+| --- | --- | --- |
+| `First` | No live boundary exists yet | Establish the boundary and apply the packet |
+| `Applied` | The exact next packet arrived | Decode and apply every message in packet order |
+| `Duplicate` | A sequence already represented by either feed arrived again | Discard without decoding into book state |
+| `Gap` | The next expected packet was missed on both feeds | Stop live application and start recovery |
+| `AwaitingRecovery` | Recovery has not installed a new boundary | Keep the book fail-closed; do not apply the packet |
+
+The arbitrator stores only sequence counters and diagnostics. It does not
+retain missing datagrams, perform TCP replay, fetch a market snapshot, or
+buffer late packets. This keeps the arbitration decision O(1), allocation-free,
+and suitable for a hot packet path. The host chooses and validates the
+appropriate recovery service, then calls
+`reset_after_recovery(last_sequence)` only after the recovered boundary is
+known to be complete. `reset` is reserved for a new channel/session boundary.
+
+```mermaid
+flowchart LR
+    A[Feed A UDP packet] --> Arb[CmeMdpArbitrator]
+    B[Feed B UDP packet] --> Arb
+    Arb -->|First or Applied| Msg[CmeMdpMessageIter]
+    Arb -->|Duplicate| Ignore[Discard packet]
+    Arb -->|Gap| Recovery[Host-owned recovery service]
+    Arb -->|AwaitingRecovery| Closed[No book mutation]
+    Recovery --> Boundary[Validate recovered last packet]
+    Boundary --> Reset[reset_after_recovery]
+    Reset --> Msg
+    Msg --> Templates[Exact CME schema/template profile]
+    Templates --> Readiness[Book readiness barrier]
+```
+
+This is a reusable CME MDP packet foundation, not a production venue claim.
+It does not yet define an MDP core schema version, template mappings,
+SecurityID/instrument directory, MBP or MBO state transitions, instrument-level
+`RptSeq`, snapshot loops, TCP historical replay request, multicast lifecycle,
+or AutoCert+ evidence. Those decisions depend on the exact CME channel,
+product, delivery group, schema release, and recovery service selected by the
+operator. A profile must publish those choices instead of hiding them behind a
+generic `CmeMdpAdapter` label.
 
 ## Nasdaq TotalView-ITCH 5.0 Payload Codec
 
