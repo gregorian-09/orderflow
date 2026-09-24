@@ -116,6 +116,11 @@ normalized `BookUpdate` and `TradePrint` events.
 | `CmeMdpPacketObservation` | enum | Redundant-feed sequence classification |
 | `CmeMdpSequenceError` | enum | Exhausted CME packet sequence failure |
 | `CmeMdpArbitrator` | struct | Allocation-free Feed A/B packet arbitration |
+| `CmeMdpFeed` | enum | Redundant Feed A or Feed B provenance |
+| `CmeMdpChannelError` | enum | Datagram or channel-sequence admission failure |
+| `CmeMdpAdmittedPacket` | struct | Borrowed first or contiguous packet |
+| `CmeMdpChannelAdmission` | enum | Packet admission or recovery classification |
+| `CmeMdpChannelSequencer` | struct | Transport-neutral channel admission state |
 | `CmeMdpInstrumentSequenceError` | enum | Instrument sequence table capacity error |
 | `CmeMdpInstrumentSequenceObservation` | enum | Per-instrument `RptSeq` classification |
 | `CmeMdpInstrumentSequenceTable` | struct | Fixed-capacity instrument sequence state |
@@ -811,6 +816,62 @@ or AutoCert+ evidence. Those decisions depend on the exact CME channel,
 product, delivery group, schema release, and recovery service selected by the
 operator. A profile must publish those choices instead of hiding them behind a
 generic `CmeMdpAdapter` label.
+
+### Channel admission facade
+
+[`CmeMdpChannelSequencer`] is the intended composition boundary for a host
+that receives both redundant feeds. It accepts the source identity separately
+from the packet because the CME technical packet header carries the channel
+sequence, not the local socket or multicast-interface provenance. The host can
+therefore use one sequencer for both sockets and preserve which source won the
+race for diagnostics and latency analysis.
+
+`admit_bytes` performs the smallest safe sequence of operations: it validates
+the 12-byte CME technical header and embedded packet boundary, then offers the
+packet sequence to the shared arbitrator. A malformed datagram cannot create a
+first sequence boundary. For a valid packet, `First` and `Applied` carry a
+[`CmeMdpAdmittedPacket`] whose message bytes still borrow the receive buffer.
+The caller can immediately call `messages()` and then pass each SBE message to
+the exact channel/template profile without an intermediate packet allocation.
+
+The other outcomes are intentionally not packet-carrying values. `Duplicate`
+means another redundant source already supplied that sequence and the packet
+must be discarded. `Gap` means the expected packet was absent from both
+redundant sources and the host must begin its selected recovery procedure.
+`AwaitingRecovery` means the host has not yet proved the new boundary; even a
+late packet with the expected number is not applied because accepting it would
+mix pre-recovery and post-recovery state. After snapshot installation and any
+required replay, the host calls `reset_after_recovery` with the last proven
+packet sequence.
+
+```mermaid
+sequenceDiagram
+    participant A as Feed A socket
+    participant B as Feed B socket
+    participant S as CmeMdpChannelSequencer
+    participant P as Profile/book state
+    participant R as Recovery service
+
+    A->>S: admit_bytes(Feed::A, datagram 100)
+    S-->>P: First(AdmittedPacket 100)
+    B->>S: admit_bytes(Feed::B, datagram 100)
+    S-->>B: Duplicate(discard)
+    A->>S: admit_bytes(Feed::A, datagram 102)
+    S-->>R: Gap(expected 101)
+    B->>S: admit_bytes(Feed::B, datagram 101)
+    S-->>B: AwaitingRecovery(discard)
+    R->>S: reset_after_recovery(102)
+    A->>S: admit_bytes(Feed::A, datagram 103)
+    S-->>P: Applied(AdmittedPacket 103)
+```
+
+The facade is intentionally transport-neutral. A host may join multicast
+groups with its own socket implementation, use a kernel-bypass receiver, or
+replay captured datagrams from disk. None of those choices changes sequence
+admission, duplicate suppression, or recovery gating. Conversely, the facade
+does not claim to perform multicast membership, socket tuning, packet capture,
+TCP replay, or market-recovery requests; those are deployment services that
+must be tested and certified separately.
 
 ### Instrument-level `RptSeq` tracking
 

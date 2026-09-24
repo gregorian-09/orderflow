@@ -25,7 +25,9 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
   [`CmeMdpMbpEntry`], [`CmeMdpMbpIncremental`], [`CmeMdpMbpEntryIter`]
 - CME MDP packet boundary: [`CmeMdpUdpPacket`], [`CmeMdpMessageIter`],
   [`CmeMdpArbitrator`], [`CmeMdpPacketObservation`],
-  [`CmeMdpSequenceError`], [`CmeMdpDecodeError`]
+  [`CmeMdpSequenceError`], [`CmeMdpDecodeError`], [`CmeMdpFeed`],
+  [`CmeMdpChannelError`], [`CmeMdpAdmittedPacket`],
+  [`CmeMdpChannelAdmission`], [`CmeMdpChannelSequencer`]
 - CME instrument sequencing: [`CmeMdpInstrumentSequenceTable`],
   [`CmeMdpInstrumentSequenceObservation`],
   [`CmeMdpInstrumentSequenceError`]
@@ -121,6 +123,25 @@ the packet's size-prefixed SBE messages through [`CmeMdpMessageIter`].
 contiguous, duplicate, gap, or recovery-pending without retaining packets or
 allocating on the decision path. It does not open multicast or TCP sockets and
 does not claim a CME market-data certification level.
+
+The additive [`CmeMdpChannelSequencer`] composes that packet view and
+arbitrator into one admission boundary. The host supplies the source as
+[`CmeMdpFeed::A`] or [`CmeMdpFeed::B`] and either raw datagram bytes or a
+validated [`CmeMdpUdpPacket`]. The sequencer returns a borrowed
+[`CmeMdpChannelAdmission::First`] or `Applied` packet only when it is safe to
+pass the packet to SBE and venue-profile decoders. Redundant packets are
+classified as `Duplicate`; a missing range becomes `Gap`, and all later
+packets remain `AwaitingRecovery` until the host proves a recovery boundary.
+Malformed datagrams are rejected before sequence state changes. This closes a
+common integration error where each feed is sequenced independently or a
+packet is decoded before duplicate suppression.
+
+The sequencer deliberately does not own multicast membership, a UDP socket,
+receive buffers, or a replay connection. Those concerns have platform,
+deployment, and latency-policy requirements that belong to the application
+host. Keeping them outside the state machine allows a host to use a portable
+`recv_from` loop, a Linux batch-receive path, or a specialized capture engine
+while retaining exactly the same fail-closed channel semantics.
 
 The additive [`CmeMdpInstrumentSequenceTable`] tracks tag 83 `RptSeq` per CME
 `SecurityID` in caller-owned fixed storage. It keeps packet-level continuity
@@ -403,6 +424,11 @@ Public types:
 - [`CmeMdpMbpIncremental`]
 - [`CmeMdpMbpEntryIter`]
 - [`CmeMdpDecodeError`]
+- [`CmeMdpFeed`]
+- [`CmeMdpChannelError`]
+- [`CmeMdpAdmittedPacket`]
+- [`CmeMdpChannelAdmission`]
+- [`CmeMdpChannelSequencer`]
 - [`CmeMdpUdpPacket`]
 - [`CmeMdpMessageIter`]
 - [`CmeMdpPacketObservation`]
@@ -526,6 +552,12 @@ Public functions and methods:
 - [`CmeMdpUdpPacket::decode`], `sequence`, `sending_time_ns`, `message_bytes`,
   `messages`
 - [`CmeMdpMessageIter::remaining_bytes`], `is_empty`, `next`
+- [`CmeMdpAdmittedPacket::source`], `sequence`, `sending_time_ns`,
+  `message_bytes`, `messages`, `packet`
+- [`CmeMdpChannelAdmission::packet`], `is_admitted`, `source`
+- [`CmeMdpChannelSequencer::new`], `admit_bytes`, `admit_packet`,
+  `reset_after_recovery`, `reset`, `next_sequence`, `last_sequence`,
+  `recovery_required`, `gap_count`, `duplicate_count`
 - [`CmeMdpArbitrator::new`], `observe_packet`, `observe_sequence`,
   `reset_after_recovery`, `reset`, `next_sequence`, `last_sequence`,
   `recovery_required`, `gap_count`, `duplicate_count`
