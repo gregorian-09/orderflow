@@ -13,6 +13,9 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
   [`AdapterRuntimeMode`], [`AdapterConnectionState`]
 - Binary foundation: [`ByteCursor`], [`BinaryByteOrder`],
   [`BinaryDecodeError`]
+- SBE foundation: [`SbeMessageHeader`], [`SbeMessage`], [`SbeGroupLimits`],
+  [`SbeRepeatingGroup`], [`SbeGroupEntry`], [`SbeRepeatingGroupIter`],
+  [`SbeDecodeError`]
 - Framing: [`LengthPrefixedFramer`], [`LengthPrefixedFrame`],
   [`FramingError`]
 - Optional SoupBinTCP profile: `SoupBinTcpFramer`, `SoupBinTcpPacket`,
@@ -87,6 +90,14 @@ runtime. The built-in Binance adapter uses a conservative Spot policy by
 default and exposes additive `with_websocket_policy`,
 `set_websocket_policy`, and `websocket_policy` methods for providers or
 environments with different documented limits.
+
+The shared SBE layer now provides [`SbeMessageHeader`] and [`SbeMessage`] for
+borrowed eight-byte-header frames, an explicit two-byte size-prefix decoder,
+and [`SbeRepeatingGroup`] for bounded fixed-width group entries. It validates
+schema/template identity and block lengths without allocating. It deliberately
+does not embed CME template identifiers, channel sequence rules, timestamp
+semantics, instrument mappings, or recovery behavior: those belong to a
+versioned venue profile that can cite its exact schema and transport evidence.
 
 ## New In 0.5.0
 
@@ -258,6 +269,13 @@ Public types:
   `MoldUdp64ReceiverError`, `MoldUdp64Receiver`, `MoldUdp64Request`
 - [`AdapterConfig`]
 - [`CredentialsRef`]
+- [`SbeDecodeError`]
+- [`SbeMessageHeader`]
+- [`SbeMessage`]
+- [`SbeGroupLimits`]
+- [`SbeRepeatingGroup`]
+- [`SbeGroupEntry`]
+- [`SbeRepeatingGroupIter`]
 - [`TimestampUnit`]
 - [`TimestampConversionError`]
 - [`FixedPointScale`]
@@ -328,6 +346,13 @@ Public functions and methods:
 - [`WebSocketPolicyState::new`], `policy`, `set_policy`, `connected`,
   `disconnected`, `connection_age`, `rotation_due`, `active_streams`,
   `admit_control`, `reserve_streams`, `release_streams`
+- [`SbeMessageHeader::new`], `decode`, `decode_from`, `block_length`,
+  `template_id`, `schema_id`, `version`, `validate`
+- [`SbeMessage::decode`, `decode_sized`, `header`, `body`, `fixed_body`,
+  `extension_body`]
+- [`SbeGroupLimits::new`], `max_entries`, `max_total_bytes`
+- [`SbeRepeatingGroup::decode`], `block_length`, `len`, `is_empty`, `entries`
+- [`SbeGroupEntry::index`], `bytes`
 - `encode_soupbintcp_packet`
 - `encode_moldupd64_packet`
 - `encode_moldupd64_control`
@@ -407,6 +432,69 @@ after it has checked the frame boundary. `BinaryDecodeError::UnexpectedEof`
 means that more bytes may be needed; `LengthOverflow` means the requested
 range cannot be represented; `InvalidValue` is for a complete field whose
 value violates a profile rule.
+
+### SBE wire foundation
+
+FIX Simple Binary Encoding (SBE) is schema-driven rather than self-describing.
+The wire header identifies a fixed root block length, template, schema, and
+schema version; the schema supplied by the venue tells the decoder what those
+identifiers mean. [`SbeMessageHeader`] exposes those four values without
+guessing a venue. [`SbeMessage`] then borrows the body after the eight-byte
+header, with `fixed_body()` checking that the header-declared root block fits
+before a profile reads fields from it. `extension_body()` returns the bytes
+after that known root block so a decoder can handle a newer schema version
+without reading beyond the message boundary.
+
+Some transports place a two-byte message-size prefix before each SBE message.
+`SbeMessage::decode_sized` consumes exactly that declared payload and returns a
+borrowed remainder for the next message. Prefix byte order and message byte
+order are separate arguments because they are transport/schema decisions, not
+universal properties of SBE. A truncated prefix is reported as an error and
+never produces a partial message view.
+
+Repeating groups begin with SBE dimensions containing an entry block length and
+entry count. [`SbeGroupLimits`] makes both the count and aggregate entry bytes
+explicit before [`SbeRepeatingGroup::decode`] borrows the entries. The iterator
+returns [`SbeGroupEntry`] values with a stable zero-based index and borrowed
+bytes. No entry vector is allocated, and a malformed or over-budget group does
+not advance the cursor past the dimension header. A generated or handwritten
+venue decoder remains responsible for interpreting each entry's fields and
+for decoding nested groups or variable data according to its schema.
+
+```rust
+use of_adapters::{
+    BinaryByteOrder, SbeGroupLimits, SbeMessage, SbeRepeatingGroup,
+};
+
+let frame = [
+    // SBE header: block length 2, template 7, schema 9, version 1.
+    2, 0, 7, 0, 9, 0, 1, 0,
+    // Root block.
+    10, 11,
+    // Group dimensions: entry block length 2, two entries.
+    2, 0, 2, 0, 20, 21, 22, 23,
+];
+let message = SbeMessage::decode(&frame, BinaryByteOrder::LittleEndian)?;
+message
+    .header()
+    .validate(9, 7, 2)?;
+let mut body = of_adapters::ByteCursor::new(message.extension_body()?);
+let group = SbeRepeatingGroup::decode(
+    &mut body,
+    BinaryByteOrder::LittleEndian,
+    SbeGroupLimits::new(8, 64)?,
+)?;
+assert_eq!(group.entries().nth(1).map(|entry| entry.bytes()), Some(&[22, 23][..]));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+This foundation is intentionally not a CME adapter. CME MDP 3.0 profiles must
+still bind a documented core schema version, template set, channel and
+instrument identifiers, packet and instrument sequence domains, dual-feed
+deduplication, incremental refresh semantics, and recovery service. Keeping
+those rules above the shared wire layer allows the same bounded SBE machinery
+to support other SBE venues without falsely treating their schemas as
+interchangeable.
 
 ## Nasdaq TotalView-ITCH 5.0 Payload Codec
 

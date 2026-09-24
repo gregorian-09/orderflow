@@ -50,6 +50,8 @@ mod profile;
 mod recovery;
 #[path = "rest_snapshot.rs"]
 mod rest_snapshot;
+#[path = "sbe.rs"]
+mod sbe;
 #[path = "sequence.rs"]
 mod sequence;
 #[cfg(feature = "soupbintcp")]
@@ -90,6 +92,7 @@ pub use normalization::*;
 pub use profile::*;
 pub use recovery::*;
 pub use rest_snapshot::*;
+pub use sbe::*;
 pub use sequence::*;
 pub use status::*;
 #[cfg(any(feature = "binance", feature = "rithmic"))]

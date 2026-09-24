@@ -87,6 +87,13 @@ normalized `BookUpdate` and `TradePrint` events.
 | `BinaryByteOrder` | enum | Explicit byte order for binary fields |
 | `BinaryDecodeError` | enum | Bounded binary read failure |
 | `ByteCursor` | struct | Borrowed allocation-free binary frame cursor |
+| `SbeDecodeError` | enum | Fail-closed SBE frame, header, and group error |
+| `SbeMessageHeader` | struct | Standard SBE template/schema header |
+| `SbeMessage` | struct | Borrowed complete SBE message frame |
+| `SbeGroupLimits` | struct | Repeating-group count and byte budgets |
+| `SbeRepeatingGroup` | struct | Borrowed bounded fixed-width group entries |
+| `SbeGroupEntry` | struct | Indexed borrowed repeating-group entry |
+| `SbeRepeatingGroupIter` | struct | Exact-size group entry iterator |
 | `TimestampUnit` | enum | Wire timestamp unit convertible to canonical nanoseconds |
 | `TimestampConversionError` | enum | Checked timestamp overflow, precision, or component failure |
 | `FixedPointScale` | struct | Validated decimal precision and integer multiplier |
@@ -294,6 +301,126 @@ let length = cursor.read_u8()? as usize;
 assert_eq!(cursor.read_bytes(length)?, b"HELLO");
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
+
+## SBE Wire Foundation
+
+### Why SBE is a separate boundary
+
+FIX Simple Binary Encoding is a schema-driven binary representation. The wire
+header identifies a fixed block length, template identifier, schema
+identifier, and schema version, but it does not tell a decoder what a template
+means. That meaning comes from the exact schema published by a venue. A valid
+SBE frame is therefore not automatically a valid CME, Eurex, or other venue
+message; the profile must bind the header to its own evidence and semantic
+rules.
+
+`of_adapters` exposes the common wire mechanics without adding a generated
+schema dependency or a venue-specific interpretation. This keeps the hot path
+borrowed and predictable, and it lets a profile choose its transport framing,
+byte order, schema version policy, numeric types, sequence scope, and recovery
+behavior explicitly.
+
+### `SbeMessageHeader`
+
+`SbeMessageHeader` represents the standard eight-byte SBE message header. Its
+four unsigned 16-bit values are:
+
+| Accessor | Meaning |
+| --- | --- |
+| `block_length()` | Number of bytes in the known fixed root block |
+| `template_id()` | Schema template selected for this message |
+| `schema_id()` | Schema family or identifier |
+| `version()` | Schema version carried by the sender |
+
+`decode` reads the header from a borrowed byte slice. `decode_from` reads it
+from an existing [`ByteCursor`], allowing a profile to combine the header with
+its own framing fields. Both methods require an explicit
+[`BinaryByteOrder`]. `validate` compares the schema and template identifiers
+and checks that the sender's fixed block is at least as large as the profile's
+known minimum. It does not reject a newer version by itself: a profile may
+accept a newer version when its known fields remain within the declared block
+or may fail closed when its schema policy requires an exact version.
+
+### `SbeMessage<'a>`
+
+`SbeMessage` is a borrowed view over one complete SBE frame. `decode` expects
+the caller or transport framer to provide exactly one frame and never copies
+the body. `fixed_body` checks that the header's block length is available
+before returning the known root bytes. `extension_body` returns the remaining
+bytes, which may contain repeating groups, variable data, or fields appended by
+a newer schema version.
+
+Some providers put a two-byte size prefix in front of each SBE message. The
+`decode_sized` method reads that prefix, consumes exactly the declared payload,
+and returns both the message and any trailing bytes. Prefix byte order and
+message byte order are separate parameters because that choice belongs to the
+transport/profile contract. A declared size larger than the supplied frame is
+reported before a partial message is returned.
+
+```mermaid
+flowchart LR
+    Datagram[Provider frame] --> Prefix{Optional size prefix}
+    Prefix -->|present| Sized[SbeMessage::decode_sized]
+    Prefix -->|absent| Plain[SbeMessage::decode]
+    Sized --> Header[SbeMessageHeader]
+    Plain --> Header
+    Header --> Fixed[Known fixed block]
+    Header --> Extensions[Groups and variable data]
+    Fixed --> Profile[Venue schema decoder]
+    Extensions --> Profile
+```
+
+### `SbeRepeatingGroup<'a>` and limits
+
+An SBE repeating group begins with dimensions: the fixed byte length of one
+entry and the number of entries. [`SbeGroupLimits`] requires a maximum entry
+count and aggregate entry-byte budget before decoding. This is a resource
+boundary, not a semantic schema validator. The profile still has to interpret
+the fields in each entry and handle nested groups or variable data according
+to its schema.
+
+`SbeRepeatingGroup::decode` validates the dimensions, checks multiplication
+for overflow, checks both budgets, and then borrows the exact entry payload.
+If a limit or payload-length check fails, the cursor remains immediately after
+the four-byte dimension header. That makes the failure deterministic and
+prevents a malformed count from advancing into unrelated bytes. The returned
+`SbeRepeatingGroupIter` is exact-size and allocation-free. Each
+[`SbeGroupEntry`] exposes a stable zero-based `index()` and a borrowed `bytes()`
+slice for a generated or handwritten entry decoder.
+
+The layer intentionally does not create `Vec` values for groups, guess field
+layouts, or silently discard entries. An application that needs owned domain
+objects can copy only the fields it has decided to retain after profile
+validation.
+
+```rust
+use of_adapters::{
+    BinaryByteOrder, ByteCursor, SbeGroupLimits, SbeMessage, SbeRepeatingGroup,
+};
+
+let frame = [
+    2, 0, 7, 0, 9, 0, 1, 0, // SBE header
+    10, 11, // fixed root block
+    2, 0, 2, 0, 20, 21, 22, 23, // two 2-byte entries
+];
+let message = SbeMessage::decode(&frame, BinaryByteOrder::LittleEndian)?;
+message.header().validate(9, 7, 2)?;
+let mut body = ByteCursor::new(message.extension_body()?);
+let group = SbeRepeatingGroup::decode(
+    &mut body,
+    BinaryByteOrder::LittleEndian,
+    SbeGroupLimits::new(8, 64)?,
+)?;
+assert_eq!(group.entries().nth(1).unwrap().bytes(), &[22, 23]);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+This shared layer is not a CME MDP implementation. A CME profile must still
+pin its official schema and template versions, message-size framing, channel
+and instrument identifiers, packet and instrument sequence domains, dual-feed
+deduplication, incremental refresh semantics, timestamps, and snapshot
+recovery. Those rules belong in a separate versioned profile so one venue's
+assumptions cannot leak into another venue's SBE decoder.
 
 ## Nasdaq TotalView-ITCH 5.0 Payload Codec
 
