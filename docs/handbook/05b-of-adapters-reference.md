@@ -100,6 +100,9 @@ normalized `BookUpdate` and `TradePrint` events.
 | `CmeMdpPacketObservation` | enum | Redundant-feed sequence classification |
 | `CmeMdpSequenceError` | enum | Exhausted CME packet sequence failure |
 | `CmeMdpArbitrator` | struct | Allocation-free Feed A/B packet arbitration |
+| `CmeMdpInstrumentSequenceError` | enum | Instrument sequence table capacity error |
+| `CmeMdpInstrumentSequenceObservation` | enum | Per-instrument `RptSeq` classification |
+| `CmeMdpInstrumentSequenceTable` | struct | Fixed-capacity instrument sequence state |
 | `TimestampUnit` | enum | Wire timestamp unit convertible to canonical nanoseconds |
 | `TimestampConversionError` | enum | Checked timestamp overflow, precision, or component failure |
 | `FixedPointScale` | struct | Validated decimal precision and integer multiplier |
@@ -498,6 +501,58 @@ or AutoCert+ evidence. Those decisions depend on the exact CME channel,
 product, delivery group, schema release, and recovery service selected by the
 operator. A profile must publish those choices instead of hiding them behind a
 generic `CmeMdpAdapter` label.
+
+### Instrument-level `RptSeq` tracking
+
+CME MDP has two independent sequence scopes. The packet sequence belongs to a
+channel and tells the host whether packets from Incremental Feed A and Feed B
+arrived contiguously. Tag 83 `RptSeq` belongs to an instrument entry and tells
+the host whether updates for that `SecurityID` arrived contiguously. A packet
+can contain messages for multiple instruments, so a channel-contiguous packet
+stream is not sufficient evidence that every instrument book is contiguous.
+
+[`CmeMdpInstrumentSequenceTable`] is the fixed-capacity state boundary for the
+instrument scope. `CmeMdpInstrumentSequenceTable::<N>::new()` allocates no
+heap storage and requires `N > 0`. Each slot retains only the integer
+`SecurityID`, the last accepted `RptSeq`, and a recovery flag. Open addressing
+keeps lookup deterministic and bounded by the configured capacity. The table
+does not retain SBE payloads, decode templates, or construct a book.
+
+| Observation | Meaning | Correct state action |
+| --- | --- | --- |
+| `First` | First sequence for this instrument/session | Establish the instrument boundary, then apply the entry |
+| `Applied` | Sequence is exactly last plus one | Apply the entry |
+| `Duplicate` | Sequence is equal to or older than the last accepted value | Discard as stale or redundant |
+| `Gap` | One or more `RptSeq` values are missing | Mark only this instrument as needing recovery |
+| `AwaitingRecovery` | A gap was previously detected | Do not apply later entries for this instrument |
+
+After a host validates the full recovery procedure, `reset_after_recovery`
+installs the last trusted `RptSeq` for that `SecurityID`. It does not itself
+decide that a CME snapshot is complete. The selected profile must validate its
+snapshot iteration, event boundaries, instrument definitions, timestamps, and
+book semantics before calling the reset. `remove` supports explicit
+instrument/session lifecycle, while `reset` clears all slots without changing
+the table's capacity.
+
+```mermaid
+flowchart LR
+    Packet[CME packet accepted] --> Entries[SBE incremental entries]
+    Entries --> Security[SecurityID and RptSeq]
+    Security --> Table[CmeMdpInstrumentSequenceTable]
+    Table -->|First or Applied| Book[Profile book transition]
+    Table -->|Duplicate| Drop[Discard entry]
+    Table -->|Gap| Recover[Instrument recovery]
+    Table -->|AwaitingRecovery| Hold[Hold instrument updates]
+    Recover --> Boundary[Validate recovery boundary]
+    Boundary --> Reset[reset_after_recovery]
+    Reset --> Book
+```
+
+This table complements, rather than replaces, [`CmeMdpArbitrator`]. The
+arbitrator decides whether a channel packet may be considered once; this table
+decides whether one instrument entry inside that packet may advance. A future
+CME profile must require both boundaries before reporting a reconstructed book
+as ready.
 
 ## Nasdaq TotalView-ITCH 5.0 Payload Codec
 

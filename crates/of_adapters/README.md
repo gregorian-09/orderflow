@@ -19,6 +19,9 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
 - CME MDP packet boundary: [`CmeMdpUdpPacket`], [`CmeMdpMessageIter`],
   [`CmeMdpArbitrator`], [`CmeMdpPacketObservation`],
   [`CmeMdpSequenceError`], [`CmeMdpDecodeError`]
+- CME instrument sequencing: [`CmeMdpInstrumentSequenceTable`],
+  [`CmeMdpInstrumentSequenceObservation`],
+  [`CmeMdpInstrumentSequenceError`]
 - Framing: [`LengthPrefixedFramer`], [`LengthPrefixedFrame`],
   [`FramingError`]
 - Optional SoupBinTCP profile: `SoupBinTcpFramer`, `SoupBinTcpPacket`,
@@ -101,6 +104,12 @@ the packet's size-prefixed SBE messages through [`CmeMdpMessageIter`].
 contiguous, duplicate, gap, or recovery-pending without retaining packets or
 allocating on the decision path. It does not open multicast or TCP sockets and
 does not claim a CME market-data certification level.
+
+The additive [`CmeMdpInstrumentSequenceTable`] tracks tag 83 `RptSeq` per CME
+`SecurityID` in caller-owned fixed storage. It keeps packet-level continuity
+and instrument-level continuity separate, marks one instrument as awaiting
+recovery after a gap, and exposes an explicit boundary reset. Its normal path
+does not allocate, lock, or retain message payloads.
 
 The shared SBE layer now provides [`SbeMessageHeader`] and [`SbeMessage`] for
 borrowed eight-byte-header frames, an explicit two-byte size-prefix decoder,
@@ -293,6 +302,9 @@ Public types:
 - [`CmeMdpPacketObservation`]
 - [`CmeMdpSequenceError`]
 - [`CmeMdpArbitrator`]
+- [`CmeMdpInstrumentSequenceError`]
+- [`CmeMdpInstrumentSequenceObservation`]
+- [`CmeMdpInstrumentSequenceTable`]
 - [`TimestampUnit`]
 - [`TimestampConversionError`]
 - [`FixedPointScale`]
@@ -376,6 +388,9 @@ Public functions and methods:
 - [`CmeMdpArbitrator::new`], `observe_packet`, `observe_sequence`,
   `reset_after_recovery`, `reset`, `next_sequence`, `last_sequence`,
   `recovery_required`, `gap_count`, `duplicate_count`
+- [`CmeMdpInstrumentSequenceTable::new`], `capacity`, `len`, `is_empty`,
+  `observe`, `reset_after_recovery`, `last_sequence`, `recovery_required`,
+  `remove`, `reset`
 - `encode_soupbintcp_packet`
 - `encode_moldupd64_packet`
 - `encode_moldupd64_control`
@@ -580,6 +595,68 @@ state, dual-feed packet buffering, or AutoCert+ scenarios. Those features
 require the exact CME channel, product, schema version, recovery service, and
 official test evidence. The packet and arbitration types are intentionally
 reusable foundations for those later profile components.
+
+## CME Instrument-Level Sequence Boundary
+
+CME uses two different sequence scopes. The UDP packet sequence tells the host
+whether the channel's packets arrived contiguously. The `RptSeq` carried by a
+market-data entry tells the host whether updates for one instrument arrived
+contiguously. Packet continuity does not prove instrument continuity: one
+packet can contain updates for many instruments, and a message for one
+instrument can be missing even while surrounding packet numbers are present.
+
+[`CmeMdpInstrumentSequenceTable`] makes the second scope explicit. It is a
+const-generic, caller-owned open-address table. Each slot stores only a
+`SecurityID`, its last accepted `RptSeq`, and a recovery flag. The table never
+copies SBE entries and has no dependency on a generated schema or order-book
+representation. The capacity is part of the type so a deployment must choose
+and review its instrument budget rather than allowing an unbounded map to grow
+on a feed.
+
+| Observation | Meaning | Book-state action |
+| --- | --- | --- |
+| `First` | First `RptSeq` seen for an instrument/session | Establish the instrument boundary, then apply the entry |
+| `Applied` | `RptSeq` is exactly the next value | Apply the entry |
+| `Duplicate` | `RptSeq` is equal to or below the last accepted value | Discard the entry as stale or redundant |
+| `Gap` | `RptSeq` skips one or more values | Stop this instrument and begin recovery |
+| `AwaitingRecovery` | A gap was already detected | Do not apply later entries until the boundary is reset |
+
+`reset_after_recovery(security_id, last_sequence)` installs a trusted boundary
+after the host validates the selected CME recovery service. It does not claim
+that a snapshot is complete, because completeness depends on the profile's
+snapshot iteration, event timestamp, instrument definitions, and recovery
+message semantics. `remove` supports explicit instrument/session lifecycle;
+`reset` clears all slots without reallocating.
+
+```rust
+use of_adapters::{
+    CmeMdpInstrumentSequenceObservation, CmeMdpInstrumentSequenceTable,
+};
+
+let mut sequences = CmeMdpInstrumentSequenceTable::<1024>::new()?;
+assert!(matches!(
+    sequences.observe(12345, 10)?,
+    CmeMdpInstrumentSequenceObservation::First { .. }
+));
+assert!(matches!(
+    sequences.observe(12345, 11)?,
+    CmeMdpInstrumentSequenceObservation::Applied { .. }
+));
+assert!(matches!(
+    sequences.observe(12345, 13)?,
+    CmeMdpInstrumentSequenceObservation::Gap { missing: 1, .. }
+));
+assert!(sequences.recovery_required(12345));
+sequences.reset_after_recovery(12345, 13);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The table is a sequencing boundary, not an MDP book. A CME profile must still
+decode the exact template fields, validate `SecurityID`, apply the correct
+`MDUpdateAction` and `MDEntryType` semantics, handle event completion flags,
+and keep channel readiness separate from instrument readiness. That separation
+is what prevents a packet-level duplicate filter from silently masking an
+instrument-level hole.
 
 ## Nasdaq TotalView-ITCH 5.0 Payload Codec
 
