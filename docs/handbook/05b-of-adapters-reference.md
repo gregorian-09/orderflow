@@ -94,6 +94,9 @@ normalized `BookUpdate` and `TradePrint` events.
 | `SbeRepeatingGroup` | struct | Borrowed bounded fixed-width group entries |
 | `SbeGroupEntry` | struct | Indexed borrowed repeating-group entry |
 | `SbeRepeatingGroupIter` | struct | Exact-size group entry iterator |
+| `CmeMdpBookTemplate` | enum | Supported channel-310 MBP/MBOFD template kind |
+| `CmeMdpProfileError` | enum | Exact CME profile identity and block validation error |
+| `CmeMdpChannel310BookProfile` | struct | Stateless channel-310 schema and template validator |
 | `CmeMdpDecodeError` | enum | Fail-closed CME MDP packet or SBE message error |
 | `CmeMdpUdpPacket` | struct | Borrowed CME MDP UDP technical header and payload |
 | `CmeMdpMessageIter` | struct | Lazy iterator over size-prefixed SBE messages |
@@ -448,6 +451,105 @@ and instrument identifiers, packet and instrument sequence domains, dual-feed
 deduplication, incremental refresh semantics, timestamps, and snapshot
 recovery. Those rules belong in a separate versioned profile so one venue's
 assumptions cannot leak into another venue's SBE decoder.
+
+## CME MDP Channel 310 Book Profile
+
+`CmeMdpChannel310BookProfile` is the first exact CME venue-profile boundary in
+`of_adapters`. It is intentionally narrower than a generic `CmeMdpAdapter`:
+it represents the documented CME MDP Premium channel 310 for CME Globex Equity
+Futures, including E-mini S&P 500 futures. The profile pins the following
+wire contract:
+
+| Profile value | Meaning |
+| --- | --- |
+| `channel_id()` = `310` | CME channel selected for the product family |
+| `schema_id()` = `1` | Core Globex SBE schema identifier |
+| `schema_version()` = `13` | Schema version documented by the channel guide |
+| `byte_order()` = `LittleEndian` | SBE and CME MDP wire byte order |
+| template `46` | Combined MBOFD and MBP incremental book message |
+| template `47` | MBOFD-only incremental book message |
+
+The channel guide is a routing and product-scope document, not a replacement
+for CME's deployment `config.xml` or `templates.xml`. It can change as CME
+adds channels or updates schemas. The profile therefore validates the
+versioned identity at runtime and does not open sockets, join multicast, load
+credentials, or claim that every template on channel 310 is a book message.
+
+### Why the minimum block length is an argument
+
+The SBE header's `block_length` describes the fixed root block. CME documents
+that appended schema extensions can increase this value while retaining a
+template identifier and changing the schema version. The exact minimum known
+length must consequently come from the `templates.xml` installed for the
+operator's selected environment. Passing that value to `validate_header` and
+`validate_message` makes the schema artifact an explicit deployment input,
+rather than hiding a potentially stale number in a binary.
+
+The validator performs these checks in order:
+
+1. reject a zero minimum because it provides no structural protection;
+2. reject a schema identifier other than `1`;
+3. reject a schema version other than `13`;
+4. reject template identifiers other than `46` and `47`;
+5. reject a header block shorter than the supplied schema minimum; and
+6. reject a message whose body ends before its declared fixed block.
+
+No book, sequence, definition, or recovery state is mutated by a failed
+validation. This ordering is important on the hot path: malformed or stale
+wire data is stopped at the borrowed message boundary before it can create a
+false `RptSeq` transition or corrupt an MBP book.
+
+```mermaid
+flowchart LR
+    Bytes[Borrowed SBE message] --> Header[SbeMessageHeader]
+    Header --> Identity{Schema ID 1 and version 13?}
+    Identity -->|No| Reject[Fail closed]
+    Identity -->|Yes| Template{Template 46 or 47?}
+    Template -->|No| Reject
+    Template -->|Yes| Block{Block length >= schema minimum?}
+    Block -->|No| Reject
+    Block -->|Yes| Body{Declared block fits body?}
+    Body -->|No| Reject
+    Body -->|Yes| Decode[Profile-aware field decoder]
+    Decode --> State[Sequence, book, and recovery state]
+```
+
+The profile API is additive and allocation-free:
+
+```rust
+use of_adapters::{
+    BinaryByteOrder, CmeMdpBookTemplate, CmeMdpChannel310BookProfile,
+    SbeMessage,
+};
+
+let profile = CmeMdpChannel310BookProfile::new();
+assert_eq!(profile.channel_id(), 310);
+assert_eq!(profile.byte_order(), BinaryByteOrder::LittleEndian);
+
+let frame = [
+    4, 0, 46, 0, 1, 0, 13, 0, // block, template, schema, version
+    1, 2, 3, 4,
+];
+let message = SbeMessage::decode(&frame, profile.byte_order())?;
+assert_eq!(
+    profile.validate_message(message, 4)?,
+    CmeMdpBookTemplate::MboMbpCombined
+);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+`CmeMdpProfileError::UnsupportedTemplate` is deliberately not an extension
+point that silently forwards unknown messages. A host that needs security
+definitions, statistics, trades, or another CME product must add a separately
+documented template contract and tests from the exact schema artifact. This
+keeps the current book state safe and makes capability claims auditable.
+
+The pinned values are based on CME's [MDP 3.0 channel guide](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457323048),
+the [MDP 3.0 message-schema guidance](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457225459/MDP-30---Message-Schema),
+and the [incremental-refresh MBP/MBOFD template guidance](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457095907).
+The channel guide remains the authoritative source for current channel scope;
+the operator must obtain the matching schema and connectivity configuration
+from CME before enabling a live feed.
 
 ## CME MDP 3.0 Packet And Arbitration Boundary
 

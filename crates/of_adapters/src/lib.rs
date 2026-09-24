@@ -16,6 +16,8 @@ mod cme_instrument_sequence;
 mod cme_mbp;
 #[path = "cme_mdp.rs"]
 mod cme_mdp;
+#[path = "cme_mdp_profile.rs"]
+mod cme_mdp_profile;
 #[path = "cme_recovery.rs"]
 mod cme_recovery;
 #[path = "adapter_config.rs"]
@@ -80,6 +82,7 @@ pub use cme_instrument_definition::*;
 pub use cme_instrument_sequence::*;
 pub use cme_mbp::*;
 pub use cme_mdp::*;
+pub use cme_mdp_profile::*;
 pub use cme_recovery::*;
 pub use config::*;
 pub use contract::*;

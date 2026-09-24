@@ -16,6 +16,8 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
 - SBE foundation: [`SbeMessageHeader`], [`SbeMessage`], [`SbeGroupLimits`],
   [`SbeRepeatingGroup`], [`SbeGroupEntry`], [`SbeRepeatingGroupIter`],
   [`SbeDecodeError`]
+- Exact CME channel profile: [`CmeMdpChannel310BookProfile`],
+  [`CmeMdpBookTemplate`], [`CmeMdpProfileError`]
 - CME MDP packet boundary: [`CmeMdpUdpPacket`], [`CmeMdpMessageIter`],
   [`CmeMdpArbitrator`], [`CmeMdpPacketObservation`],
   [`CmeMdpSequenceError`], [`CmeMdpDecodeError`]
@@ -154,6 +156,25 @@ schema/template identity and block lengths without allocating. It deliberately
 does not embed CME template identifiers, channel sequence rules, timestamp
 semantics, instrument mappings, or recovery behavior: those belong to a
 versioned venue profile that can cite its exact schema and transport evidence.
+
+The additive [`CmeMdpChannel310BookProfile`] binds the first CME profile to
+the current official channel-310 contract: CME MDP Premium, CME Globex
+Equity Futures including E-mini S&P 500 futures, core schema identifier 1,
+schema version 13, and little-endian SBE. It recognizes only the documented
+combined MBOFD/MBP template 46 and MBOFD-only template 47. It validates those
+identifiers and the caller-supplied minimum root block length before a host
+applies an update to [`CmeMdpMbpBook`], instrument sequencing, or recovery
+state.
+
+The minimum block length is deliberately supplied by the host from the exact
+CME `templates.xml` selected for its environment. CME documents appended
+schema extensions that can increase a root or group block while retaining a
+template identifier; embedding an unverified length in this crate would make
+schema drift look valid. The profile therefore checks the invariant minimum,
+the message body's actual bound, and the exact schema version, while leaving
+field offsets, signedness, repeating-group interpretation, and variable data
+to the schema-aware decoder layer. Unknown templates fail closed instead of
+being sent to the MBP state machine.
 
 ## New In 0.5.0
 
@@ -332,6 +353,9 @@ Public types:
 - [`SbeRepeatingGroup`]
 - [`SbeGroupEntry`]
 - [`SbeRepeatingGroupIter`]
+- [`CmeMdpBookTemplate`]
+- [`CmeMdpProfileError`]
+- [`CmeMdpChannel310BookProfile`]
 - [`CmeMdpDecodeError`]
 - [`CmeMdpUdpPacket`]
 - [`CmeMdpMessageIter`]
@@ -436,6 +460,10 @@ Public functions and methods:
 - [`SbeGroupLimits::new`], `max_entries`, `max_total_bytes`
 - [`SbeRepeatingGroup::decode`], `block_length`, `len`, `is_empty`, `entries`
 - [`SbeGroupEntry::index`], `bytes`
+- [`CmeMdpBookTemplate::from_template_id`], `template_id`
+- [`CmeMdpChannel310BookProfile::new`], `channel_id`, `schema_id`,
+  `schema_version`, `byte_order`, `template`, `validate_header`,
+  `validate_message`
 - [`CmeMdpUdpPacket::decode`], `sequence`, `sending_time_ns`, `message_bytes`,
   `messages`
 - [`CmeMdpMessageIter::remaining_bytes`], `is_empty`, `next`
