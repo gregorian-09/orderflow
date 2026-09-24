@@ -1490,6 +1490,155 @@ that the current canonical state cannot be trusted without repair. `mark_live`
 exists for feeds whose first trusted boundary is supplied by the transport
 itself, and must not be used to hide a gap.
 
+### Range-based REST snapshot recovery
+
+Some WebSocket venues do not publish one scalar sequence number per message.
+Instead, an update carries an inclusive range: the first identifier commonly
+appears as `U` and the final identifier as `u`. The range means that the update
+represents every provider sequence from its first identifier through its final
+identifier, even when the payload contains only the net book changes needed by
+the venue's protocol. Treating the final identifier as a scalar without
+checking the first identifier can incorrectly accept a gap hidden inside a
+multi-sequence update.
+
+[`UpdateRange`] is the value object used to preserve both boundaries. It
+rejects a reversed range at construction, exposes constant-time accessors, and
+does not copy the provider payload. A range is metadata; the caller still owns
+the decoded bids, asks, trades, or other application data associated with it.
+
+[`RestSnapshotRecovery`] composes this range metadata with the existing
+[`RecoveryController`]. It is designed for the common workflow in which a
+stream is opened first, updates are retained while an HTTP snapshot is
+requested, and the snapshot's final update identifier is then used to
+reconcile the retained stream. The coordinator owns only a sequence tracker,
+the first retained identifier, and a bounded retained-count barrier. It does
+not own an HTTP client, URL, API key, certificate, proxy, JSON parser, or order
+book. This separation is intentional: every venue can supply its own
+authentication and transport policy without forcing an HTTP dependency or
+secret-handling convention into the low-latency adapter crate.
+
+The state machine has two related entry points:
+
+| Method | Intended feed contract | Initial behavior |
+| --- | --- | --- |
+| `observe_incremental(range)` | A REST or other authoritative snapshot is required | Retains a bounded count before the snapshot; reconciles replay after installation |
+| `observe_live_range(range)` | The first delivered range is explicitly authoritative | Starts live at the first range, then applies overlap or contiguous ranges |
+
+The snapshot-backed sequence is deliberately strict:
+
+1. Open the provider stream and retain each decoded incremental payload in
+   caller-owned bounded storage. Call `observe_incremental` with only its
+   range metadata.
+2. Request and authenticate the REST snapshot using the host's HTTP client.
+   Validate the response body, symbol identity, depth limits, numeric fields,
+   and any venue-specific checksum before changing the canonical book.
+3. Compare the snapshot's final update identifier with the first retained
+   stream range. If the snapshot identifier is lower than that range's first
+   identifier, return `SnapshotBehindFirstUpdate` and fetch a newer snapshot.
+   This prevents a stale response from being declared a valid starting point.
+4. Install the validated snapshot into the book owned by the host, then call
+   `install_snapshot(last_update_id)` on the coordinator. The coordinator
+   enters `Replaying` and retains the snapshot boundary.
+5. Feed retained updates back in their original arrival order. A range whose
+   final identifier is already represented by the snapshot returns `Discarded`
+   and must not mutate the book. A range overlapping the next expected
+   identifier returns `Applied` when its first identifier proves continuity.
+6. Call `complete_replay` only after every retained payload has been applied or
+   explicitly discarded. The state then becomes `Live`.
+7. Continue using `observe_incremental` for live updates. A range whose first
+   identifier is after the next expected identifier returns `Gap`; the host
+   must stop book mutation, request a new snapshot, and retain subsequent
+   input within the configured bound.
+
+The central invariant is that the coordinator never advances the canonical
+sequence across an unproven boundary. A range such as `101..=105` can advance
+the boundary from `100` to `105` because its first identifier includes the
+next expected `101`. A range such as `103..=105` cannot advance that same
+boundary because identifiers `101` and `102` are unaccounted for. The first
+case is an overlapping or contiguous update; the second is a gap and requires
+recovery.
+
+```mermaid
+stateDiagram-v2
+    [*] --> AwaitingSnapshot
+    AwaitingSnapshot --> AwaitingSnapshot: observe_incremental / Buffered
+    AwaitingSnapshot --> AwaitingSnapshot: stale snapshot / refetch
+    AwaitingSnapshot --> Replaying: install verified snapshot
+    Replaying --> Replaying: represented range / Discarded
+    Replaying --> Replaying: contiguous or overlapping range / Applied
+    Replaying --> [*]: replay gap / discard candidate
+    Replaying --> Live: complete_replay
+    Live --> Live: contiguous or overlapping range / Applied
+    Live --> GapDetected: missing range / Gap
+    GapDetected --> AwaitingSnapshot: request_snapshot
+    AwaitingSnapshot --> Failed: bounded buffer exhausted
+    Live --> Failed: bounded buffer exhausted
+```
+
+The following example leaves HTTP and book mutation in the host while making
+the ordering contract explicit. The stream payloads are represented by
+comments because `of_adapters` intentionally does not prescribe a JSON or
+REST client.
+
+```rust,ignore
+use std::error::Error;
+
+use of_adapters::{
+    RecoveryState, RestSnapshotRecovery, RestSnapshotRecoveryDecision,
+    SequenceDomain, UpdateRange,
+};
+
+fn reconcile_book() -> Result<(), Box<dyn Error>> {
+    let mut recovery = RestSnapshotRecovery::new(SequenceDomain::Instrument, 1024)?;
+
+    // The host stores decoded payloads in bounded storage. The coordinator
+    // stores only the count and first identifier.
+    recovery.observe_incremental(UpdateRange::new(100, 100)?)?;
+    recovery.observe_incremental(UpdateRange::new(101, 103)?)?;
+
+    // The host fetched and validated a REST body whose lastUpdateId is 101,
+    // then installed that body atomically into its own book.
+    recovery.install_snapshot(101)?;
+    assert_eq!(recovery.state(), RecoveryState::Replaying);
+
+    // The first retained update is already represented by the snapshot.
+    assert!(matches!(
+        recovery.observe_incremental(UpdateRange::new(100, 100)?)?,
+        RestSnapshotRecoveryDecision::Discarded { .. }
+    ));
+
+    // This update overlaps the snapshot boundary and includes the next id.
+    assert!(matches!(
+        recovery.observe_incremental(UpdateRange::new(101, 103)?)?,
+        RestSnapshotRecoveryDecision::Applied { .. }
+    ));
+    recovery.complete_replay()?;
+    assert_eq!(recovery.state(), RecoveryState::Live);
+    Ok(())
+}
+```
+
+For Binance-style streams this follows the provider's documented local-book
+procedure: buffer stream events, fetch a depth snapshot, refetch when its
+`lastUpdateId` is before the first buffered `U`, discard events whose `u` is
+already represented, and require the first applied event to cover
+`lastUpdateId + 1` between its `U` and `u`. The official procedure is described
+in the [Binance WebSocket streams documentation](https://developers.binance.com/en/docs/binance-spot-api-docs/web-socket-streams).
+The built-in Binance convenience adapter currently remains a WebSocket parser
+and continuity monitor; it does not silently perform an HTTP request or claim
+that user credentials, certificates, rate limits, and snapshot installation
+are configured. Applications that need that full path can use this reusable
+coordinator with their own REST client today.
+
+`RestSnapshotRecoveryDecision` is intentionally richer than a boolean.
+`Buffered` means the payload must remain available, `Applied` permits book
+mutation, `Discarded` prevents duplicate mutation during replay, `Duplicate`
+and `OutOfOrder` describe non-advancing live input, `Gap` requires recovery,
+and `Exhausted` means the sequence domain can no longer be advanced safely.
+`RestSnapshotRecoveryError` distinguishes a stale snapshot and replay gap from
+the underlying bounded-controller errors, so an operator can choose refetch,
+reset, or fail-closed behavior without parsing diagnostic strings.
+
 ### `ItchOrderBookRecovery`
 
 `ItchOrderBookRecovery` is the composed control and state boundary for a

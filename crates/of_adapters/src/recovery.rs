@@ -23,6 +23,8 @@ pub enum RecoveryState {
 /// State-machine operation used in an invalid-transition error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecoveryOperation {
+    /// Start a live sequence without a separate snapshot boundary.
+    StartLive,
     /// Mark a known sequence boundary as live without installing a snapshot.
     MarkLive,
     /// Move a detected gap into snapshot-request state.
@@ -35,6 +37,8 @@ pub enum RecoveryOperation {
     ObserveIncremental,
     /// Buffer one incremental while waiting for a snapshot.
     BufferIncremental,
+    /// Discard one buffered incremental already represented by a snapshot.
+    DiscardReplay,
 }
 
 /// Configuration or transition failure from [`RecoveryController`].
@@ -60,6 +64,8 @@ pub enum RecoveryError {
         /// Number of incrementals still expected from the caller.
         buffered: usize,
     },
+    /// No buffered incremental is available to discard during replay.
+    NoBufferedReplay,
 }
 
 impl fmt::Display for RecoveryError {
@@ -86,6 +92,7 @@ impl fmt::Display for RecoveryError {
                     "recovery replay still has {buffered} buffered incrementals"
                 )
             }
+            Self::NoBufferedReplay => write!(f, "recovery replay has no buffered incremental"),
         }
     }
 }
@@ -218,6 +225,25 @@ impl RecoveryController {
         Ok(())
     }
 
+    /// Starts a live sequence whose first observed incremental is authoritative.
+    ///
+    /// This is the range-recovery counterpart to [`Self::mark_live`]. It is
+    /// useful for feeds that do not expose a separate REST or binary snapshot:
+    /// the caller enters live mode first, then passes the first range to
+    /// `observe_incremental`. It is rejected after buffering or once a live
+    /// boundary already exists.
+    pub fn start_live(&mut self) -> Result<(), RecoveryError> {
+        if self.state != RecoveryState::AwaitingSnapshot || self.buffered_incrementals != 0 {
+            return Err(RecoveryError::InvalidTransition {
+                state: self.state,
+                operation: RecoveryOperation::StartLive,
+            });
+        }
+        self.tracker.reset();
+        self.state = RecoveryState::Live;
+        Ok(())
+    }
+
     /// Moves a detected gap into the snapshot-waiting state.
     pub fn request_snapshot(&mut self) -> Result<(), RecoveryError> {
         match self.state {
@@ -266,6 +292,26 @@ impl RecoveryController {
         Ok(())
     }
 
+    /// Marks one caller-retained incremental as discarded during replay.
+    ///
+    /// A snapshot may already represent a buffered update. The caller must
+    /// discard that payload rather than feed it to the book, then call this
+    /// method so the bounded replay barrier can reach zero. Payload ownership
+    /// remains with the caller.
+    pub fn discard_replayed(&mut self) -> Result<(), RecoveryError> {
+        if self.state != RecoveryState::Replaying {
+            return Err(RecoveryError::InvalidTransition {
+                state: self.state,
+                operation: RecoveryOperation::DiscardReplay,
+            });
+        }
+        if self.buffered_incrementals == 0 {
+            return Err(RecoveryError::NoBufferedReplay);
+        }
+        self.buffered_incrementals -= 1;
+        Ok(())
+    }
+
     /// Observes one incremental and either applies, buffers, or flags it.
     pub fn observe_incremental(
         &mut self,
@@ -277,6 +323,53 @@ impl RecoveryController {
             }
             RecoveryState::Live | RecoveryState::Replaying => {
                 let observation = self.tracker.observe(sequence);
+                match observation {
+                    SequenceObservation::First { .. } | SequenceObservation::Next { .. } => {
+                        if self.state == RecoveryState::Replaying {
+                            self.buffered_incrementals =
+                                self.buffered_incrementals.saturating_sub(1);
+                        }
+                        Ok(RecoveryDecision::Applied(observation))
+                    }
+                    SequenceObservation::Duplicate { last } => {
+                        Ok(RecoveryDecision::Duplicate { last })
+                    }
+                    SequenceObservation::Gap { expected, received } => {
+                        self.state = RecoveryState::GapDetected;
+                        let buffered = self.reserve_buffered_incremental(received)?;
+                        Ok(RecoveryDecision::Gap {
+                            expected,
+                            received,
+                            buffered,
+                        })
+                    }
+                    SequenceObservation::OutOfOrder { last, received } => {
+                        Ok(RecoveryDecision::OutOfOrder { last, received })
+                    }
+                    SequenceObservation::Exhausted { last, received } => {
+                        self.state = RecoveryState::Failed;
+                        Ok(RecoveryDecision::Exhausted { last, received })
+                    }
+                }
+            }
+            state => Err(RecoveryError::InvalidTransition {
+                state,
+                operation: RecoveryOperation::ObserveIncremental,
+            }),
+        }
+    }
+
+    pub(crate) fn observe_range(
+        &mut self,
+        first: u64,
+        last: u64,
+    ) -> Result<RecoveryDecision, RecoveryError> {
+        match self.state {
+            RecoveryState::AwaitingSnapshot | RecoveryState::GapDetected => {
+                self.buffer_incremental(last)
+            }
+            RecoveryState::Live | RecoveryState::Replaying => {
+                let observation = self.tracker.observe_range(first, last);
                 match observation {
                     SequenceObservation::First { .. } | SequenceObservation::Next { .. } => {
                         if self.state == RecoveryState::Replaying {

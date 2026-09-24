@@ -140,6 +140,41 @@ impl SequenceTracker {
         }
         observation
     }
+
+    pub(crate) fn observe_range(&mut self, first: u64, last: u64) -> SequenceObservation {
+        let observation = match self.last {
+            None => SequenceObservation::First { received: last },
+            Some(previous) if previous == u64::MAX => SequenceObservation::Exhausted {
+                last: previous,
+                received: last,
+            },
+            Some(previous) if last <= previous => {
+                if last == previous {
+                    SequenceObservation::Duplicate { last: previous }
+                } else {
+                    SequenceObservation::OutOfOrder {
+                        last: previous,
+                        received: last,
+                    }
+                }
+            }
+            Some(previous) => {
+                let expected = previous + 1;
+                if first <= expected {
+                    SequenceObservation::Next { received: last }
+                } else {
+                    SequenceObservation::Gap {
+                        expected,
+                        received: first,
+                    }
+                }
+            }
+        };
+        if observation.is_contiguous() {
+            self.last = Some(last);
+        }
+        observation
+    }
 }
 
 #[cfg(test)]

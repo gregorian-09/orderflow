@@ -27,6 +27,8 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
   [`parse_fixed_point`], [`format_fixed_point`]
 - Recovery: [`RecoveryController`], [`RecoveryState`],
   [`RecoveryDecision`], [`RecoveryError`]
+- Range-based snapshot recovery: [`UpdateRange`], [`RestSnapshotRecovery`],
+  [`RestSnapshotRecoveryDecision`], [`RestSnapshotRecoveryError`]
 - Optional Nasdaq recovery composition: `ItchOrderBookRecovery`,
   `ItchOrderBookRecoveryDecision`, and `ItchOrderBookRecoveryError`
 - Sequence foundation: [`SequenceDomain`], [`SequenceTracker`],
@@ -55,6 +57,24 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
 - Optional composed Nasdaq profile: `NasdaqItchMoldUdp64Profile`,
   `ItchMoldUdp64Event`, `ItchMoldUdp64MessageEvent`,
   `ItchMoldUdp64ProfileError`, `on_datagram_projected`, `on_packet_projected`
+
+## Unreleased
+
+The adapter foundation now includes a reusable range-aware recovery contract
+for feeds that publish an authoritative REST or HTTP snapshot beside a
+WebSocket incremental stream. [`RestSnapshotRecovery`] validates inclusive
+update ranges, rejects a snapshot that is older than the first retained
+incremental, distinguishes snapshot-covered updates from applicable overlap,
+and keeps replay bounded without taking ownership of HTTP, TLS, credentials,
+decoded payloads, or the order book. The existing Binance depth classifier
+uses the same range semantics while retaining its public adapter behavior.
+
+The contract intentionally does not add an HTTP client dependency. A venue
+adapter or application supplies its own authenticated request implementation,
+decodes the response, validates the venue's snapshot body, and passes only the
+trusted `last_update_id` into the coordinator. This keeps certificates,
+proxies, rate limits, endpoint-specific headers, and deployment policy under
+the user's control.
 
 ## New In 0.5.0
 
@@ -100,6 +120,12 @@ What changes for adapter authors:
 - snapshot/incremental profiles can use [`RecoveryController`] to make the
   initial snapshot barrier, gap detection, bounded buffering, replay, and
   live-readiness transition explicit.
+- REST/WebSocket profiles can use [`UpdateRange`] and
+  [`RestSnapshotRecovery`] when one incremental carries a first and final
+  update identifier. A snapshot is accepted only when it is not older than the
+  first retained range; ranges already represented by that snapshot are
+  returned as `Discarded`, overlapping ranges are applied through the shared
+  sequence controller, and replay gaps remain fail-closed.
 - Nasdaq order-book hosts can use `ItchOrderBookRecovery` to compose that
   barrier with the fixed-capacity order table. Sequence state commits only
   after a valid book transition, and snapshot installation validates both
@@ -229,6 +255,11 @@ Public types:
 - [`RecoveryOperation`]
 - [`RecoveryDecision`]
 - [`RecoveryError`]
+- [`UpdateRange`]
+- [`UpdateRangeError`]
+- [`RestSnapshotRecovery`]
+- [`RestSnapshotRecoveryDecision`]
+- [`RestSnapshotRecoveryError`]
 - [`MockAdapter`]
 
 Public functions and methods:
@@ -270,6 +301,13 @@ Public functions and methods:
   `on_packet_projected`, `install_order_book_snapshot`, `reset_market_state`,
   `reset_session`
 - `ItchMoldUdp64Event::observation`, `is_data`, `requires_recovery`
+- [`UpdateRange::new`], `first`, `last`, `contains`
+- [`RestSnapshotRecovery::new`], `state`, `domain`, `last_sequence`,
+  `next_expected`, `max_buffered_incrementals`, `buffered_incrementals`,
+  `first_buffered_update_id`, `start_live`, `mark_live`, `request_snapshot`,
+  `observe_incremental`, `observe_live_range`, `install_snapshot`,
+  `complete_replay`, `reset`
+- [`RestSnapshotRecoveryDecision::is_applied`], `range`
 - `encode_soupbintcp_packet`
 - `encode_moldupd64_packet`
 - `encode_moldupd64_control`

@@ -6,7 +6,9 @@ use of_core::{BookAction, BookUpdate, Side, SymbolId, TradePrint};
 use crate::{
     parse_fixed_point, redact_adapter_endpoint, AdapterConfig, AdapterConnectionState,
     AdapterError, AdapterHealth, AdapterOperationalStatus, AdapterResult, AdapterRuntimeMode,
-    FixedPointScale, MarketDataAdapter, RawEvent, SubscribeReq, TextWebSocket, TimestampUnit,
+    FixedPointScale, MarketDataAdapter, RawEvent, RestSnapshotRecovery,
+    RestSnapshotRecoveryDecision, SequenceDomain, SubscribeReq, TextWebSocket, TimestampUnit,
+    UpdateRange,
 };
 
 const PRICE_SCALE: i64 = 1_000_000;
@@ -14,19 +16,27 @@ const PRICE_DECIMAL_PLACES: u8 = 6;
 const SIZE_DECIMAL_PLACES: u8 = 3;
 const REPLAY_RECV_TS_NS: u64 = 0;
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 struct BinanceDepthState {
-    last_update_id: Option<u64>,
+    recovery: RestSnapshotRecovery,
 }
 
 impl BinanceDepthState {
+    fn last_update_id(&self) -> Option<u64> {
+        self.recovery.last_sequence()
+    }
+
     fn classify(
         &mut self,
         first_update_id: u64,
         final_update_id: u64,
         previous_update_id: Option<u64>,
     ) -> BinanceDepthDecision {
-        let last = self.last_update_id;
+        let range = match UpdateRange::new(first_update_id, final_update_id) {
+            Ok(range) => range,
+            Err(_) => return BinanceDepthDecision::InvalidRange,
+        };
+        let last = self.last_update_id();
         if let Some(last_update_id) = last {
             if final_update_id <= last_update_id {
                 return BinanceDepthDecision::Duplicate;
@@ -35,15 +45,34 @@ impl BinanceDepthState {
                 if previous_update_id != last_update_id {
                     return BinanceDepthDecision::Gap;
                 }
-            } else if first_update_id <= last_update_id {
-                self.last_update_id = Some(final_update_id);
-                return BinanceDepthDecision::ApplyOutOfOrder;
-            } else if first_update_id > last_update_id.saturating_add(1) {
-                return BinanceDepthDecision::Gap;
             }
         }
-        self.last_update_id = Some(final_update_id);
-        BinanceDepthDecision::Apply
+        match self.recovery.observe_live_range(range) {
+            Ok(RestSnapshotRecoveryDecision::Applied { .. })
+                if last.is_some_and(|last| first_update_id < last.saturating_add(1)) =>
+            {
+                BinanceDepthDecision::ApplyOutOfOrder
+            }
+            Ok(RestSnapshotRecoveryDecision::Applied { .. }) => BinanceDepthDecision::Apply,
+            Ok(RestSnapshotRecoveryDecision::Duplicate { .. })
+            | Ok(RestSnapshotRecoveryDecision::Discarded { .. }) => BinanceDepthDecision::Duplicate,
+            Ok(RestSnapshotRecoveryDecision::OutOfOrder { .. }) => {
+                BinanceDepthDecision::ApplyOutOfOrder
+            }
+            Ok(RestSnapshotRecoveryDecision::Gap { .. })
+            | Ok(RestSnapshotRecoveryDecision::Exhausted { .. })
+            | Ok(RestSnapshotRecoveryDecision::Buffered { .. })
+            | Err(_) => BinanceDepthDecision::Gap,
+        }
+    }
+}
+
+impl Default for BinanceDepthState {
+    fn default() -> Self {
+        Self {
+            recovery: RestSnapshotRecovery::new(SequenceDomain::Instrument, 1)
+                .expect("non-zero Binance depth recovery capacity"),
+        }
     }
 }
 
@@ -53,6 +82,7 @@ enum BinanceDepthDecision {
     ApplyOutOfOrder,
     Duplicate,
     Gap,
+    InvalidRange,
 }
 
 /// Resolved Binance adapter configuration.
@@ -451,7 +481,7 @@ impl BinanceAdapter {
                     self.duplicate_depth_updates = self.duplicate_depth_updates.saturating_add(1);
                     return;
                 }
-                BinanceDepthDecision::Gap => {
+                BinanceDepthDecision::Gap | BinanceDepthDecision::InvalidRange => {
                     self.gap_count = self.gap_count.saturating_add(1);
                     self.snapshot_rebuild_count = self.snapshot_rebuild_count.saturating_add(1);
                     self.degraded = true;
@@ -1006,8 +1036,8 @@ fn format_depth_update_ids(depth_state: &HashMap<SymbolId, BinanceDepthState>) -
         .iter()
         .filter_map(|(symbol, state)| {
             state
-                .last_update_id
-                .map(|last| format!("{}:{}", symbol.symbol, last))
+                .last_update_id()
+                .map(|last| format!("{}:{last}", symbol.symbol))
         })
         .collect::<Vec<_>>();
     entries.sort_unstable();
@@ -1124,23 +1154,26 @@ mod tests {
     #[test]
     fn formats_depth_update_ids_deterministically() {
         let mut depth_state = HashMap::new();
+        let mut eth_state = BinanceDepthState::default();
+        assert_eq!(
+            eth_state.classify(42, 42, None),
+            BinanceDepthDecision::Apply
+        );
         depth_state.insert(
             SymbolId {
                 venue: "BINANCE".to_string(),
                 symbol: "ETHUSDT".to_string(),
             },
-            BinanceDepthState {
-                last_update_id: Some(42),
-            },
+            eth_state,
         );
+        let mut btc_state = BinanceDepthState::default();
+        assert_eq!(btc_state.classify(7, 7, None), BinanceDepthDecision::Apply);
         depth_state.insert(
             SymbolId {
                 venue: "BINANCE".to_string(),
                 symbol: "BTCUSDT".to_string(),
             },
-            BinanceDepthState {
-                last_update_id: Some(7),
-            },
+            btc_state,
         );
 
         assert_eq!(

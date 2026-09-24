@@ -48,6 +48,8 @@ mod normalization;
 mod profile;
 #[path = "recovery.rs"]
 mod recovery;
+#[path = "rest_snapshot.rs"]
+mod rest_snapshot;
 #[path = "sequence.rs"]
 mod sequence;
 #[cfg(feature = "soupbintcp")]
@@ -85,6 +87,7 @@ pub use mock::*;
 pub use normalization::*;
 pub use profile::*;
 pub use recovery::*;
+pub use rest_snapshot::*;
 pub use sequence::*;
 pub use status::*;
 #[cfg(any(feature = "binance", feature = "rithmic"))]
