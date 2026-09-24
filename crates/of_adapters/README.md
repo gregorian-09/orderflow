@@ -22,6 +22,10 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
 - CME instrument sequencing: [`CmeMdpInstrumentSequenceTable`],
   [`CmeMdpInstrumentSequenceObservation`],
   [`CmeMdpInstrumentSequenceError`]
+- CME instrument definitions: [`CmeMdpInstrumentDefinition`],
+  [`CmeMdpInstrumentDefinitionAction`], [`CmeMdpInstrumentDefinitionApply`],
+  [`CmeMdpInstrumentDefinitionTable`],
+  [`CmeMdpInstrumentDefinitionError`]
 - CME aggregate book state: [`CmeMdpMbpBook`], [`CmeMdpMbpLevel`],
   [`CmeMdpMbpUpdate`], [`CmeMdpMbpUpdateAction`], [`CmeMdpMbpApply`],
   [`CmeMdpMbpBookError`]
@@ -116,6 +120,15 @@ The additive [`CmeMdpInstrumentSequenceTable`] tracks tag 83 `RptSeq` per CME
 and instrument-level continuity separate, marks one instrument as awaiting
 recovery after a gap, and exposes an explicit boundary reset. Its normal path
 does not allocate, lock, or retain message payloads.
+
+The additive [`CmeMdpInstrumentDefinitionTable`] stores the validated scalar
+reference data needed to configure one CME instrument's book. It indexes
+`SecurityID` in fixed caller-owned storage and retains `ApplID`,
+`MarketSegmentID`, `MarketDepth`, `LastUpdateTime`, and raw
+`MDSecurityTradingStatus`. It rejects stale updates and changed definitions
+that share a timestamp, so a delayed replay cannot silently replace newer
+reference data. Variable-length symbol text, SBE decoding, channel selection,
+and the policy that interprets trading status remain in the venue profile.
 
 The additive [`CmeMdpMbpBook`] applies already-decoded CME Market by Price
 updates to one instrument. Its compile-time storage capacity bounds memory,
@@ -328,6 +341,11 @@ Public types:
 - [`CmeMdpInstrumentSequenceError`]
 - [`CmeMdpInstrumentSequenceObservation`]
 - [`CmeMdpInstrumentSequenceTable`]
+- [`CmeMdpInstrumentDefinitionAction`]
+- [`CmeMdpInstrumentDefinition`]
+- [`CmeMdpInstrumentDefinitionApply`]
+- [`CmeMdpInstrumentDefinitionError`]
+- [`CmeMdpInstrumentDefinitionTable`]
 - [`CmeMdpMbpSide`]
 - [`CmeMdpMbpUpdateAction`]
 - [`CmeMdpMbpLevel`]
@@ -427,6 +445,10 @@ Public functions and methods:
 - [`CmeMdpInstrumentSequenceTable::new`], `capacity`, `len`, `is_empty`,
   `observe`, `reset_after_recovery`, `last_sequence`, `recovery_required`,
   `remove`, `reset`
+- [`CmeMdpInstrumentDefinitionAction::from_wire`], `wire_value`
+- [`CmeMdpInstrumentDefinition::new`]
+- [`CmeMdpInstrumentDefinitionTable::new`], `capacity`, `len`, `is_empty`,
+  `get`, `contains`, `iter`, `apply`, `remove`, `reset`
 - [`CmeMdpMbpUpdateAction::from_wire`], `wire_value`
 - [`CmeMdpMbpLevel::new`]
 - [`CmeMdpMbpUpdate::new`]
@@ -706,6 +728,73 @@ decode the exact template fields, validate `SecurityID`, apply the correct
 and keep channel readiness separate from instrument readiness. That separation
 is what prevents a packet-level duplicate filter from silently masking an
 instrument-level hole.
+
+## CME Instrument Definition State
+
+[`CmeMdpInstrumentDefinitionTable`] is the reference-data boundary that sits
+between a decoded CME Security Definition message and the MBP book. A
+Security Definition identifies the instrument and its channel context; it is
+not optional metadata. The profile needs its `MarketDepth` tag 264 to size the
+active book, its `SecurityID` tag 48 to bind updates, and its `LastUpdateTime`
+tag 779 to reject delayed reference-data changes.
+
+The table stores only fixed-width scalar values. `CmeMdpInstrumentDefinition`
+contains `ApplID` tag 1180, `MarketSegmentID` tag 1300, `MarketDepth` tag 264,
+`LastUpdateTime` tag 779, and raw `MDSecurityTradingStatus` tag 1682 in
+addition to `SecurityID`. It does not store the variable-length symbol or
+security-group fields from an SBE message. A profile should keep those fields
+in its own bounded mapping and must not assume that a symbol string is a
+permanent identity across trade dates.
+
+`CmeMdpInstrumentDefinitionAction::Initial` is used for an instrument replay
+or snapshot. `Modify` and `Delete` correspond to CME `SecurityUpdateAction`
+bytes `M` and `D`. `apply` validates the definition before mutating the open-
+addressed table. A strictly older tag 779 update returns `StaleUpdate`. A
+different definition with the same timestamp returns `AmbiguousUpdate` because
+the feed does not provide a deterministic ordering for those two values. An
+identical same-timestamp value is an idempotent `Duplicate`.
+
+```mermaid
+flowchart LR
+    Wire[Decoded CME Security Definition] --> Validate[Validate exact profile fields]
+    Validate --> Definition[CmeMdpInstrumentDefinition]
+    Definition --> Table[CmeMdpInstrumentDefinitionTable]
+    Action{Initial / Modify / Delete} --> Table
+    Table -->|Inserted or Updated| BookConfig[Configure MBP depth and identity]
+    Table -->|Duplicate| Ignore[Keep existing definition]
+    Table -->|Stale or Ambiguous| Reject[Fail closed]
+    Table -->|Deleted| Retire[Retire instrument state]
+```
+
+```rust
+use of_adapters::{
+    CmeMdpInstrumentDefinition, CmeMdpInstrumentDefinitionAction,
+    CmeMdpInstrumentDefinitionApply, CmeMdpInstrumentDefinitionTable,
+};
+
+let mut definitions = CmeMdpInstrumentDefinitionTable::<1024>::new()?;
+let definition = CmeMdpInstrumentDefinition::new(
+    12345, // SecurityID 48
+    7,     // ApplID 1180
+    2,     // MarketSegmentID 1300
+    10,    // MarketDepth 264
+    1_700_000_000_000_000_000, // LastUpdateTime 779
+    17,    // MDSecurityTradingStatus 1682: profile-defined value
+)?;
+assert_eq!(
+    definitions.apply(CmeMdpInstrumentDefinitionAction::Initial, definition)?,
+    CmeMdpInstrumentDefinitionApply::Inserted
+);
+assert_eq!(definitions.get(12345).map(|value| value.market_depth), Some(10));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+This table does not select a CME channel, download `config.xml`, decode the
+SBE `MDInstrumentDefinitionFuture` or option templates, or declare an
+instrument tradable. Those are exact profile and deployment responsibilities.
+The table provides the reusable, bounded state primitive that lets those
+profiles make the book configuration explicit without adding a hash map or
+allocation to the feed path.
 
 ## CME Market by Price state
 

@@ -103,6 +103,11 @@ normalized `BookUpdate` and `TradePrint` events.
 | `CmeMdpInstrumentSequenceError` | enum | Instrument sequence table capacity error |
 | `CmeMdpInstrumentSequenceObservation` | enum | Per-instrument `RptSeq` classification |
 | `CmeMdpInstrumentSequenceTable` | struct | Fixed-capacity instrument sequence state |
+| `CmeMdpInstrumentDefinitionAction` | enum | Initial, modify, or delete definition action |
+| `CmeMdpInstrumentDefinition` | struct | Validated scalar CME instrument reference data |
+| `CmeMdpInstrumentDefinitionApply` | enum | Definition table mutation outcome |
+| `CmeMdpInstrumentDefinitionError` | enum | Stale, ambiguous, missing, or capacity failure |
+| `CmeMdpInstrumentDefinitionTable` | struct | Fixed-capacity `SecurityID` reference-data table |
 | `CmeMdpMbpSide` | enum | Aggregate bid or offer side |
 | `CmeMdpMbpUpdateAction` | enum | CME MBP New/Change/Delete/Overlay action |
 | `CmeMdpMbpLevel` | struct | Aggregate price, quantity, and order count |
@@ -667,6 +672,108 @@ store, or a complete CME adapter. CME documents that implied and multiple-depth
 books should be maintained separately and merged only by a profile that knows
 the product's eligibility and update rules. Keeping those state machines
 separate avoids applying implied-book semantics to ordinary MBP instruments.
+
+## CME Instrument Definition State
+
+`CmeMdpInstrumentDefinitionTable` is the reference-data boundary between a
+decoded CME Security Definition message and the MBP state owner. A
+Security Definition identifies the instrument and gives the profile the
+`MarketDepth` tag 264 needed to configure its active book. It also carries
+channel and lifecycle facts that must be checked before a profile treats an
+incremental update as applicable.
+
+### Definition fields
+
+`CmeMdpInstrumentDefinition` intentionally contains only fixed-width scalar
+fields. The exact SBE template decoder creates it after validating the message:
+
+| Field | CME tag | Meaning |
+| --- | ---: | --- |
+| `security_id` | 48 | Instrument identity within the profile's `SecurityIDSource` scope |
+| `appl_id` | 1180 | Channel/application identifier from the definition |
+| `market_segment_id` | 1300 | Market segment containing the instrument |
+| `market_depth` | 264 | Number of MBP levels advertised for this instrument |
+| `last_update_time_ns` | 779 | UTC reference-data update time in nanoseconds |
+| `trading_status` | 1682 | Raw `MDSecurityTradingStatus`, interpreted by the profile |
+
+The table does not store variable-length symbol, security-group, asset, or
+product text. Those fields have profile-specific widths and identity rules;
+the host should keep them in a separate bounded mapping and should not assume
+that a symbol string is permanent across trade dates. A book's compile-time
+storage ceiling is also separate from `market_depth`: the definition says how
+many levels the instrument publishes, while `CmeMdpMbpBook::<CAPACITY>` says
+how much memory the host is willing to reserve. The profile must reject a
+definition whose advertised depth exceeds that book capacity before
+constructing book state.
+
+### Definition actions and ordering
+
+`CmeMdpInstrumentDefinitionAction::Initial` represents a replay or snapshot
+definition. `Modify` and `Delete` map to CME `SecurityUpdateAction` bytes `M`
+and `D`. `from_wire` returns `None` for all other bytes so a profile cannot
+silently treat an unknown action as a modification. `wire_value` returns no
+byte for `Initial` because replay definitions have no incremental action.
+
+`CmeMdpInstrumentDefinitionTable` uses fixed-capacity open addressing keyed by
+`security_id`. The normal lookup and update path performs no allocation or
+locking. An update is validated before the slot changes:
+
+| Condition | Result | State effect |
+| --- | --- | --- |
+| Initial definition has no existing key | `Inserted` | New definition is stored |
+| Same definition and same tag 779 | `Duplicate` | Existing definition remains |
+| Different definition with newer tag 779 | `Updated` | Previous value is returned for audit |
+| Different definition with the same tag 779 | `AmbiguousUpdate` | No mutation; host must resolve the profile conflict |
+| Any definition with older tag 779 | `StaleUpdate` | No mutation |
+| Modify/Delete with no key | `MissingDefinition` | No mutation |
+| New key with no free slot | `CapacityExceeded` | No mutation |
+
+Delete accepts a timestamp at or after the stored timestamp, removes the
+definition, and returns the removed value. `remove` is a local lifecycle
+operation for session resets or explicit instrument retirement and does not
+pretend to be an exchange update.
+
+```mermaid
+flowchart LR
+    Wire[Decoded Security Definition] --> Validate[Exact profile validation]
+    Validate --> Value[CmeMdpInstrumentDefinition]
+    Value --> Table[CmeMdpInstrumentDefinitionTable]
+    Action{Initial / Modify / Delete} --> Table
+    Table -->|Inserted or Updated| Configure[Configure symbol and MBP state]
+    Table -->|Duplicate| Keep[Keep current definition]
+    Table -->|Stale or Ambiguous| Reject[Fail closed]
+    Table -->|Deleted| Retire[Retire instrument state]
+```
+
+```rust
+use of_adapters::{
+    CmeMdpInstrumentDefinition, CmeMdpInstrumentDefinitionAction,
+    CmeMdpInstrumentDefinitionApply, CmeMdpInstrumentDefinitionTable,
+};
+
+let mut definitions = CmeMdpInstrumentDefinitionTable::<1024>::new()?;
+let definition = CmeMdpInstrumentDefinition::new(
+    12345, // SecurityID 48
+    7,     // ApplID 1180
+    2,     // MarketSegmentID 1300
+    10,    // MarketDepth 264
+    1_700_000_000_000_000_000, // LastUpdateTime 779
+    17,    // MDSecurityTradingStatus 1682
+)?;
+assert_eq!(
+    definitions.apply(CmeMdpInstrumentDefinitionAction::Initial, definition)?,
+    CmeMdpInstrumentDefinitionApply::Inserted
+);
+assert_eq!(definitions.get(12345).map(|value| value.market_depth), Some(10));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+This is a reusable reference-data state primitive, not a complete CME
+Security Definition profile. It does not select a channel, download
+`config.xml`, decode the `MDInstrumentDefinitionFuture` or option templates,
+or decide that an instrument is tradable. Those decisions depend on the exact
+channel, schema version, product family, and deployment policy selected by the
+host.
 
 ## CME MBP Snapshot And Incremental Recovery
 
