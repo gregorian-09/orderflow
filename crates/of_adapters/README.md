@@ -22,6 +22,9 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
 - CME instrument sequencing: [`CmeMdpInstrumentSequenceTable`],
   [`CmeMdpInstrumentSequenceObservation`],
   [`CmeMdpInstrumentSequenceError`]
+- CME aggregate book state: [`CmeMdpMbpBook`], [`CmeMdpMbpLevel`],
+  [`CmeMdpMbpUpdate`], [`CmeMdpMbpUpdateAction`], [`CmeMdpMbpApply`],
+  [`CmeMdpMbpBookError`]
 - Framing: [`LengthPrefixedFramer`], [`LengthPrefixedFrame`],
   [`FramingError`]
 - Optional SoupBinTCP profile: `SoupBinTcpFramer`, `SoupBinTcpPacket`,
@@ -110,6 +113,15 @@ The additive [`CmeMdpInstrumentSequenceTable`] tracks tag 83 `RptSeq` per CME
 and instrument-level continuity separate, marks one instrument as awaiting
 recovery after a gap, and exposes an explicit boundary reset. Its normal path
 does not allocate, lock, or retain message payloads.
+
+The additive [`CmeMdpMbpBook`] applies already-decoded CME Market by Price
+updates to one instrument. Its compile-time storage capacity bounds memory,
+while the runtime depth represents tag 264 `MarketDepth` from that instrument's
+Security Definition. It validates the four documented `MDUpdateAction` values,
+keeps bids descending and offers ascending, shifts levels for New/Delete, and
+installs snapshots only after validating the complete candidate. It does not
+decode SBE templates or infer whether a price level is an implied book; those
+decisions remain in the exact CME profile.
 
 The shared SBE layer now provides [`SbeMessageHeader`] and [`SbeMessage`] for
 borrowed eight-byte-header frames, an explicit two-byte size-prefix decoder,
@@ -305,6 +317,13 @@ Public types:
 - [`CmeMdpInstrumentSequenceError`]
 - [`CmeMdpInstrumentSequenceObservation`]
 - [`CmeMdpInstrumentSequenceTable`]
+- [`CmeMdpMbpSide`]
+- [`CmeMdpMbpUpdateAction`]
+- [`CmeMdpMbpLevel`]
+- [`CmeMdpMbpUpdate`]
+- [`CmeMdpMbpApply`]
+- [`CmeMdpMbpBookError`]
+- [`CmeMdpMbpBook`]
 - [`TimestampUnit`]
 - [`TimestampConversionError`]
 - [`FixedPointScale`]
@@ -391,6 +410,12 @@ Public functions and methods:
 - [`CmeMdpInstrumentSequenceTable::new`], `capacity`, `len`, `is_empty`,
   `observe`, `reset_after_recovery`, `last_sequence`, `recovery_required`,
   `remove`, `reset`
+- [`CmeMdpMbpUpdateAction::from_wire`], `wire_value`
+- [`CmeMdpMbpLevel::new`]
+- [`CmeMdpMbpUpdate::new`]
+- [`CmeMdpMbpBook::new`], `security_id`, `depth`, `bids`, `offers`, `bid`,
+  `offer`, `best_bid`, `best_offer`, `is_empty`, `apply`, `install_snapshot`,
+  `reset`
 - `encode_soupbintcp_packet`
 - `encode_moldupd64_packet`
 - `encode_moldupd64_control`
@@ -657,6 +682,84 @@ decode the exact template fields, validate `SecurityID`, apply the correct
 and keep channel readiness separate from instrument readiness. That separation
 is what prevents a packet-level duplicate filter from silently masking an
 instrument-level hole.
+
+## CME Market by Price state
+
+CME aggregate Market by Price (MBP) represents each instrument as a bounded
+table of bid and offer price levels. The exchange documents bids in descending
+price order and offers in ascending price order. The number of levels is not a
+universal channel constant: the profile must read tag 264 `MarketDepth` from
+the instrument's Security Definition and construct a book with that depth.
+`CmeMdpMbpBook::<CAPACITY>` makes the memory budget explicit while allowing
+each instrument to use a different depth up to that capacity.
+
+The book consumes a [`CmeMdpMbpUpdate`] after the exact SBE template has been
+decoded. `CmeMdpMbpUpdateAction::from_wire` maps CME tag 279 values `0`, `1`,
+`2`, and `5` to New, Change, Delete, and Overlay. New inserts a price at its
+one-based level and shifts worse levels down, dropping an over-capacity tail.
+Change replaces aggregate quantity and order count at an existing price.
+Delete removes the level and shifts worse levels up. Overlay replaces the
+level in place without shifting. All actions validate instrument identity,
+level bounds, existing prices, duplicate prices, and side-specific ordering
+before mutation.
+
+```mermaid
+flowchart LR
+    Definition[Security Definition tag 264] --> Config[CmeMdpMbpBook depth]
+    Entry[SBE MBP entry] --> Decode[Exact profile decoder]
+    Decode --> Update[CmeMdpMbpUpdate]
+    Update --> Validate[Identity level price and ordering checks]
+    Validate -->|New| ShiftIn[Shift levels down]
+    Validate -->|Change| Replace[Replace quantity and count]
+    Validate -->|Delete| ShiftOut[Remove and shift levels up]
+    Validate -->|Overlay| InPlace[Replace at level]
+    ShiftIn --> State[Bounded bid/offer state]
+    Replace --> State
+    ShiftOut --> State
+    InPlace --> State
+    State --> Snapshot[Book snapshot or normalized events]
+```
+
+`install_snapshot` validates both candidate slices before clearing or writing
+the current book, so an invalid recovery snapshot cannot partially erase a
+trusted book. The method expects bids best-to-worst and offers worst-to-best;
+it does not sort the input because sorting would hide a profile or recovery
+bug and add unpredictable work. `bids`, `offers`, `bid`, `offer`,
+`best_bid`, and `best_offer` are read-only accessors over caller-configured
+fixed storage. The book does not retain SBE bytes, allocate on updates, track
+`RptSeq`, merge implied prices, or claim that a snapshot is ready for trading.
+
+```rust
+use of_adapters::{
+    CmeMdpMbpBook, CmeMdpMbpLevel, CmeMdpMbpSide, CmeMdpMbpUpdate,
+    CmeMdpMbpUpdateAction,
+};
+
+let mut book = CmeMdpMbpBook::<10>::new(12345, 5)?;
+book.install_snapshot(
+    &[CmeMdpMbpLevel::new(100, 20, 2)],
+    &[CmeMdpMbpLevel::new(101, 15, 1)],
+)?;
+book.apply(CmeMdpMbpUpdate::new(
+    12345,
+    CmeMdpMbpSide::Bid,
+    CmeMdpMbpUpdateAction::New,
+    1,
+    CmeMdpMbpLevel::new(1001, 5, 1),
+))?;
+assert_eq!(book.best_bid().map(|level| level.price), Some(1001));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+This is the MBP state boundary, not the complete CME profile. A profile still
+has to decode the selected MDP Core schema and template, classify `MDEntryType`
+including implied books where supported, admit `RptSeq` through
+`CmeMdpInstrumentSequenceTable`, coordinate packet and snapshot sequence
+boundaries, and withhold a ready signal until its recovery policy is complete.
+For instruments with implied functionality, the direct MBP and implied books
+must remain separate until the profile's consolidation policy merges them;
+combining them inside this generic book would silently apply venue-specific
+semantics to every caller.
 
 ## Nasdaq TotalView-ITCH 5.0 Payload Codec
 

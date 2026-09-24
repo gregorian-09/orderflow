@@ -103,6 +103,13 @@ normalized `BookUpdate` and `TradePrint` events.
 | `CmeMdpInstrumentSequenceError` | enum | Instrument sequence table capacity error |
 | `CmeMdpInstrumentSequenceObservation` | enum | Per-instrument `RptSeq` classification |
 | `CmeMdpInstrumentSequenceTable` | struct | Fixed-capacity instrument sequence state |
+| `CmeMdpMbpSide` | enum | Aggregate bid or offer side |
+| `CmeMdpMbpUpdateAction` | enum | CME MBP New/Change/Delete/Overlay action |
+| `CmeMdpMbpLevel` | struct | Aggregate price, quantity, and order count |
+| `CmeMdpMbpUpdate` | struct | Decoded one-instrument MBP level update |
+| `CmeMdpMbpApply` | enum | Result of applying one MBP update |
+| `CmeMdpMbpBookError` | enum | Fail-closed MBP validation error |
+| `CmeMdpMbpBook` | struct | Fixed-capacity per-instrument MBP state |
 | `TimestampUnit` | enum | Wire timestamp unit convertible to canonical nanoseconds |
 | `TimestampConversionError` | enum | Checked timestamp overflow, precision, or component failure |
 | `FixedPointScale` | struct | Validated decimal precision and integer multiplier |
@@ -553,6 +560,107 @@ arbitrator decides whether a channel packet may be considered once; this table
 decides whether one instrument entry inside that packet may advance. A future
 CME profile must require both boundaries before reporting a reconstructed book
 as ready.
+
+### Aggregate Market by Price state
+
+[`CmeMdpMbpBook`] is the bounded state owner for one CME aggregate Market by
+Price instrument. CME documents MBP as summarized quantity and order count at
+each price level. Bids are ordered from highest to lowest price and offers
+from lowest to highest price. The book depth comes from the instrument's
+Security Definition tag 264, so two instruments on the same channel may have
+different depths. The const generic is only the storage ceiling; the `depth`
+passed to `new` is the instrument-specific active limit.
+
+The module accepts decoded values rather than raw SBE bytes. This boundary is
+important: `CmeMdpMbpBook` cannot safely interpret a template it does not know,
+and an SBE field layout must be selected by the exact CME schema/template
+profile first. Once a profile has decoded tag 48 `SecurityID`, tag 269
+`MDEntryType`, tag 270 `MDEntryPx`, tag 271 `MDEntrySize`, tag 279
+`MDUpdateAction`, tag 346 `NumberOfOrders`, and tag 1023 `MDPriceLevel`, it can
+construct a `CmeMdpMbpUpdate` and pass it to `apply`.
+
+| Type | Meaning | Why it exists |
+| --- | --- | --- |
+| `CmeMdpMbpSide` | Bid or offer aggregate book | Prevents a caller from silently applying offer ordering to bids |
+| `CmeMdpMbpUpdateAction` | CME wire action 0, 1, 2, or 5 | Keeps wire conversion explicit and testable |
+| `CmeMdpMbpLevel` | Price, quantity, and order count | Represents one normalized aggregate row without SBE lifetime coupling |
+| `CmeMdpMbpUpdate` | Instrument, side, action, level, and value | Carries the minimum decoded input needed for atomic mutation |
+| `CmeMdpMbpApply` | Insert/change/delete/overlay outcome | Lets a profile audit state transitions without parsing book memory |
+| `CmeMdpMbpBookError` | Identity, bounds, ordering, or snapshot failure | Makes malformed state fail closed rather than silently repair itself |
+| `CmeMdpMbpBook` | Fixed bid/offer arrays for one instrument | Bounds memory and keeps updates allocation-free |
+
+The action semantics are deliberately explicit:
+
+- `New` inserts a new price at the supplied one-based level and shifts levels
+  at that position toward the tail. If the configured depth is full, the
+  final level is evicted and returned in `CmeMdpMbpApply::Inserted`.
+- `Change` updates the quantity and order count of an existing level. The
+  supplied price must match the stored price because a price move is not a
+  quantity change.
+- `Delete` removes the existing level and shifts later levels toward the best
+  price. The supplied price must identify the level being removed.
+- `Overlay` replaces the existing level at its position without shifting
+  neighbors. The profile should use this only when the selected CME template
+  and product semantics define the action that way.
+
+Every action validates the `SecurityID`, one-based level range, existing-level
+requirements, duplicate prices, and side-specific price ordering before any
+array element changes. A failed operation therefore leaves the previous book
+unchanged. A `New` operation cannot create a hole, and a `CmeMdpMbpBook` never
+sorts or truncates caller input implicitly.
+
+```mermaid
+flowchart TD
+    Definition[Security Definition tag 264] --> Book[CmeMdpMbpBook depth]
+    Incremental[Decoded 35=X entry] --> Update[CmeMdpMbpUpdate]
+    Update --> Identity[Validate SecurityID and level]
+    Identity --> Action{MDUpdateAction}
+    Action -->|0 New| Insert[Shift worse levels and insert]
+    Action -->|1 Change| Change[Replace quantity and count]
+    Action -->|2 Delete| Delete[Remove and shift better levels]
+    Action -->|5 Overlay| Overlay[Replace in place]
+    Insert --> State[Fixed bid/offer arrays]
+    Change --> State
+    Delete --> State
+    Overlay --> State
+    State --> Snapshot[Book or canonical event]
+```
+
+`install_snapshot` is the recovery boundary for the book contents. It first
+validates the complete bid and offer slices, including capacity and strict
+ordering, and only then clears and installs them. The method does not accept
+an incomplete or out-of-order snapshot as a “best effort” state. Snapshot
+sequence, `RptSeq`, `LastMsgSeqNumProcessed` tag 369, event timestamps, and
+instrument-definition freshness remain outside the book and must be verified
+by the recovery coordinator.
+
+```rust
+use of_adapters::{
+    CmeMdpMbpBook, CmeMdpMbpLevel, CmeMdpMbpSide, CmeMdpMbpUpdate,
+    CmeMdpMbpUpdateAction,
+};
+
+let mut book = CmeMdpMbpBook::<10>::new(12345, 5)?;
+book.install_snapshot(
+    &[CmeMdpMbpLevel::new(100, 20, 2)],
+    &[CmeMdpMbpLevel::new(101, 15, 1)],
+)?;
+book.apply(CmeMdpMbpUpdate::new(
+    12345,
+    CmeMdpMbpSide::Bid,
+    CmeMdpMbpUpdateAction::New,
+    1,
+    CmeMdpMbpLevel::new(1001, 5, 1),
+))?;
+assert_eq!(book.best_bid().map(|level| level.price), Some(1001));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The book is intentionally not an implied-book consolidator, an MBO order
+store, or a complete CME adapter. CME documents that implied and multiple-depth
+books should be maintained separately and merged only by a profile that knows
+the product's eligibility and update rules. Keeping those state machines
+separate avoids applying implied-book semantics to ordinary MBP instruments.
 
 ## Nasdaq TotalView-ITCH 5.0 Payload Codec
 
