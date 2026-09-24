@@ -112,6 +112,9 @@ normalized `BookUpdate` and `TradePrint` events.
 | `RecoveryError` | enum | Bounded recovery configuration, transition, and replay failures |
 | `RecoveryDecision` | enum | Result of admitting one incremental sequence value |
 | `RecoveryController` | struct | Allocation-free snapshot/incremental recovery state machine |
+| `ItchOrderBookRecoveryError` | enum | Atomic ITCH recovery configuration, snapshot, and transition failure |
+| `ItchOrderBookRecoveryDecision` | enum | Sequence admission and optional displayed-order transition result |
+| `ItchOrderBookRecovery` | struct | Transport-neutral composition of ITCH order state and recovery boundaries |
 | `MockAdapter` | struct | Deterministic in-memory adapter |
 | `create_adapter` | fn | Provider factory |
 | `adapter_descriptors` | fn | Returns all known provider descriptors |
@@ -1486,6 +1489,139 @@ recovery; a gap does move to `GapDetected`, because the missing range proves
 that the current canonical state cannot be trusted without repair. `mark_live`
 exists for feeds whose first trusted boundary is supplied by the transport
 itself, and must not be used to hide a gap.
+
+### `ItchOrderBookRecovery`
+
+`ItchOrderBookRecovery` is the composed control and state boundary for a
+single Nasdaq displayed-order book. It owns one `RecoveryController` and one
+fixed-capacity `ItchOrderBook`; it does not own a socket, TLS stream,
+credential, snapshot endpoint, or payload queue. That division lets a host use
+its existing SoupBinTCP, MoldUDP64, replay, or custom transport while getting
+one explicit rule for sequence and book mutation.
+
+The coordinator matters because accepting a sequence number and applying an
+order transition are separate validations. A message may be correctly framed
+and contiguous but still be semantically invalid: an execution can reference
+an unknown order, a cancellation can exceed displayed shares, or a replace can
+reuse an active reference. `observe_message` admits the sequence into a copied
+controller, applies the message to the order book, and commits the copied
+controller only after the book operation succeeds. An `ItchOrderBookError`
+therefore leaves the last accepted sequence unchanged. This is the central
+atomicity guarantee of the composition layer.
+
+The public result has an intentional distinction between valid messages that
+change displayed state and valid messages that only belong to the sequenced
+feed:
+
+| Result | Book behavior | Sequence behavior | Host responsibility |
+| --- | --- | --- | --- |
+| `Applied { transition: Some(_) }` | A/F/E/C/X/D/U was validated and applied. | Boundary advances. | Project the copied transition if price levels, audit, or analytics need it. |
+| `Applied { transition: None }` | A valid ITCH message such as P/Q/B, directory, or administrative data did not change this order table. | Boundary advances. | Route the message to its trade, directory, or control-plane state machine. |
+| `Buffered { .. }` | Message is not applied. | Pending count increases. | Retain the payload in bounded caller-owned storage. |
+| `Gap { .. }` | Message is not applied. | Controller enters `GapDetected`; pending count increases. | Request provider recovery and retain the message. |
+| `Duplicate` or `OutOfOrder` | Message is not applied. | Boundary is unchanged. | Apply venue-specific duplicate and late-message policy. |
+| `Exhausted` | Message is not applied. | Controller enters `Failed`. | Stop publication and explicitly reset after policy review. |
+
+`ItchOrderBookRecoveryDecision::is_applied` is a small convenience predicate
+for poll loops that need to count accepted feed messages without matching the
+full decision. The decision remains `#[non_exhaustive]`, so callers should use
+wildcard handling when matching it across crate versions.
+
+Snapshot installation is also ordered deliberately. The coordinator first
+checks the recovery transition for `last_sequence`, then validates the entire
+order slice through `ItchOrderBook::install_snapshot`, and only then stores the
+new recovery controller. An invalid snapshot leaves the old book and old
+recovery state intact. The host must verify the provider's snapshot-end marker
+and completeness before calling it; for Nasdaq GLIMPSE, the terminal `G`
+message supplies the TotalView-ITCH sequence represented by the snapshot.
+
+```rust,ignore
+use of_adapters::itch::{
+    ItchAddOrder, ItchHeader, ItchMessage, ItchMessageType,
+};
+use of_adapters::{
+    ItchOrderBookRecovery, ItchOrderBookRecoveryDecision, RecoveryState,
+    SequenceDomain,
+};
+
+fn consume_itch(
+    recovery: &mut ItchOrderBookRecovery,
+    sequence: u64,
+    message: &ItchMessage<'_>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let decision = recovery.observe_message(sequence, message)?;
+    match decision {
+        ItchOrderBookRecoveryDecision::Applied { transition, .. } => {
+            if let Some(transition) = transition {
+                // Send copied before/after state to a price-level projector.
+                let _ = transition;
+            }
+        }
+        ItchOrderBookRecoveryDecision::Buffered { sequence, buffered }
+        | ItchOrderBookRecoveryDecision::Gap {
+            received: sequence,
+            buffered,
+            ..
+        } => {
+            // Store the decoded/raw payload in the host's bounded replay queue.
+            let _ = (sequence, buffered);
+        }
+        ItchOrderBookRecoveryDecision::Duplicate { .. }
+        | ItchOrderBookRecoveryDecision::OutOfOrder { .. }
+        | ItchOrderBookRecoveryDecision::Exhausted { .. } => {}
+    }
+    Ok(())
+}
+
+fn recover() -> Result<(), Box<dyn std::error::Error>> {
+    let mut recovery = ItchOrderBookRecovery::new(
+        SequenceDomain::Channel,
+        1 << 16,
+        4096,
+    )?;
+
+    // A provider-specific reader has verified the complete snapshot and its
+    // terminal boundary before supplying owned orders here.
+    recovery.install_snapshot(10_000, &[])?;
+    assert_eq!(recovery.state(), RecoveryState::Replaying);
+
+    let message = ItchMessage::AddOrder(ItchAddOrder {
+        header: ItchHeader {
+            message_type: ItchMessageType::AddOrder,
+            stock_locate: 1,
+            tracking_number: 7,
+            timestamp_ns: 123,
+        },
+        order_reference_number: 42,
+        buy_sell_indicator: b'B',
+        shares: 100,
+        stock: b"AAPL    ",
+        price: 100_000,
+    });
+    consume_itch(&mut recovery, 10_001, &message)?;
+    recovery.complete_replay()?;
+    assert_eq!(recovery.state(), RecoveryState::Live);
+    Ok(())
+}
+```
+
+`ItchOrderBookRecoveryError` preserves the source of failure through typed
+variants for order-table configuration, recovery transitions, snapshot
+validation, and incremental order-book errors. A recovery buffer overflow
+preserves the controller's `Failed` state so the host can expose the safety
+event and require an explicit reset. A book transition error does the opposite:
+the candidate sequence controller is discarded, preserving the previous
+boundary so the caller can diagnose or replace the bad input without silently
+skipping it.
+
+The coordinator's live path performs no allocation or locking. The recovery
+controller is copied as a small value, the order table is preallocated, and
+the detailed transition contains fixed-width copied fields. Snapshot builders
+may allocate in their explicitly bounded control-plane storage, but that cost
+is visible and separate from the incremental path. The type therefore works
+with synchronous polling, an externally managed asynchronous transport,
+deterministic replay, and custom venue adapters without adding a Tokio
+dependency to `of_adapters`.
 
 ## Incremental Framing
 

@@ -33,6 +33,8 @@ pub mod itch_order_book;
 #[cfg(feature = "nasdaq_itch")]
 pub mod itch_projection;
 #[cfg(feature = "nasdaq_itch")]
+pub mod itch_recovery;
+#[cfg(feature = "nasdaq_itch")]
 pub mod itch_soupbintcp;
 #[path = "message_policy.rs"]
 mod message_policy;
@@ -74,6 +76,8 @@ pub use itch_moldupd64::*;
 pub use itch_order_book::*;
 #[cfg(feature = "nasdaq_itch")]
 pub use itch_projection::*;
+#[cfg(feature = "nasdaq_itch")]
+pub use itch_recovery::*;
 #[cfg(feature = "nasdaq_itch")]
 pub use itch_soupbintcp::*;
 pub use message_policy::*;
