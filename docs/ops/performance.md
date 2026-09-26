@@ -67,3 +67,23 @@ under the exact network and entitlement configuration. CME's official
 [AutoCert+ MDP 3.0 documentation](https://www.cmegroup.com/tools-information/webhelp/autocert-mdp3/Content/GettingStarted.html)
 defines certification scenarios; the repository benchmark must not be read as
 evidence that those scenarios were completed.
+
+## Exact Nasdaq ITCH codec mode
+
+The `nasdaq-itch` mode measures the pinned TotalView-ITCH 5.0 payload decoder
+against a fixed Add Order message. It exercises message-type and exact-length
+validation, big-endian scalar decoding, six-byte timestamp decoding, and
+borrowed ASCII-field views. The message buffer is reused for every iteration;
+only the latency sample vector is allocated by the harness.
+
+```bash
+cargo run --release -p perf_harness -- nasdaq-itch --events=200000
+```
+
+This measures the codec boundary only. It does not include SoupBinTCP framing,
+MoldUDP64 packet admission, multicast, TCP/TLS, GLIMPSE recovery, stock-locate
+directory mutation, or order-book updates. Those components have different
+state and failure contracts and must be benchmarked with their own exact
+fixtures. Nasdaq's [TotalView-ITCH 5.0 specification](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHSpecification.pdf)
+is the authority for the wire layouts; a local throughput result is not Nasdaq
+certification or a production latency guarantee.

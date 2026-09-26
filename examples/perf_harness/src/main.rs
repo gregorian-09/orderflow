@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+use of_adapters::itch::{ItchMessage, NasdaqItch5Codec};
 use of_adapters::{
     AdapterHealth, AdapterResult, CmeMdpChannel310BookProfile, CmeMdpChannelSequencer, CmeMdpFeed,
     MarketDataAdapter, RawEvent, SubscribeReq, CME_MDP_CHANNEL_310_SCHEMA_VERSION,
@@ -276,11 +277,64 @@ fn run_cme_profile_benchmark(events: usize) {
     println!("rss_kb={}", current_rss_kb());
 }
 
+fn nasdaq_add_order() -> [u8; 36] {
+    let mut message = [0_u8; 36];
+    message[0] = b'A';
+    message[1..3].copy_from_slice(&7_u16.to_be_bytes());
+    message[3..5].copy_from_slice(&8_u16.to_be_bytes());
+    message[5..11].copy_from_slice(&[0, 0, 0, 1, 2, 3]);
+    message[11..19].copy_from_slice(&42_u64.to_be_bytes());
+    message[19] = b'B';
+    message[20..24].copy_from_slice(&100_u32.to_be_bytes());
+    message[24..32].copy_from_slice(b"AAPL    ");
+    message[32..36].copy_from_slice(&1_234_500_u32.to_be_bytes());
+    message
+}
+
+fn run_nasdaq_itch_benchmark(events: usize) {
+    let codec = NasdaqItch5Codec::new();
+    let message = nasdaq_add_order();
+    let mut latencies = Vec::with_capacity(events);
+    let started = Instant::now();
+    let mut decoded = 0usize;
+    let mut add_orders = 0usize;
+
+    for _ in 0..events {
+        let started_message = Instant::now();
+        let decoded_message = codec
+            .decode(&message)
+            .expect("synthetic ITCH message must decode");
+        if matches!(decoded_message, ItchMessage::AddOrder(_)) {
+            add_orders += 1;
+        }
+        decoded += 1;
+        latencies.push(started_message.elapsed().as_nanos());
+    }
+
+    let elapsed = started.elapsed();
+    let messages_per_sec = if elapsed.as_secs_f64() > 0.0 {
+        (decoded as f64) / elapsed.as_secs_f64()
+    } else {
+        0.0
+    };
+
+    println!("mode=nasdaq-itch");
+    println!("profile=nasdaq-totalview-itch5-payload");
+    println!("events={events}");
+    println!("decoded_messages={decoded}");
+    println!("add_order_messages={add_orders}");
+    println!("elapsed_ms={:.3}", elapsed.as_secs_f64() * 1_000.0);
+    println!("messages_per_sec={messages_per_sec:.0}");
+    println!("message_p99_us={:.3}", p99_ns(latencies) as f64 / 1_000.0);
+    println!("rss_kb={}", current_rss_kb());
+}
+
 fn main() {
     let mode = parse_mode();
     match mode.as_str() {
         "benchmark" => run_benchmark(parse_arg_usize("events", 200_000)),
         "cme-profile" => run_cme_profile_benchmark(parse_arg_usize("events", 200_000)),
+        "nasdaq-itch" => run_nasdaq_itch_benchmark(parse_arg_usize("events", 200_000)),
         "soak" => run_soak(
             parse_arg_u64("duration", 30),
             parse_arg_usize("batch", 2000),
@@ -289,6 +343,7 @@ fn main() {
             eprintln!("usage:");
             eprintln!("  perf_harness benchmark --events=200000");
             eprintln!("  perf_harness cme-profile --events=200000");
+            eprintln!("  perf_harness nasdaq-itch --events=200000");
             eprintln!("  perf_harness soak --duration=30 --batch=2000");
             std::process::exit(2);
         }
