@@ -43,7 +43,9 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
   [`CmeMdpMbpBookError`]
 - CME MBP recovery: [`CmeMdpMbpRecoveryCoordinator`],
   [`CmeMdpMbpRecoverySnapshot`], [`CmeMdpMbpRecoveryState`],
-  [`CmeMdpMbpRecoveryDecision`], [`CmeMdpMbpRecoveryError`]
+  [`CmeMdpMbpRecoveryDecision`], [`CmeMdpMbpRecoveryError`],
+  [`CmeMdpMbpRecoverySessionError`],
+  [`CmeMdpMbpRecoverySessionDecision`], [`CmeMdpMbpRecoverySession`]
 - Framing: [`LengthPrefixedFramer`], [`LengthPrefixedFrame`],
   [`FramingError`]
 - Optional SoupBinTCP profile: `SoupBinTcpFramer`, `SoupBinTcpPacket`,
@@ -197,6 +199,23 @@ incrementals, classifies snapshot-covered versus replayable updates, and
 exposes explicit snapshot-installed and replay-complete barriers. It stores
 only scalar boundaries. The host retains the decoded snapshot, buffered
 incrementals, and order book in separately bounded storage.
+
+The additive [`CmeMdpMbpRecoverySession`] is the opt-in composition boundary
+for a host that wants `of_adapters` to own one instrument's book readiness. It
+composes a fixed-capacity [`CmeMdpMbpBook`] with the existing scalar recovery
+coordinator. Live and replay updates are applied to a copied book candidate
+before the sequence boundary advances; snapshots follow the same rule. A
+malformed book update therefore cannot consume a packet or `RptSeq` boundary,
+and a rejected snapshot cannot replace the current book. The session reports
+`is_ready() == true` only in `Live`; the intermediate `Ready` state means the
+snapshot is installed but retained incrementals still require replay.
+
+The session does not retain incrementals or packet bytes. A caller must keep a
+bounded replay queue and feed its entries through `observe_replay_incremental`.
+This makes overload policy explicit while still preventing partial mutation
+inside the state owner. `CmeMdpMbpRecoverySessionError` distinguishes book
+validation from recovery-transition failures, and the additive session API
+does not alter the existing coordinator, book, or adapter traits.
 
 The shared SBE layer now provides [`SbeMessageHeader`] and [`SbeMessage`] for
 borrowed eight-byte-header frames, an explicit two-byte size-prefix decoder,
@@ -483,6 +502,9 @@ Public types:
 - [`CmeMdpMbpRecoverySnapshot`]
 - [`CmeMdpMbpRecoveryDecision`]
 - [`CmeMdpMbpRecoveryCoordinator`]
+- [`CmeMdpMbpRecoverySessionError`]
+- [`CmeMdpMbpRecoverySessionDecision`]
+- [`CmeMdpMbpRecoverySession`]
 - [`TimestampUnit`]
 - [`TimestampConversionError`]
 - [`FixedPointScale`]
@@ -616,6 +638,12 @@ Public functions and methods:
   `mark_live`, `mark_recovery_required`, `observe_incremental`,
   `observe_replay_incremental`, `observe_snapshot`,
   `complete_snapshot_installation`, `complete_recovery`, `reset`
+- [`CmeMdpMbpRecoverySession::new`], `security_id`, `depth`, `state`,
+  `is_ready`, `book`, `recovery`, `mark_live`, `mark_recovery_required`,
+  `observe_incremental`, `observe_replay_incremental`, `observe_snapshot`,
+  `complete_snapshot_installation`, `complete_recovery`, `reset`
+- [`CmeMdpMbpRecoverySessionDecision::is_applied`], `book_apply`,
+  `recovery_decision`
 - `encode_soupbintcp_packet`
 - `encode_moldupd64_packet`
 - `encode_moldupd64_control`

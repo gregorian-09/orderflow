@@ -147,6 +147,9 @@ normalized `BookUpdate` and `TradePrint` events.
 | `CmeMdpMbpRecoverySnapshot` | struct | Decoded tag 369, tag 83, and tag 60 snapshot boundary |
 | `CmeMdpMbpRecoveryDecision` | enum | Snapshot and incremental reconciliation result |
 | `CmeMdpMbpRecoveryCoordinator` | struct | Allocation-free one-instrument recovery boundary |
+| `CmeMdpMbpRecoverySessionError` | enum | Composed book or recovery failure |
+| `CmeMdpMbpRecoverySessionDecision` | enum | Atomic book/recovery processing result |
+| `CmeMdpMbpRecoverySession` | struct | Fixed-capacity book readiness composition |
 | `TimestampUnit` | enum | Wire timestamp unit convertible to canonical nanoseconds |
 | `TimestampConversionError` | enum | Checked timestamp overflow, precision, or component failure |
 | `FixedPointScale` | struct | Validated decimal precision and integer multiplier |
@@ -1420,6 +1423,115 @@ host. See CME's [MDP 3.0 MBP/MBOFD market recovery
 guidance](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457672425/MDP%2B3.0%2B%2BMBP%2Band%2BMBOFD%2BMarket%2BRecovery)
 for the venue-specific rules around tag 369, timestamps, instrument
 definitions, snapshot processing, and per-instrument recovery.
+
+### Atomic book-owner composition
+
+[`CmeMdpMbpRecoverySession`] is the higher-level option when the host wants
+the adapter library to enforce the relationship between recovery readiness and
+book mutation. It owns a [`CmeMdpMbpBook`] and a
+[`CmeMdpMbpRecoveryCoordinator`] for one `SecurityID`, but it deliberately
+does not own the packet receive buffer or the bounded queue of incrementals.
+Those payload lifetimes and overload policies remain visible to the host.
+
+The session uses a copy-then-commit sequence for every state-changing path:
+
+1. Validate the update or complete snapshot against a copied book.
+2. Offer the scalar sequence/timestamp boundary to the coordinator.
+3. Commit the copied book only when the coordinator accepts the same boundary.
+
+If step 1 fails, the coordinator is not advanced. If step 2 fails or returns a
+discarded/pending boundary, the candidate book is dropped. This makes the
+invariant explicit: a sequence cannot be acknowledged by the recovery state
+owner unless the corresponding book state is also valid.
+
+The session's readiness contract is intentionally strict:
+
+| Session state | `is_ready()` | Meaning |
+| --- | --- | --- |
+| `AwaitingLiveBoundary` | `false` | No initial live boundary exists |
+| `Live` | `true` | Live updates may mutate the book |
+| `RecoveryRequired` | `false` | The previous book is stale or unsafe |
+| `Synchronizing` | `false` | Snapshot acceptance or installation is incomplete |
+| `Ready` | `false` | Snapshot is installed; replay remains |
+| `Failed` | `false` | Explicit reset is required |
+
+`observe_incremental` applies only in `Live`; while recovery is pending it
+returns a boundary decision and leaves the book untouched. After
+`complete_snapshot_installation`, `observe_replay_incremental` applies only
+updates newer than the accepted snapshot boundary. Snapshot-covered updates
+are discarded, and `complete_recovery` is the sole transition back to live
+readiness.
+
+```mermaid
+flowchart TD
+    Input[Admitted incremental or decoded snapshot] --> Candidate[Validate copied MBP book]
+    Candidate -->|Invalid| Reject[Return Book error; keep recovery boundary]
+    Candidate -->|Valid| Boundary[Offer sequence and timestamp boundary]
+    Boundary -->|Gap / pending / discarded| Hold[Return decision; drop candidate]
+    Boundary -->|Accepted| Commit[Commit book and recovery state together]
+    Commit --> Ready{Recovery state}
+    Ready -->|Live| Consumers[Book consumers may read current state]
+    Ready -->|Ready| Replay[Replay bounded retained incrementals]
+    Replay --> Complete[complete_recovery]
+    Complete --> Consumers
+```
+
+```rust
+use of_adapters::{
+    CmeMdpMbpLevel, CmeMdpMbpRecoverySession,
+    CmeMdpMbpRecoverySessionDecision, CmeMdpMbpSide, CmeMdpMbpUpdate,
+    CmeMdpMbpUpdateAction, CmeMdpMbpRecoverySnapshot,
+};
+
+let mut session = CmeMdpMbpRecoverySession::<10>::new(7, 2)?;
+session.mark_live(100, 20, 1_000)?;
+let live_update = CmeMdpMbpUpdate::new(
+    7,
+    CmeMdpMbpSide::Bid,
+    CmeMdpMbpUpdateAction::New,
+    1,
+    CmeMdpMbpLevel::new(100, 10, 1),
+);
+assert!(matches!(
+    session.observe_incremental(101, 21, 1_001, live_update)?,
+    CmeMdpMbpRecoverySessionDecision::Applied { .. }
+));
+
+session.mark_recovery_required()?;
+// The host retains this complete update in its bounded replay queue.
+let retained = CmeMdpMbpUpdate::new(
+    7,
+    CmeMdpMbpSide::Bid,
+    CmeMdpMbpUpdateAction::New,
+    1,
+    CmeMdpMbpLevel::new(101, 11, 1),
+);
+assert!(!session
+    .observe_incremental(102, 22, 1_002, retained)?
+    .is_applied());
+
+let snapshot = CmeMdpMbpRecoverySnapshot::new(7, 101, 21, 1_001);
+session.observe_snapshot(
+    snapshot,
+    &[CmeMdpMbpLevel::new(99, 8, 1)],
+    &[],
+)?;
+session.complete_snapshot_installation()?;
+assert!(!session.is_ready());
+
+assert!(session
+    .observe_replay_incremental(102, 22, 1_002, retained)?
+    .is_applied());
+session.complete_recovery(102, 22, 1_002)?;
+assert!(session.is_ready());
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+This composition is still not a complete recovery service. The host must
+request the correct CME snapshot, preserve bounded retained payloads, decode
+the exact channel-specific templates, coordinate instrument definitions, and
+choose what to do when the queue overflows. The session ensures that whatever
+policy the host chooses cannot silently expose a partially recovered book.
 
 ## Nasdaq TotalView-ITCH 5.0 Payload Codec
 

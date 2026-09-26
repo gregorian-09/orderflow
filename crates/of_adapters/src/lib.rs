@@ -26,6 +26,8 @@ mod cme_mdp;
 mod cme_mdp_profile;
 #[path = "cme_recovery.rs"]
 mod cme_recovery;
+#[path = "cme_recovery_session.rs"]
+mod cme_recovery_session;
 #[path = "adapter_config.rs"]
 mod config;
 #[path = "adapter_contract.rs"]
@@ -97,6 +99,7 @@ pub use cme_mbp::*;
 pub use cme_mdp::*;
 pub use cme_mdp_profile::*;
 pub use cme_recovery::*;
+pub use cme_recovery_session::*;
 pub use config::*;
 pub use contract::*;
 pub use datagram::*;
