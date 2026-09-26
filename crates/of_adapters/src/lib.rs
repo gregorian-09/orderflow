@@ -147,4 +147,7 @@ pub mod cqg;
 /// Binance adapter implementation (feature-gated).
 pub mod binance;
 
+#[cfg(test)]
+mod cme_conformance;
+
 include!("adapter_tests.rs");

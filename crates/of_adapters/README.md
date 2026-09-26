@@ -217,6 +217,28 @@ inside the state owner. `CmeMdpMbpRecoverySessionError` distinguishes book
 validation from recovery-transition failures, and the additive session API
 does not alter the existing coordinator, book, or adapter traits.
 
+### CME conformance fault matrix
+
+The adapter test suite keeps the pinned channel-310 assumptions separate from
+generic unit tests. The cross-component matrix covers four operational
+invariants:
+
+- a supported template accepts a larger declared block when the required
+  minimum fields remain present, while an unknown template is rejected before
+  state mutation;
+- a duplicate arriving from the other redundant feed is discarded;
+- a packet gap enters fail-closed recovery and packets offered while recovery
+  is pending are not admitted;
+- a channel restart clears the previous sequence, gap, duplicate, and
+  recovery evidence before accepting a new first packet.
+
+These scenarios are deterministic and run without sockets, multicast
+membership, external credentials, or licensed market data. They prove the
+local state-machine invariants only; they do not constitute CME certification
+or prove that a deployment's channel configuration, recovery endpoint, or
+schema artifact is correct. The official CME AutoCert+ channel-reset tests
+remain the venue-specific certification authority.
+
 The shared SBE layer now provides [`SbeMessageHeader`] and [`SbeMessage`] for
 borrowed eight-byte-header frames, an explicit two-byte size-prefix decoder,
 [`SbeRepeatingGroup`] for bounded fixed-width group entries, and

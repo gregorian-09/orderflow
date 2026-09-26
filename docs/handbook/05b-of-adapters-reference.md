@@ -1533,6 +1533,37 @@ the exact channel-specific templates, coordinate instrument definitions, and
 choose what to do when the queue overflows. The session ensures that whatever
 policy the host chooses cannot silently expose a partially recovered book.
 
+### CME conformance fault matrix
+
+The pinned CME profile has a cross-component test matrix in
+`crates/of_adapters/src/cme_conformance.rs`. The matrix is intentionally
+small, deterministic, and independent from sockets or licensed market data.
+It exercises the public profile boundaries as a consumer would use them:
+
+| Scenario | Required invariant | Safe outcome |
+| --- | --- | --- |
+| Schema growth | A supported template may append fields without changing the required prefix | A larger declared block is accepted after the minimum block-length check; the decoder never reads beyond the supplied body |
+| Unknown template | A template outside the exact channel profile is not treated as a known book message | The profile returns `UnsupportedTemplate` before book or sequence state can change |
+| Redundant duplicate | Feed A and Feed B share one channel sequence domain | The first copy is admitted and a later copy is classified as `Duplicate`, regardless of feed source |
+| Packet loss | A packet sequence can jump forward on both feeds | The channel reports `Gap`, enters recovery, and rejects subsequent packets as `AwaitingRecovery` |
+| Channel restart | A new channel lifecycle must not inherit stale sequence evidence | `reset()` clears the sequence boundary, counters, and recovery gate; the next packet is a new `First` boundary |
+
+The schema-growth case is deliberately bounded. It does not mean that every
+future schema is compatible: the exact schema version, template identifier,
+minimum fixed block length, group layout, field offsets, and body bounds still
+must be validated by the selected profile. An appended extension that changes
+the meaning or position of a required field is incompatible and must be
+rejected by the profile-specific decoder.
+
+The matrix also distinguishes local conformance evidence from venue
+certification. Passing these tests proves that the implementation's local
+state transitions are fail-closed. It does not prove network configuration,
+recovery service entitlement, production channel selection, or CME
+certification. CME's [AutoCert+ MDP 3.0 channel-reset test](https://www.cmegroup.com/tools-information/webhelp/autocert-mdp3/Content/ChannelReset.html)
+is the authoritative venue test for that operational behavior, and CME's
+[market-recovery guidance](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457323048)
+must be applied to the exact channel and product.
+
 ## Nasdaq TotalView-ITCH 5.0 Payload Codec
 
 The optional Cargo feature `nasdaq_itch` exposes a concrete payload codec for
