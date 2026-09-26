@@ -82,7 +82,9 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
   [`AdapterProtocolProfileConformanceReport`],
   [`adapter_protocol_profile_quality_requirements`],
   [`evaluate_adapter_protocol_profile_conformance`],
-  [`adapter_protocol_profile_conformance_report`]
+  [`adapter_protocol_profile_conformance_report`],
+  [`AdapterReplayTranscript`],
+  [`AdapterReplayTranscriptSummary`]
 - Optional Nasdaq codec: `NasdaqItch5Codec`, `ItchMessage`, `decode_itch5`,
   `itch5_message_length`
 - Optional Nasdaq GLIMPSE codec: `NasdaqGlimpse5Codec`, `ItchGlimpseMessage`,
@@ -3443,6 +3445,36 @@ profile instead of silently selecting a default. A report can pass the static
 gate while the venue still requires credentials, entitlements, certification,
 network validation, or a deployment-specific runbook. Those obligations stay
 visible in the profile's `limitations` and evidence references.
+
+### Bounded replay transcripts
+
+[`AdapterReplayTranscript`] is a small control-plane evidence recorder for
+profile tests, fixture replays, and certification preparation. It hashes
+caller-owned input payloads and deterministic output fields as they pass
+through a profile. It does not retain raw packets, decode messages, or assert
+that a venue's semantics are correct. Its fixed capacity bounds the number of
+observations; exceeding it returns [`AdapterReplayTranscriptError`] without
+changing the existing summary.
+
+The recorder is deliberately not a cryptographic evidence store. Its FNV-1a
+fingerprints make repeated local runs comparable. A certification artifact
+should persist the summary alongside a cryptographic hash, fixture identity,
+toolchain, and venue evidence managed by the host.
+
+```rust
+use of_adapters::AdapterReplayTranscript;
+
+let mut transcript = AdapterReplayTranscript::<16>::new(
+    "cme-mdp3-channel310-mbp-template46",
+    "channel-duplicate-gap-restart",
+);
+transcript.record_input(100, b"caller-owned-packet")?;
+transcript.record_output(100, 46, b"normalized-fields")?;
+let summary = transcript.summary();
+assert_eq!(summary.input_records, 1);
+assert_eq!(summary.output_records, 1);
+# Ok::<(), of_adapters::AdapterReplayTranscriptError>(())
+```
 
 For protocol work, the profile should be reviewed together with the exact venue
 specification. Nasdaq TotalView-ITCH, for example, defines its own binary

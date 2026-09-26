@@ -107,3 +107,41 @@ fn cme_channel_restart_discards_previous_sequence_and_fault_evidence() {
         Ok(CmeMdpChannelAdmission::First { .. })
     ));
 }
+
+#[test]
+fn cme_fault_matrix_replay_has_a_stable_bounded_transcript() {
+    let mut transcript = AdapterReplayTranscript::<8>::new(
+        "cme-mdp3-channel310-mbp-template46",
+        "channel-duplicate-gap-restart",
+    );
+    let mut channel = CmeMdpChannelSequencer::new();
+    let observations = [
+        (CmeMdpFeed::A, 100, 1_u16),
+        (CmeMdpFeed::B, 100, 2_u16),
+        (CmeMdpFeed::A, 102, 3_u16),
+        (CmeMdpFeed::B, 101, 4_u16),
+    ];
+
+    for (feed, sequence, output_kind) in observations {
+        let bytes = packet(sequence, output_kind as u8);
+        transcript
+            .record_input(u64::from(sequence), &bytes)
+            .unwrap();
+        let admission = channel.admit_bytes(feed, &bytes).unwrap();
+        if admission.is_admitted() {
+            transcript
+                .record_output(u64::from(sequence), output_kind, &[1])
+                .unwrap();
+        } else {
+            transcript
+                .record_rejection(u64::from(sequence), output_kind)
+                .unwrap();
+        }
+    }
+
+    let summary = transcript.summary();
+    assert_eq!(summary.input_records, 4);
+    assert_eq!(summary.output_records, 1);
+    assert_eq!(summary.rejection_records, 3);
+    assert_ne!(summary.outcome_digest, 0);
+}

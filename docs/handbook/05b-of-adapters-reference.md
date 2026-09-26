@@ -26,6 +26,9 @@ normalized `BookUpdate` and `TradePrint` events.
 | `AdapterProtocolProfileDescriptor` | struct | Exact wire and transport profile identified without changing legacy provider enums |
 | `AdapterProtocolProfileConformanceRequirement` | enum | Evidence category required by an exact-profile maturity audit |
 | `AdapterProtocolProfileConformanceReport` | struct | Fail-closed metadata audit result for one exact wire profile |
+| `AdapterReplayTranscript` | struct | Fixed-capacity recorder for deterministic profile replay evidence |
+| `AdapterReplayTranscriptSummary` | struct | Copyable counters and fingerprints from one replay transcript |
+| `AdapterReplayTranscriptError` | enum | Capacity failure returned by the transcript recorder |
 | `ItchMessageType` | enum | Known Nasdaq TotalView-ITCH 5.0 message identifier |
 | `ItchDecodeError` | enum | Fail-closed ITCH payload validation error |
 | `ItchHeader` | struct | Common ITCH message type, locate, tracking, and timestamp fields |
@@ -4185,6 +4188,44 @@ reference attached to the descriptor. For CME, the repository's local fault
 matrix is evidence of fail-closed state transitions, while the official
 [AutoCert+ MDP 3.0 test suite](https://www.cmegroup.com/tools-information/webhelp/autocert-mdp3/Content/GettingStarted.html)
 remains the authority for venue certification and recovery scenarios.
+
+### Bounded replay transcripts
+
+`AdapterReplayTranscript<CAPACITY>` records deterministic evidence without
+becoming a packet store. The caller submits each input payload while it is
+valid, then records the accepted output fields or rejection code. The recorder
+folds those values into domain-separated FNV-1a fingerprints and retains only
+counters and integers. This makes it suitable for a fixture test or a replay
+harness that must compare two runs without allocating or copying a full raw
+capture on the hot path.
+
+`CAPACITY` is the total number of input, output, and rejection observations.
+It is a correctness bound: when it is exhausted, the next call returns
+`AdapterReplayTranscriptError::CapacityExceeded` and leaves the summary
+unchanged. Hosts should select the bound from the fixture or scenario contract
+and treat exhaustion as a failed evidence run, not as permission to discard
+observations.
+
+```rust
+use of_adapters::AdapterReplayTranscript;
+
+let mut transcript = AdapterReplayTranscript::<16>::new(
+    "cme-mdp3-channel310-mbp-template46",
+    "channel-duplicate-gap-restart",
+);
+transcript.record_input(100, b"caller-owned-packet")?;
+transcript.record_output(100, 46, b"normalized-fields")?;
+let summary = transcript.summary();
+assert_eq!(summary.input_records, 1);
+assert_eq!(summary.output_records, 1);
+# Ok::<(), of_adapters::AdapterReplayTranscriptError>(())
+```
+
+The fingerprints are intentionally non-cryptographic. A production evidence
+bundle should store the summary together with a cryptographic hash of the
+fixture, the exact profile identifier, compiler/toolchain information, and the
+provider's certification result. The transcript cannot open sockets, fetch
+licensed data, or prove that a remote feed follows the specification.
 
 ## Configuration Types
 

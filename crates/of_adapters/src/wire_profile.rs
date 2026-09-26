@@ -96,6 +96,11 @@ const NASDAQ_ITCH_EVIDENCE: &[AdapterEvidence] = &[
         summary: "Nasdaq TotalView-ITCH 5.0 message layouts and stock-locate semantics",
     },
     AdapterEvidence {
+        kind: AdapterEvidenceKind::FixtureReplay,
+        reference: "crates/of_adapters/src/cme_conformance.rs",
+        summary: "bounded deterministic packet transcript covering schema, duplicate, loss, and restart outcomes",
+    },
+    AdapterEvidence {
         kind: AdapterEvidenceKind::Conformance,
         reference: "crates/of_adapters/src/itch_soupbintcp.rs#tests; crates/of_adapters/src/itch_moldupd64.rs#tests",
         summary: "deterministic session, datagram, sequence, malformed-input, order-state, and recovery tests",

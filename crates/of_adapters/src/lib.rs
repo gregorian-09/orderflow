@@ -68,6 +68,8 @@ mod normalization;
 mod profile;
 #[path = "recovery.rs"]
 mod recovery;
+#[path = "replay_transcript.rs"]
+mod replay_transcript;
 #[path = "rest_snapshot.rs"]
 mod rest_snapshot;
 #[path = "sbe.rs"]
@@ -129,6 +131,7 @@ pub use mock::*;
 pub use normalization::*;
 pub use profile::*;
 pub use recovery::*;
+pub use replay_transcript::*;
 pub use rest_snapshot::*;
 pub use sbe::*;
 pub use sbe_group::*;
