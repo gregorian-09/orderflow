@@ -77,7 +77,12 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
 - Exact wire-profile discovery: [`AdapterProtocolProfileDescriptor`],
   [`adapter_protocol_profile_descriptors`],
   [`compiled_adapter_protocol_profile_descriptors`],
-  [`describe_adapter_protocol_profile`]
+  [`describe_adapter_protocol_profile`],
+  [`AdapterProtocolProfileConformanceRequirement`],
+  [`AdapterProtocolProfileConformanceReport`],
+  [`adapter_protocol_profile_quality_requirements`],
+  [`evaluate_adapter_protocol_profile_conformance`],
+  [`adapter_protocol_profile_conformance_report`]
 - Optional Nasdaq codec: `NasdaqItch5Codec`, `ItchMessage`, `decode_itch5`,
   `itch5_message_length`
 - Optional Nasdaq GLIMPSE codec: `NasdaqGlimpse5Codec`, `ItchGlimpseMessage`,
@@ -3414,6 +3419,30 @@ access. The CME entry is pinned to channel 310, core schema 1/version 13, and
 MBP template 46; it does not claim every CME channel, MBO template, recovery
 endpoint, or certification scenario. A host must inspect `limitations` and
 obtain venue-specific evidence before raising maturity.
+
+### Profile evidence gates
+
+[`AdapterProtocolProfileConformanceReport`] is a metadata audit for a selected
+target maturity. It checks that the profile is compiled and that the descriptor
+contains the required categories of evidence. It is deliberately separate
+from the runtime parser and never claims that a local test is a provider
+certification result.
+
+The requirements become stricter as maturity rises:
+
+| Target | Required evidence |
+| --- | --- |
+| `Experimental` or `Scaffold` | Advertised target quality, compiled profile, and pinned specification |
+| `Simulation` | Above plus deterministic fixture/replay evidence |
+| `SimulatedCertified`, `Functional`, or `PaperTrading` | Above plus conformance evidence |
+| `ProductionCandidate` or `Certified` | Above plus benchmark/allocation evidence |
+| `ProductionObserved` | Above plus an operator-owned production observation |
+
+`adapter_protocol_profile_conformance_report()` returns `None` for an unknown
+profile instead of silently selecting a default. A report can pass the static
+gate while the venue still requires credentials, entitlements, certification,
+network validation, or a deployment-specific runbook. Those obligations stay
+visible in the profile's `limitations` and evidence references.
 
 For protocol work, the profile should be reviewed together with the exact venue
 specification. Nasdaq TotalView-ITCH, for example, defines its own binary

@@ -24,6 +24,8 @@ normalized `BookUpdate` and `TradePrint` events.
 | `AdapterEvidence` | struct | Non-secret evidence reference and summary |
 | `AdapterProfileDescriptor` | struct | Static rules-of-engagement descriptor for one provider profile |
 | `AdapterProtocolProfileDescriptor` | struct | Exact wire and transport profile identified without changing legacy provider enums |
+| `AdapterProtocolProfileConformanceRequirement` | enum | Evidence category required by an exact-profile maturity audit |
+| `AdapterProtocolProfileConformanceReport` | struct | Fail-closed metadata audit result for one exact wire profile |
 | `ItchMessageType` | enum | Known Nasdaq TotalView-ITCH 5.0 message identifier |
 | `ItchDecodeError` | enum | Fail-closed ITCH payload validation error |
 | `ItchHeader` | struct | Common ITCH message type, locate, tracking, and timestamp fields |
@@ -194,6 +196,9 @@ normalized `BookUpdate` and `TradePrint` events.
 | `adapter_protocol_profile_descriptors` | fn | Returns all exact wire profiles |
 | `compiled_adapter_protocol_profile_descriptors` | fn | Returns exact wire profiles enabled in this build |
 | `describe_adapter_protocol_profile` | fn | Finds an exact wire profile by stable profile id |
+| `adapter_protocol_profile_quality_requirements` | fn | Returns evidence requirements for a target profile maturity |
+| `evaluate_adapter_protocol_profile_conformance` | fn | Audits one exact profile descriptor without network I/O |
+| `adapter_protocol_profile_conformance_report` | fn | Audits a known exact profile by stable profile id |
 | `decode_itch5` | fn | Decodes one complete ITCH 5.0 payload without allocation |
 | `itch5_message_length` | fn | Returns the exact length for a known ITCH type byte |
 | `encode_soupbintcp_packet` | fn | Writes one bounded SoupBinTCP envelope into caller storage |
@@ -4133,6 +4138,53 @@ Use `limitations` and the attached `evidence` before enabling a profile in a
 production configuration. Local conformance tests demonstrate deterministic
 state-machine behavior; they are not a substitute for venue certification or
 operator validation of endpoints and entitlements.
+
+### Profile evidence gates
+
+`AdapterProtocolProfileConformanceReport` is a control-plane audit, not a
+connection test. It answers a narrow question: does the exact profile
+descriptor carry the evidence categories required for the maturity level that
+an operator is asking it to claim?
+
+| Target maturity | Required categories |
+| --- | --- |
+| `Experimental`, `Scaffold` | Advertised target quality, compiled profile, and specification evidence |
+| `Simulation` | Above plus fixture/replay evidence |
+| `SimulatedCertified`, `Functional`, `PaperTrading` | Above plus conformance evidence |
+| `ProductionCandidate`, `Certified` | Above plus benchmark/allocation evidence |
+| `ProductionObserved` | Above plus an operator production observation |
+
+The report explicitly checks that the advertised quality is not below the
+requested target. A profile can therefore be listed and usable at
+`Experimental` while a request for `ProductionCandidate` returns failures. This
+is intentional: the
+registry must make incomplete evidence visible instead of upgrading the
+profile because its code compiles.
+
+```rust
+use of_adapters::{
+    adapter_protocol_profile_conformance_report, AdapterQualityLevel,
+};
+
+let report = adapter_protocol_profile_conformance_report(
+    "cme-mdp3-channel310-mbp-template46",
+    AdapterQualityLevel::ProductionCandidate,
+)
+.expect("the exact profile id is known");
+
+assert!(!report.passed());
+assert!(report.failures.iter().any(|failure| {
+    failure.requirement.id() == "benchmark_evidence"
+}));
+```
+
+The audit does not inspect a remote endpoint, verify certificates, replay
+licensed data, measure latency, or contact a certification system. Its
+`ConformanceEvidence` category is only as trustworthy as the non-secret
+reference attached to the descriptor. For CME, the repository's local fault
+matrix is evidence of fail-closed state transitions, while the official
+[AutoCert+ MDP 3.0 test suite](https://www.cmegroup.com/tools-information/webhelp/autocert-mdp3/Content/GettingStarted.html)
+remains the authority for venue certification and recovery scenarios.
 
 ## Configuration Types
 

@@ -86,6 +86,8 @@ mod status;
 mod websocket_policy;
 #[path = "wire_profile.rs"]
 mod wire_profile;
+#[path = "wire_profile_conformance.rs"]
+mod wire_profile_conformance;
 
 #[cfg(any(feature = "binance", feature = "cqg", feature = "rithmic"))]
 pub(crate) use config::openssl_s_client_args;
@@ -137,6 +139,7 @@ pub use status::*;
 pub(crate) use websocket::TextWebSocket;
 pub use websocket_policy::*;
 pub use wire_profile::*;
+pub use wire_profile_conformance::*;
 
 #[cfg(feature = "rithmic")]
 /// Rithmic adapter implementation (feature-gated).
