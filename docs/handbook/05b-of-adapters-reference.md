@@ -23,6 +23,7 @@ normalized `BookUpdate` and `TradePrint` events.
 | `AdapterEvidenceKind` | enum | Kind of artifact supporting a profile claim |
 | `AdapterEvidence` | struct | Non-secret evidence reference and summary |
 | `AdapterProfileDescriptor` | struct | Static rules-of-engagement descriptor for one provider profile |
+| `AdapterProtocolProfileDescriptor` | struct | Exact wire and transport profile identified without changing legacy provider enums |
 | `ItchMessageType` | enum | Known Nasdaq TotalView-ITCH 5.0 message identifier |
 | `ItchDecodeError` | enum | Fail-closed ITCH payload validation error |
 | `ItchHeader` | struct | Common ITCH message type, locate, tracking, and timestamp fields |
@@ -190,6 +191,9 @@ normalized `BookUpdate` and `TradePrint` events.
 | `adapter_profile_descriptors` | fn | Returns all known protocol profiles |
 | `compiled_adapter_profile_descriptors` | fn | Returns profiles enabled in this build |
 | `describe_adapter_profile` | fn | Finds one profile by stable profile id |
+| `adapter_protocol_profile_descriptors` | fn | Returns all exact wire profiles |
+| `compiled_adapter_protocol_profile_descriptors` | fn | Returns exact wire profiles enabled in this build |
+| `describe_adapter_protocol_profile` | fn | Finds an exact wire profile by stable profile id |
 | `decode_itch5` | fn | Decodes one complete ITCH 5.0 payload without allocation |
 | `itch5_message_length` | fn | Returns the exact length for a known ITCH type byte |
 | `encode_soupbintcp_packet` | fn | Writes one bounded SoupBinTCP envelope into caller storage |
@@ -4081,6 +4085,54 @@ specific feed, while FIX Orchestra models machine-readable rules of engagement
 for FIX implementations. A future profile should pin the exact revision and
 transport variant it implements rather than claiming generic ITCH or FIX
 support.
+
+## Exact Wire-Profile Registry
+
+The legacy `AdapterProfileDescriptor` joins a profile to `ProviderKind`, which
+is also used by the existing adapter factory. Adding Nasdaq or CME variants to
+that enum would be source-breaking for downstream code that matches it
+exhaustively. `AdapterProtocolProfileDescriptor` is the additive registry for
+exact protocol and transport combinations. It identifies the venue with a
+stable string `provider_id`, so one venue can have multiple independent wire
+profiles without changing the legacy provider API.
+
+The registry currently describes these exact targets:
+
+| Profile ID | Provider | Protocol and transport | Feature | Quality |
+| --- | --- | --- | --- | --- |
+| `nasdaq-totalview-itch5-soupbintcp` | `nasdaq` | TotalView-ITCH 5.0 over SoupBinTCP 3.0/TCP/TLS | `nasdaq_itch` | `Experimental` |
+| `nasdaq-totalview-itch5-moldupd64` | `nasdaq` | TotalView-ITCH 5.0 over MoldUDP64 1.00/UDP multicast | `nasdaq_itch` | `Experimental` |
+| `cme-mdp3-channel310-mbp-template46` | `cme` | MDP 3.0 SBE channel 310 over redundant Feed A/B | always compiled | `Experimental` |
+
+`adapter_protocol_profile_descriptors()` returns all three descriptors,
+including feature-disabled Nasdaq profiles. The compiled variant returns only
+profiles whose feature is present. `describe_adapter_protocol_profile()` uses
+the exact stable ID and returns `None` for unknown IDs. None of these functions
+opens a socket or reads credentials.
+
+The descriptor is intentionally conservative. The Nasdaq entries describe the
+borrowed codec, session, datagram, order-state, and recovery composition, but
+the host still owns sockets, credentials, reconnect scheduling, licensed feed
+access, and snapshot acquisition. The CME entry is limited to channel 310,
+core schema 1/version 13, and MBP template 46. It does not claim every CME
+channel, MBO template, recovery endpoint, or venue certification scenario.
+
+```rust
+use of_adapters::describe_adapter_protocol_profile;
+
+let profile = describe_adapter_protocol_profile("cme-mdp3-channel310-mbp-template46")
+    .expect("stable profile id");
+assert_eq!(profile.provider_id, "cme");
+assert_eq!(profile.sequence_domain, Some(of_adapters::SequenceDomain::Packet));
+assert!(profile.supports_message_type("46"));
+assert!(!profile.supports_message_type("47"));
+assert!(!profile.supports_snapshot_recovery);
+```
+
+Use `limitations` and the attached `evidence` before enabling a profile in a
+production configuration. Local conformance tests demonstrate deterministic
+state-machine behavior; they are not a substitute for venue certification or
+operator validation of endpoints and entitlements.
 
 ## Configuration Types
 

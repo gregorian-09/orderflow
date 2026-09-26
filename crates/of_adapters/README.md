@@ -74,6 +74,10 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
 - Protocol profiles: [`AdapterProfileDescriptor`], [`AdapterEvidence`],
   [`AdapterEvidenceKind`], [`adapter_profile_descriptors`],
   [`compiled_adapter_profile_descriptors`], [`describe_adapter_profile`]
+- Exact wire-profile discovery: [`AdapterProtocolProfileDescriptor`],
+  [`adapter_protocol_profile_descriptors`],
+  [`compiled_adapter_protocol_profile_descriptors`],
+  [`describe_adapter_protocol_profile`]
 - Optional Nasdaq codec: `NasdaqItch5Codec`, `ItchMessage`, `decode_itch5`,
   `itch5_message_length`
 - Optional Nasdaq GLIMPSE codec: `NasdaqGlimpse5Codec`, `ItchGlimpseMessage`,
@@ -3367,6 +3371,49 @@ records millisecond timestamps and fixed decimal metadata for the implemented
 market stream, but its current `supports_snapshot_recovery` value is `false`
 because the adapter detects continuity gaps while snapshot acquisition remains
 a host/provider integration responsibility.
+
+### Exact wire-profile registry
+
+The legacy [`AdapterProfileDescriptor`] uses [`ProviderKind`] because it is
+joined to the existing factory registry. Adding Nasdaq or CME variants to that
+enum would break downstream exhaustive matches, so exact protocol profiles use
+the additive [`AdapterProtocolProfileDescriptor`] registry instead. It uses a
+stable string `provider_id` and can represent multiple transports for one
+venue without changing any existing factory or ABI type.
+
+The current exact profiles are:
+
+| Profile | Provider | Transport | Feature | Quality |
+| --- | --- | --- | --- | --- |
+| `nasdaq-totalview-itch5-soupbintcp` | `nasdaq` | SoupBinTCP 3.0 over TCP/TLS | `nasdaq_itch` | `Experimental` |
+| `nasdaq-totalview-itch5-moldupd64` | `nasdaq` | MoldUDP64 1.00 over UDP/multicast | `nasdaq_itch` | `Experimental` |
+| `cme-mdp3-channel310-mbp-template46` | `cme` | MDP 3.0 UDP/multicast Feed A/B | always compiled | `Experimental` |
+
+Use [`adapter_protocol_profile_descriptors`] for the complete registry,
+[`compiled_adapter_protocol_profile_descriptors`] for profiles available in
+the current binary, and [`describe_adapter_protocol_profile`] for a stable-id
+lookup. These functions are control-plane operations and do not open sockets,
+load credentials, or run in `poll()`.
+
+```rust
+use of_adapters::describe_adapter_protocol_profile;
+
+let profile = describe_adapter_protocol_profile("cme-mdp3-channel310-mbp-template46")
+    .expect("stable profile id");
+assert_eq!(profile.provider_id, "cme");
+assert_eq!(profile.sequence_domain, Some(of_adapters::SequenceDomain::Packet));
+assert!(profile.supports_message_type("46"));
+assert!(!profile.supports_message_type("47"));
+assert!(!profile.supports_snapshot_recovery);
+```
+
+The descriptors deliberately remain conservative. The Nasdaq entries
+describe the borrowed ITCH and transport/session state machines but do not
+claim to own sockets, credentials, reconnect scheduling, or licensed feed
+access. The CME entry is pinned to channel 310, core schema 1/version 13, and
+MBP template 46; it does not claim every CME channel, MBO template, recovery
+endpoint, or certification scenario. A host must inspect `limitations` and
+obtain venue-specific evidence before raising maturity.
 
 For protocol work, the profile should be reviewed together with the exact venue
 specification. Nasdaq TotalView-ITCH, for example, defines its own binary
