@@ -1,7 +1,11 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use of_adapters::{AdapterHealth, AdapterResult, MarketDataAdapter, RawEvent, SubscribeReq};
+use of_adapters::{
+    AdapterHealth, AdapterResult, CmeMdpChannel310BookProfile, CmeMdpChannelSequencer, CmeMdpFeed,
+    MarketDataAdapter, RawEvent, SubscribeReq, CME_MDP_CHANNEL_310_SCHEMA_VERSION,
+    CME_MDP_CORE_SCHEMA_ID, CME_MDP_MBOFD_MBP_COMBINED_TEMPLATE_ID,
+};
 use of_core::{DataQualityFlags, Side, SymbolId, TradePrint};
 use of_runtime::{Engine, EngineConfig};
 use of_signals::DeltaMomentumSignal;
@@ -213,10 +217,70 @@ fn run_soak(duration_secs: u64, batch: usize) {
     println!("soak_done processed_total={}", processed_total);
 }
 
+fn cme_packet(sequence: u32) -> [u8; 30] {
+    let mut packet = [0_u8; 30];
+    packet[..4].copy_from_slice(&sequence.to_le_bytes());
+    packet[4..12].copy_from_slice(&1_000_u64.to_le_bytes());
+    packet[12..14].copy_from_slice(&16_u16.to_le_bytes());
+    packet[14..16].copy_from_slice(&8_u16.to_le_bytes());
+    packet[16..18].copy_from_slice(&CME_MDP_MBOFD_MBP_COMBINED_TEMPLATE_ID.to_le_bytes());
+    packet[18..20].copy_from_slice(&CME_MDP_CORE_SCHEMA_ID.to_le_bytes());
+    packet[20..22].copy_from_slice(&CME_MDP_CHANNEL_310_SCHEMA_VERSION.to_le_bytes());
+    packet[22..30].fill(0);
+    packet
+}
+
+fn run_cme_profile_benchmark(events: usize) {
+    let mut channel = CmeMdpChannelSequencer::new();
+    let profile = CmeMdpChannel310BookProfile::new();
+    let mut packet = cme_packet(1);
+    let mut latencies = Vec::with_capacity(events);
+    let started = Instant::now();
+    let mut admitted = 0usize;
+    let mut validated = 0usize;
+
+    for sequence in 1..=events as u32 {
+        packet[..4].copy_from_slice(&sequence.to_le_bytes());
+        let started_packet = Instant::now();
+        let admission = channel
+            .admit_bytes(CmeMdpFeed::A, &packet)
+            .expect("synthetic CME packet must decode");
+        if let Some(admitted_packet) = admission.packet() {
+            admitted += 1;
+            for message in admitted_packet.messages() {
+                let message = message.expect("synthetic SBE message must decode");
+                profile
+                    .validate_message(message, 8)
+                    .expect("synthetic template must satisfy the pinned profile");
+                validated += 1;
+            }
+        }
+        latencies.push(started_packet.elapsed().as_nanos());
+    }
+
+    let elapsed = started.elapsed();
+    let packets_per_sec = if elapsed.as_secs_f64() > 0.0 {
+        (events as f64) / elapsed.as_secs_f64()
+    } else {
+        0.0
+    };
+
+    println!("mode=cme-profile");
+    println!("profile=cme-mdp3-channel310-mbp-template46");
+    println!("events={events}");
+    println!("admitted_packets={admitted}");
+    println!("validated_messages={validated}");
+    println!("elapsed_ms={:.3}", elapsed.as_secs_f64() * 1_000.0);
+    println!("packets_per_sec={packets_per_sec:.0}");
+    println!("packet_p99_us={:.3}", p99_ns(latencies) as f64 / 1_000.0);
+    println!("rss_kb={}", current_rss_kb());
+}
+
 fn main() {
     let mode = parse_mode();
     match mode.as_str() {
         "benchmark" => run_benchmark(parse_arg_usize("events", 200_000)),
+        "cme-profile" => run_cme_profile_benchmark(parse_arg_usize("events", 200_000)),
         "soak" => run_soak(
             parse_arg_u64("duration", 30),
             parse_arg_usize("batch", 2000),
@@ -224,6 +288,7 @@ fn main() {
         _ => {
             eprintln!("usage:");
             eprintln!("  perf_harness benchmark --events=200000");
+            eprintln!("  perf_harness cme-profile --events=200000");
             eprintln!("  perf_harness soak --duration=30 --batch=2000");
             std::process::exit(2);
         }
