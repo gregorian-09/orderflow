@@ -24,6 +24,53 @@ Outputs:
 - poll p99 latency (us)
 - RSS memory (KB)
 
+## Reproducible result bundles
+
+Every mode accepts an additive `--bundle=<path>` option. Without that option,
+the existing line-oriented stdout format is unchanged. With it, the harness
+writes one pretty-printed JSON document after the measured work completes:
+
+```bash
+cargo run --release -p perf_harness -- \
+  cme-profile --events=200000 --bundle=/tmp/cme-profile.json
+```
+
+The bundle has `schema_version: 1` and contains:
+
+| Section | Contents | Why it matters |
+| --- | --- | --- |
+| `mode` and `profile` | Selected harness mode and exact profile identifier | Prevents a codec-only result from being mistaken for a complete venue result |
+| `command` and `parameters` | Original arguments, event count, batch size, warmup policy, and latency-sampling policy | Makes the run reproducible and exposes that this harness performs no implicit warmup |
+| `counters` | Processed, admitted, decoded, validated, or completed operation counts | Lets a reviewer verify that the run did the intended amount of work |
+| `measurements` | Explicitly named values such as `elapsed_ms`, throughput, p99 latency, and `rss_kb` | Keeps units attached to each reported metric |
+| `environment` | Package/build profile, target, enabled features, verbose `rustc` version, source revision, kernel, CPU model when available, allowed CPU list, and `Cargo.lock` SHA-256 | Identifies toolchain, binary, dependency, and scheduler context |
+| `fixture` | Fixture kind, description, byte length, and SHA-256 | Detects changes to the synthetic wire input or deterministic scenario descriptor |
+
+The writer runs only after the timed loop, so JSON serialization, hashing,
+process metadata, and filesystem I/O are excluded from the latency and
+throughput measurements. The bundle is evidence about one local invocation,
+not a claim that the host had a dedicated core, stable frequency, isolated
+NUMA node, or venue certification. `allowed_cpus` records the process mask;
+operators who require CPU isolation should apply it externally, for example
+with Linux [`taskset`](https://man7.org/linux/man-pages/man1/taskset.1.html),
+and retain the resulting bundle with the command record.
+
+The benchmark uses a fixed synthetic input and one latency sample per measured
+operation. It does not perform a warmup phase. This is intentional and visible
+in `parameters`; it means comparisons should use the same release profile,
+event count, compiler, CPU affinity, scheduler conditions, and fixture hash.
+The bundle does not include wall-clock timestamps, credentials, endpoints, raw
+licensed captures, or private certificates.
+
+The fixture hash is an integrity identifier, not a cryptographic proof of venue
+behavior. For production evidence, retain the bundle with the exact fixture or
+transcript artifact, a cryptographic hash of any raw capture, and the provider
+or venue certification record. [Criterion's analysis model](https://criterion-rs.github.io/book/analysis.html)
+uses warmup and repeated samples for statistical microbenchmarks; this harness intentionally
+remains a small deterministic command-line measurement tool for protocol
+boundaries, so its output should not be compared directly with Criterion
+confidence intervals.
+
 ## Soak mode
 
 Runs continuous replay and prints CSV-like per-second telemetry.

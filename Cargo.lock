@@ -703,6 +703,9 @@ dependencies = [
  "of_core",
  "of_runtime",
  "of_signals",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
