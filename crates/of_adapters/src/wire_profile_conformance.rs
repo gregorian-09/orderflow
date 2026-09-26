@@ -234,7 +234,7 @@ mod tests {
     }
 
     #[test]
-    fn production_candidate_fails_closed_without_fixture_and_benchmark_evidence() {
+    fn production_candidate_fails_closed_without_benchmark_evidence() {
         let profile =
             crate::describe_adapter_protocol_profile("cme-mdp3-channel310-mbp-template46").unwrap();
         let report = adapter_protocol_profile_conformance_report(
@@ -243,10 +243,6 @@ mod tests {
         )
         .unwrap();
         assert!(!report.passed());
-        assert!(report.failures.iter().any(|failure| {
-            failure.requirement
-                == AdapterProtocolProfileConformanceRequirement::FixtureReplayEvidence
-        }));
         assert!(report.failures.iter().any(|failure| {
             failure.requirement == AdapterProtocolProfileConformanceRequirement::AdvertisedQuality
         }));

@@ -4227,6 +4227,45 @@ fixture, the exact profile identifier, compiler/toolchain information, and the
 provider's certification result. The transcript cannot open sockets, fetch
 licensed data, or prove that a remote feed follows the specification.
 
+### Cross-profile validation matrix
+
+The repository's exact-profile tests use one shared evidence pattern without
+pretending that protocol implementations are interchangeable. The CME case
+constructs a little-endian MDP packet, passes it through redundant-feed packet
+admission, decodes the size-prefixed SBE message, and checks channel 310,
+schema 1/version 13, and template 46. The Nasdaq case constructs a
+big-endian TotalView-ITCH 5.0 Add Order payload, decodes it with the borrowed
+ITCH codec, and checks the fixed message length, six-byte timestamp, order
+reference, stock bytes, price, and payload lifetime.
+
+The Nasdaq test records its input and decoded output in a bounded
+`AdapterReplayTranscript`. The CME conformance matrix records equivalent
+bounded observations for duplicate, loss, restart, and schema outcomes. This
+shared evidence mechanism gives reviewers repeatable counters and fingerprints
+without retaining raw payloads, allocating in the record path, or introducing
+an async runtime. It is deliberately not a cryptographic attestation and it
+does not replace a venue's certification process.
+
+The matrix keeps the protocol-specific assertions independent. Nasdaq uses
+big-endian fixed-length ITCH payloads and its own sequence/recovery composition;
+CME uses little-endian SBE messages inside redundant packet-sequenced feeds.
+The tests therefore cannot pass by accidentally applying one venue's byte
+order, framing, or sequence rules to the other. They execute entirely in
+memory and do not open sockets, use credentials, join multicast, contact a
+recovery endpoint, or prove entitlement to a licensed feed.
+
+```mermaid
+flowchart LR
+    Fixtures[Deterministic in-memory fixtures]
+    Fixtures --> Nasdaq[Nasdaq ITCH matrix]
+    Fixtures --> Cme[CME MDP matrix]
+    Nasdaq --> NasdaqChecks[Big-endian payload, borrowed fields, transcript]
+    Cme --> CmeChecks[Little-endian packet, SBE identity, packet sequence]
+    NasdaqChecks --> Evidence[Bounded local evidence]
+    CmeChecks --> Evidence
+    Evidence --> Boundary[Still requires benchmark, certification, and production evidence]
+```
+
 ## Configuration Types
 
 ### `AdapterConfig`

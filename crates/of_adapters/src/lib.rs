@@ -66,6 +66,8 @@ pub mod moldupd64;
 mod normalization;
 #[path = "profile.rs"]
 mod profile;
+#[cfg(test)]
+mod profile_conformance_matrix;
 #[path = "recovery.rs"]
 mod recovery;
 #[path = "replay_transcript.rs"]

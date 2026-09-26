@@ -97,8 +97,8 @@ const NASDAQ_ITCH_EVIDENCE: &[AdapterEvidence] = &[
     },
     AdapterEvidence {
         kind: AdapterEvidenceKind::FixtureReplay,
-        reference: "crates/of_adapters/src/cme_conformance.rs",
-        summary: "bounded deterministic packet transcript covering schema, duplicate, loss, and restart outcomes",
+        reference: "crates/of_adapters/src/profile_conformance_matrix.rs#nasdaq_fixture_replay_produces_bounded_evidence",
+        summary: "deterministic big-endian Add Order fixture with borrowed-field and transcript checks",
     },
     AdapterEvidence {
         kind: AdapterEvidenceKind::Conformance,
@@ -113,6 +113,11 @@ const CME_MDP_EVIDENCE: &[AdapterEvidence] = &[
         reference:
             "https://www.cmegroup.com/confluence/display/EPICSANDBOX/CME+MDP+3.0+Market+Data",
         summary: "CME MDP 3.0 channel and message-contract reference",
+    },
+    AdapterEvidence {
+        kind: AdapterEvidenceKind::FixtureReplay,
+        reference: "crates/of_adapters/src/cme_conformance.rs",
+        summary: "bounded deterministic packet transcript covering schema, duplicate, loss, and restart outcomes",
     },
     AdapterEvidence {
         kind: AdapterEvidenceKind::Conformance,

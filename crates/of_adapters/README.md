@@ -250,6 +250,38 @@ or prove that a deployment's channel configuration, recovery endpoint, or
 schema artifact is correct. The official CME AutoCert+ channel-reset tests
 remain the venue-specific certification authority.
 
+### Cross-profile conformance matrix
+
+The test-only `profile_conformance_matrix` keeps shared evidence mechanics
+centralized while preserving each venue's wire contract. The CME case builds a
+little-endian MDP packet, admits it through the redundant-feed channel
+sequencer, decodes its SBE header, and validates the channel-310 template
+identity. The Nasdaq case builds a big-endian TotalView-ITCH Add Order payload,
+decodes it through the borrowed ITCH codec, and verifies the fixed message
+length, six-byte timestamp, order fields, and borrowed stock slice.
+
+The Nasdaq case also records one input and one decoded output in an
+`AdapterReplayTranscript`. The transcript proves that the fixture produced a
+bounded, repeatable evidence summary; it does not retain the payload or claim
+that the fixture came from a live licensed feed. The CME fault matrix has the
+same bounded-transcript discipline for duplicate, loss, restart, and schema
+scenarios. These tests intentionally do not share a parser or normalize one
+venue's assumptions into the other: a green CME test cannot hide a Nasdaq
+endianness or payload-lifetime regression, and a green Nasdaq test cannot prove
+CME packet arbitration or SBE schema behavior.
+
+Run the matrix with the full adapter feature set:
+
+```bash
+cargo test -p of_adapters --all-features
+```
+
+The matrix runs entirely in memory. Socket ownership, multicast membership,
+TLS, credentials, licensed feed access, endpoint recovery, and venue
+certification remain host responsibilities. The exact profile descriptors
+therefore stay at `Experimental` until independent benchmark, certification,
+and production-observation evidence is attached.
+
 The shared SBE layer now provides [`SbeMessageHeader`] and [`SbeMessage`] for
 borrowed eight-byte-header frames, an explicit two-byte size-prefix decoder,
 [`SbeRepeatingGroup`] for bounded fixed-width group entries, and
