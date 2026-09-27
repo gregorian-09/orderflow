@@ -3199,6 +3199,9 @@ The crate is built around a feature-gated provider model:
 
 - Always available: `Mock` provider
 - Optional: `Rithmic`, `CQG`, `Binance` (enable via Cargo features)
+- `binance` and `rithmic` enable the shared synchronous WebSocket client and
+  native TLS dependencies; the default feature set remains empty. `cqg` keeps
+  its separate WebAPI transport implementation.
 - Optional protocol codec: `nasdaq_itch` (payload decoding only; enable via
   Cargo feature)
 
@@ -3591,12 +3594,14 @@ Normalization rules:
 
 ### TLS and Client Certificates
 
-Live `wss://` transports use the host OpenSSL installation. TLS policy is
-resolved once when a connection is established, never while polling or
-normalizing market data. The system OpenSSL trust store is used by default;
-`ORDERFLOW_*_TLS_CA_FILE` selects a supplied PEM trust bundle instead. Server
-hostname verification is enforced in both cases. Venue deployments may
-configure mutual TLS through environment variables:
+Binance and Rithmic use the optional synchronous `tungstenite` WebSocket client
+with the platform's native TLS implementation. CQG retains its separate
+OpenSSL-backed WebAPI transport. TLS configuration is loaded when a connection
+is established, never while polling or normalizing market data. System trust
+roots are used by default; a provider-scoped `*_TLS_CA_FILE` uses only that
+PEM trust bundle for Binance and Rithmic. Server certificate and hostname
+verification remain enabled. Venue deployments may configure mutual TLS
+through the existing environment variables:
 
 | Variable | Meaning |
 | --- | --- |
@@ -3611,13 +3616,44 @@ Provider-specific variables take precedence over generic variables. Replace
 example `ORDERFLOW_CQG_TLS_CA_FILE`. This allows one process to connect to
 multiple venues with different trust roots or client identities.
 
-The configured paths must be readable regular files and are checked before
-`openssl` starts; OpenSSL performs the subsequent PEM and certificate-chain
-validation. The certificate and key must be supplied as a pair. Passwords are
-referenced with `-passin env:...`; the secret itself is never placed in a
-command-line argument, log message, health field, or configuration file. Do
-not disable hostname verification or use a broad CA bundle as a substitute for
-the venue's documented trust chain.
+The configured paths must be readable regular files. The certificate and key
+must be supplied as a pair; when present, the optional chain is appended in
+PEM order. Binance and Rithmic normalize the client private key through the
+OpenSSL command-line tool at connection setup so PKCS#1, SEC1, PKCS#8, and
+password-protected PEM inputs can be loaded by the platform TLS implementation.
+The OpenSSL executable must be installed and available on `PATH` when using
+client certificates with those providers. A password is passed as an
+environment-variable reference (`-passin env:NAME`), not as its value. The
+temporary normalized key buffer is overwritten after handoff to the TLS
+identity constructor; this is best-effort memory hygiene, not a guarantee that
+all copies of key material are erased. The TLS implementation retains the
+identity for the connection. CQG passes the configured PEM files to its
+OpenSSL TLS process. Do not disable hostname verification or use a broad CA
+bundle as a substitute for the venue's documented trust chain.
+
+### Shared WebSocket Transport Bounds
+
+The Binance and Rithmic transport uses a standards-compliant WebSocket
+implementation rather than handwritten handshake and frame code. It validates
+the server upgrade response, emits masked client frames, processes fragmented
+messages and protocol control frames, and rejects inbound frames or messages
+larger than 1 MiB. An endpoint without a path retains the existing `/ws`
+request-path default; an explicit path and query are preserved.
+Transport input is held in a 16-message bounded queue; outbound control
+messages use a 64-message bounded queue, with each outgoing message limited to
+1 MiB before enqueue. If the inbound queue fills, the transport disconnects
+instead of continuing after silently losing market data. If the outbound
+queue fills or a message exceeds its byte limit, the control call returns an
+error without waiting for queue capacity. The existing adapter reconnect and
+health behavior then handles the disconnected stream. These internal limits
+do not change public `MarketDataAdapter`, `BinanceAdapter`, `RithmicAdapter`,
+`AdapterConfig`, or binding APIs.
+
+The client is synchronous and feature-gated; it does not add Tokio to
+`of_adapters`, `of_runtime`, or bindings. It owns dedicated read/write workers
+for the live connection, while protocol decoding and normalization remain in
+the existing adapter polling path. This implementation is a transport
+correctness boundary, not a claim of low-latency venue certification.
 
 Example mTLS setup:
 

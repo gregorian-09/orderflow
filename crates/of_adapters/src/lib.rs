@@ -93,7 +93,7 @@ mod wire_profile;
 #[path = "wire_profile_conformance.rs"]
 mod wire_profile_conformance;
 
-#[cfg(any(feature = "binance", feature = "cqg", feature = "rithmic"))]
+#[cfg(feature = "cqg")]
 pub(crate) use config::openssl_s_client_args;
 #[cfg(any(feature = "binance", feature = "rithmic"))]
 mod websocket;

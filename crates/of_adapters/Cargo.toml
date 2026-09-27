@@ -15,10 +15,10 @@ categories = ["finance", "api-bindings"]
 
 [features]
 default = []
-rithmic = []
+rithmic = ["dep:native-tls", "dep:tungstenite"]
 cqg = []
 cqg_proto = ["cqg"]
-binance = []
+binance = ["dep:native-tls", "dep:tungstenite"]
 soupbintcp = []
 moldupd64 = []
 nasdaq_itch = ["soupbintcp", "moldupd64"]
@@ -28,3 +28,5 @@ all-features = true
 
 [dependencies]
 of_core = { path = "../of_core", version = "0.5.0" }
+native-tls = { workspace = true, optional = true }
+tungstenite = { workspace = true, optional = true }

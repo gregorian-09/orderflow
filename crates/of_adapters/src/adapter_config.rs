@@ -45,7 +45,7 @@ pub(crate) struct TlsFileConfig {
 
 #[cfg(any(feature = "binance", feature = "cqg", feature = "rithmic"))]
 impl TlsFileConfig {
-    fn from_env(provider: &str) -> AdapterResult<Self> {
+    pub(crate) fn from_env(provider: &str) -> AdapterResult<Self> {
         let ca_file = tls_env(provider, "CA_FILE");
         let client_cert_file = tls_env(provider, "CLIENT_CERT_FILE");
         let client_chain_file = tls_env(provider, "CLIENT_CHAIN_FILE");
@@ -92,6 +92,7 @@ impl TlsFileConfig {
         })
     }
 
+    #[cfg(feature = "cqg")]
     pub(crate) fn openssl_args(&self, host: &str, port: u16) -> Vec<String> {
         let mut args = vec![
             "s_client".to_string(),
@@ -123,7 +124,7 @@ impl TlsFileConfig {
     }
 }
 
-#[cfg(any(feature = "binance", feature = "cqg", feature = "rithmic"))]
+#[cfg(feature = "cqg")]
 pub(crate) fn openssl_s_client_args(
     provider: &str,
     host: &str,

@@ -14,6 +14,15 @@ and this project follows [Semantic Versioning](https://semver.org/).
   stabilization window, package-family versioning, publication approval,
   evidence collection, and partial-publication recovery in the release policy
   and operational checklist.
+### Fixed
+- Replaced the Binance/Rithmic handwritten WebSocket handshake and frame
+  transport with an optional synchronous Tungstenite client. The shared
+  transport now validates the upgrade response, enforces frame, message, and
+  byte-bounded queue limits, and disconnects on inbound queue overflow instead
+  of continuing after silently losing feed messages. Shutdown interrupts the
+  socket before joining its workers, and pathless endpoints retain the
+  existing `/ws` request path. Existing adapter APIs and TLS
+  environment-variable configuration are unchanged.
 
 ## [0.5.0] - 2026-08-14
 ### Added

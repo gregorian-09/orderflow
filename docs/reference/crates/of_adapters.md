@@ -14,10 +14,10 @@ multiline declarations, and implementation-specific detail.
 ## Features
 
 - `default`: empty feature
-- `rithmic`: empty feature
+- `rithmic`: `dep:native-tls`, `dep:tungstenite`
 - `cqg`: empty feature
 - `cqg_proto`: `cqg`
-- `binance`: empty feature
+- `binance`: `dep:native-tls`, `dep:tungstenite`
 - `soupbintcp`: empty feature
 - `moldupd64`: empty feature
 - `nasdaq_itch`: `soupbintcp`, `moldupd64`

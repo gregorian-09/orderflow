@@ -2972,6 +2972,68 @@ application subscription commands may be emitted. This division keeps the
 hot path synchronous and lets an application use the same policy with a
 different transport implementation.
 
+### Shared live WebSocket transport
+
+The `binance` and `rithmic` Cargo features share a synchronous
+`tungstenite`-based client. The dependency is optional and is activated only
+when one of those provider features is enabled; the default `of_adapters`
+build does not compile it. The client validates the RFC 6455 upgrade response
+and delegates frame parsing, client masking, fragmentation, UTF-8 validation,
+and ping/close handling to that implementation. It emits masked client frames
+as required by RFC 6455. This avoids maintaining a second WebSocket protocol
+engine inside the adapter crate. For compatibility, an endpoint without a
+path uses `/ws`; an explicitly configured path and query are preserved.
+
+Incoming WebSocket frames and complete messages are each limited to 1 MiB.
+The reader-to-adapter queue holds at most 16 messages, and the adapter-to-
+writer control queue holds at most 64 messages, with each outgoing message
+limited to 1 MiB before enqueue. These are transport queue bounds, separate
+from `BinanceAdapter::with_max_queue_depth`, which bounds already-normalized
+`RawEvent` values. If the transport input queue fills, the
+socket is marked disconnected and the provider adapter's existing reconnect
+and gap/recovery behavior takes over. The implementation does not silently
+drop an inbound WebSocket message while continuing to report the session as
+connected. If the outbound control queue is full or a control message exceeds
+1 MiB, the sending adapter call returns an error immediately rather than
+blocking on capacity.
+
+The read and write workers share one protocol-state owner behind a mutex.
+Socket reads use a 10 ms timeout so an idle reader periodically releases the
+socket to the writer. Shutdown marks the connection closed and shuts down the
+underlying TCP socket before joining workers, interrupting an outstanding
+read or write where the platform supports it. This lock and timeout are
+control/transport coordination details; market-data decoding remains in the
+existing poll path.
+The client does not require Tokio and does not change any provider, runtime,
+binding, or C ABI signatures. Queue sizes are internal defaults rather than
+per-connection public options in this release.
+
+For `wss://`, Binance and Rithmic use the platform native TLS provider with
+system trust roots by default, or the configured PEM CA bundle when one is
+provided. CQG continues to use its existing OpenSSL-backed WebAPI transport.
+All paths preserve server certificate and hostname verification. TLS variables
+are read when a connection is established. Provider-specific values take
+precedence over the generic `ORDERFLOW_TLS_*` form:
+
+| Generic environment variable | Provider-specific form | Purpose |
+| --- | --- | --- |
+| `ORDERFLOW_TLS_CA_FILE` | `ORDERFLOW_{BINANCE|RITHMIC|CQG}_TLS_CA_FILE` | PEM CA bundle for server verification |
+| `ORDERFLOW_TLS_CLIENT_CERT_FILE` | `ORDERFLOW_{BINANCE|RITHMIC|CQG}_TLS_CLIENT_CERT_FILE` | PEM client certificate for mTLS |
+| `ORDERFLOW_TLS_CLIENT_CHAIN_FILE` | `ORDERFLOW_{BINANCE|RITHMIC|CQG}_TLS_CLIENT_CHAIN_FILE` | Optional PEM intermediate chain |
+| `ORDERFLOW_TLS_CLIENT_KEY_FILE` | `ORDERFLOW_{BINANCE|RITHMIC|CQG}_TLS_CLIENT_KEY_FILE` | Matching client private key |
+| `ORDERFLOW_TLS_CLIENT_KEY_PASSWORD_ENV` | `ORDERFLOW_{BINANCE|RITHMIC|CQG}_TLS_CLIENT_KEY_PASSWORD_ENV` | Name of the environment variable holding the key password |
+
+Client certificate and key must be configured together. Binance and Rithmic
+use the OpenSSL command-line utility to normalize supported PEM key formats
+when constructing a client identity; it must be installed and available on
+`PATH` when mTLS is enabled. The password value is read from the named
+environment variable and is not placed in process arguments. A temporary
+normalized key buffer is overwritten after handoff, which is best-effort and
+does not guarantee erasure of every copy in process memory. The TLS library
+retains the identity for the connection. Configure secret paths and values
+through the deployment's secret manager, and do not disable certificate or
+hostname verification.
+
 ```rust,ignore
 use std::time::{Duration, Instant};
 

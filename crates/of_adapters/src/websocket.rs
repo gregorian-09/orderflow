@@ -1,24 +1,44 @@
-use std::io::{Read, Write};
-use std::net::TcpStream;
+//! Bounded synchronous WebSocket transport shared by live text-stream adapters.
+
+use std::io;
+use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::process::{Command, Stdio};
-use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::thread;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
-use crate::{AdapterError, AdapterResult};
+use native_tls::{Certificate, Identity, TlsConnector};
+use tungstenite::client::IntoClientRequest;
+use tungstenite::handshake::client::Request;
+use tungstenite::protocol::{Message, WebSocket, WebSocketConfig};
+use tungstenite::stream::MaybeTlsStream;
+use tungstenite::{client_tls_with_config, Connector, Error as WebSocketError};
 
-#[derive(Debug, Clone)]
-pub(crate) enum WebSocketOutbound {
-    Text(String),
-    Pong(Vec<u8>),
-}
+use crate::{AdapterError, AdapterResult, TlsFileConfig};
+
+const OUTBOUND_QUEUE_CAPACITY: usize = 64;
+const INBOUND_QUEUE_CAPACITY: usize = 16;
+const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
+const READ_POLL_TIMEOUT: Duration = Duration::from_millis(10);
+const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+
+type WebSocketStream = WebSocket<MaybeTlsStream<TcpStream>>;
 
 #[derive(Debug)]
 pub(crate) struct TextWebSocket {
     endpoint: String,
     connected: bool,
-    outbound_tx: Option<Sender<WebSocketOutbound>>,
+    connection_state: Option<Arc<AtomicBool>>,
+    socket_interrupt: Mutex<Option<TcpStream>>,
+    outbound_tx: Option<SyncSender<String>>,
     inbound_rx: Option<Receiver<String>>,
-    inbound_tx: Option<Sender<String>>,
+    #[cfg(test)]
+    inbound_tx: Option<SyncSender<String>>,
+    workers: Mutex<Vec<JoinHandle<()>>>,
 }
 
 impl TextWebSocket {
@@ -26,110 +46,149 @@ impl TextWebSocket {
         Self {
             endpoint,
             connected: false,
+            connection_state: None,
+            socket_interrupt: Mutex::new(None),
             outbound_tx: None,
             inbound_rx: None,
+            #[cfg(test)]
             inbound_tx: None,
+            workers: Mutex::new(Vec::new()),
         }
     }
 
     pub(crate) fn connect(&mut self, provider: &str) -> AdapterResult<()> {
-        let parsed = ParsedEndpoint::parse(&self.endpoint)?;
-        #[cfg(test)]
-        if parsed.host == "test.live" {
-            let (out_tx, out_rx) = mpsc::channel::<WebSocketOutbound>();
-            let (in_tx, in_rx) = mpsc::channel::<String>();
-            let _ = thread::spawn(move || while out_rx.recv().is_ok() {});
-            self.connected = true;
-            self.outbound_tx = Some(out_tx);
-            self.inbound_rx = Some(in_rx);
-            self.inbound_tx = Some(in_tx);
-            return Ok(());
-        }
-        let (out_tx, out_rx) = mpsc::channel::<WebSocketOutbound>();
-        let (in_tx, in_rx) = mpsc::channel::<String>();
+        self.stop_workers();
 
-        match parsed.scheme.as_str() {
-            "ws" => {
-                let mut stream =
-                    TcpStream::connect((parsed.host.as_str(), parsed.port)).map_err(|e| {
-                        AdapterError::Other(format!("{provider} ws connect failed: {e}"))
-                    })?;
-                let _ = stream.set_nodelay(true);
-                websocket_handshake(&mut stream, &parsed.host, parsed.port, &parsed.path)?;
-                let writer = stream
-                    .try_clone()
-                    .map_err(|e| AdapterError::Other(format!("{provider} ws clone failed: {e}")))?;
-                spawn_text_ws_workers(writer, stream, out_rx, in_tx.clone(), out_tx.clone());
-            }
-            "wss" => {
-                let openssl_args =
-                    crate::openssl_s_client_args(provider, &parsed.host, parsed.port)?;
-                let mut child = Command::new("openssl")
-                    .args(&openssl_args)
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::null())
-                    .spawn()
-                    .map_err(|e| AdapterError::Other(format!("openssl spawn failed: {e}")))?;
-
-                let mut stdin = child
-                    .stdin
-                    .take()
-                    .ok_or(AdapterError::Other("openssl stdin unavailable".to_string()))?;
-                let mut stdout = child.stdout.take().ok_or(AdapterError::Other(
-                    "openssl stdout unavailable".to_string(),
-                ))?;
-
-                websocket_handshake_rw(
-                    &mut stdin,
-                    &mut stdout,
-                    &parsed.host,
-                    parsed.port,
-                    &parsed.path,
-                )?;
-                spawn_text_ws_workers(stdin, stdout, out_rx, in_tx.clone(), out_tx.clone());
-                let _ = thread::spawn(move || {
-                    let _ = child.wait();
-                });
-            }
+        let mut request = self
+            .endpoint
+            .as_str()
+            .into_client_request()
+            .map_err(|_| AdapterError::NotConfigured("invalid websocket endpoint URI"))?;
+        preserve_default_path(&self.endpoint, &mut request)?;
+        let uri = request.uri();
+        let scheme = uri.scheme_str().ok_or(AdapterError::NotConfigured(
+            "websocket endpoint has no scheme",
+        ))?;
+        let (secure, default_port) = match scheme {
+            "ws" => (false, 80),
+            "wss" => (true, 443),
             _ => {
-                let message = match provider {
-                    "binance" => "binance websocket endpoint must use ws:// or wss://",
-                    "rithmic" => "rithmic websocket endpoint must use ws:// or wss://",
-                    _ => "websocket endpoint must use ws:// or wss://",
-                };
-                return Err(AdapterError::NotConfigured(message));
+                return Err(AdapterError::NotConfigured(
+                    "websocket endpoint must use ws:// or wss://",
+                ));
             }
+        };
+        let uri_host = uri.host().ok_or(AdapterError::NotConfigured(
+            "websocket endpoint has no host",
+        ))?;
+        let host = uri_host
+            .strip_prefix('[')
+            .and_then(|host| host.strip_suffix(']'))
+            .unwrap_or(uri_host);
+        let port = uri.port_u16().unwrap_or(default_port);
+
+        #[cfg(test)]
+        if host == "test.live" {
+            return self.connect_test_transport();
         }
+
+        let stream = connect_tcp(host, port).map_err(|error| {
+            AdapterError::Other(format!("{provider} websocket TCP connect failed: {error}"))
+        })?;
+        stream
+            .set_nodelay(true)
+            .map_err(|error| AdapterError::Other(format!("TCP_NODELAY setup failed: {error}")))?;
+        stream
+            .set_read_timeout(Some(HANDSHAKE_TIMEOUT))
+            .map_err(|error| {
+                AdapterError::Other(format!("websocket read timeout setup failed: {error}"))
+            })?;
+        stream
+            .set_write_timeout(Some(HANDSHAKE_TIMEOUT))
+            .map_err(|error| {
+                AdapterError::Other(format!("websocket write timeout setup failed: {error}"))
+            })?;
+        let timeout_handle = stream.try_clone().map_err(|error| {
+            AdapterError::Other(format!("websocket timeout handle failed: {error}"))
+        })?;
+
+        let connector = if secure {
+            Connector::NativeTls(build_tls_connector(provider)?)
+        } else {
+            Connector::Plain
+        };
+        let config = WebSocketConfig::default()
+            .read_buffer_size(16 * 1024)
+            .write_buffer_size(0)
+            .max_write_buffer_size(MAX_MESSAGE_BYTES + 16 * 1024)
+            .max_message_size(Some(MAX_MESSAGE_BYTES))
+            .max_frame_size(Some(MAX_MESSAGE_BYTES));
+        let (socket, _) = client_tls_with_config(request, stream, Some(config), Some(connector))
+            .map_err(|_| {
+                AdapterError::Other(format!(
+                    "{provider} websocket handshake failed; verify the TLS trust, endpoint, and server response"
+                ))
+            })?;
+
+        timeout_handle
+            .set_read_timeout(Some(READ_POLL_TIMEOUT))
+            .map_err(|error| {
+                AdapterError::Other(format!("websocket poll timeout setup failed: {error}"))
+            })?;
+        timeout_handle
+            .set_write_timeout(Some(WRITE_TIMEOUT))
+            .map_err(|error| {
+                AdapterError::Other(format!("websocket write timeout setup failed: {error}"))
+            })?;
+
+        let (outbound_tx, outbound_rx) = mpsc::sync_channel(OUTBOUND_QUEUE_CAPACITY);
+        let (inbound_tx, inbound_rx) = mpsc::sync_channel(INBOUND_QUEUE_CAPACITY);
+        let connection_state = Arc::new(AtomicBool::new(true));
+        let workers =
+            spawn_text_ws_workers(socket, outbound_rx, inbound_tx, connection_state.clone());
 
         self.connected = true;
-        self.outbound_tx = Some(out_tx);
-        self.inbound_rx = Some(in_rx);
-        self.inbound_tx = Some(in_tx);
+        self.connection_state = Some(connection_state);
+        *self
+            .socket_interrupt
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(timeout_handle);
+        self.outbound_tx = Some(outbound_tx);
+        self.inbound_rx = Some(inbound_rx);
+        *self
+            .workers
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = workers;
         Ok(())
     }
 
     pub(crate) fn send_text(&mut self, provider: &str, text: String) -> AdapterResult<()> {
-        if !self.connected {
+        if !self.is_connected() {
             return Err(AdapterError::Disconnected);
+        }
+        if text.len() > MAX_MESSAGE_BYTES {
+            return Err(AdapterError::Other(format!(
+                "{provider} websocket outbound message exceeds the 1 MiB limit"
+            )));
         }
         let tx = self
             .outbound_tx
             .as_ref()
             .ok_or(AdapterError::Disconnected)?;
-        tx.send(WebSocketOutbound::Text(text))
-            .map_err(|_| AdapterError::Other(format!("{provider} transport send failed")))
+        tx.try_send(text).map_err(|error| match error {
+            TrySendError::Full(_) => AdapterError::Other(format!(
+                "{provider} websocket outbound control queue is full"
+            )),
+            TrySendError::Disconnected(_) => AdapterError::Disconnected,
+        })
     }
 
     pub(crate) fn recv_text(&mut self) -> AdapterResult<Option<String>> {
-        if !self.connected {
-            return Err(AdapterError::Disconnected);
-        }
         let rx = self.inbound_rx.as_ref().ok_or(AdapterError::Disconnected)?;
         match rx.try_recv() {
-            Ok(v) => Ok(Some(v)),
-            Err(TryRecvError::Empty) => Ok(None),
-            Err(TryRecvError::Disconnected) => {
+            Ok(message) => Ok(Some(message)),
+            Err(TryRecvError::Empty) if self.is_connected() => Ok(None),
+            Err(TryRecvError::Empty | TryRecvError::Disconnected) => {
                 self.connected = false;
                 Err(AdapterError::Disconnected)
             }
@@ -137,220 +196,439 @@ impl TextWebSocket {
     }
 
     pub(crate) fn is_connected(&self) -> bool {
-        self.connected
+        self.connection_state
+            .as_ref()
+            .map_or(self.connected, |state| state.load(Ordering::Acquire))
     }
 
     #[cfg(test)]
     pub(crate) fn inject_text(&mut self, text: &str) {
         if let Some(tx) = &self.inbound_tx {
-            let _ = tx.send(text.to_string());
+            let _ = tx.try_send(text.to_string());
         }
     }
 
     #[cfg(test)]
     pub(crate) fn force_disconnect(&mut self) {
         self.connected = false;
-    }
-}
-
-#[derive(Debug)]
-pub(crate) struct ParsedEndpoint {
-    pub(crate) scheme: String,
-    pub(crate) host: String,
-    pub(crate) port: u16,
-    pub(crate) path: String,
-}
-
-impl ParsedEndpoint {
-    pub(crate) fn parse(endpoint: &str) -> AdapterResult<Self> {
-        let (scheme, rest) = endpoint
-            .split_once("://")
-            .ok_or(AdapterError::NotConfigured("invalid endpoint format"))?;
-        let default_port = match scheme {
-            "ws" => 80,
-            "wss" => 443,
-            _ => return Err(AdapterError::NotConfigured("unsupported endpoint scheme")),
-        };
-        let (authority, path) = if let Some((a, p)) = rest.split_once('/') {
-            (a, format!("/{p}"))
-        } else {
-            (rest, "/ws".to_string())
-        };
-        let (host, port) = if let Some((h, p)) = authority.rsplit_once(':') {
-            let parsed_port = p
-                .parse::<u16>()
-                .map_err(|_| AdapterError::NotConfigured("invalid endpoint port"))?;
-            (h.to_string(), parsed_port)
-        } else {
-            (authority.to_string(), default_port)
-        };
-        if host.trim().is_empty() {
-            return Err(AdapterError::NotConfigured("endpoint host is empty"));
+        if let Some(state) = &self.connection_state {
+            state.store(false, Ordering::Release);
         }
-        Ok(Self {
-            scheme: scheme.to_string(),
-            host,
-            port,
-            path,
-        })
+    }
+
+    #[cfg(test)]
+    fn connect_test_transport(&mut self) -> AdapterResult<()> {
+        let (outbound_tx, outbound_rx) = mpsc::sync_channel(OUTBOUND_QUEUE_CAPACITY);
+        let (inbound_tx, inbound_rx) = mpsc::sync_channel(INBOUND_QUEUE_CAPACITY);
+        let worker = thread::spawn(move || while outbound_rx.recv().is_ok() {});
+
+        self.connected = true;
+        self.connection_state = None;
+        *self
+            .socket_interrupt
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        self.outbound_tx = Some(outbound_tx);
+        self.inbound_rx = Some(inbound_rx);
+        self.inbound_tx = Some(inbound_tx);
+        self.workers
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(worker);
+        Ok(())
+    }
+
+    fn stop_workers(&mut self) {
+        if let Some(state) = self.connection_state.take() {
+            state.store(false, Ordering::Release);
+        }
+        self.connected = false;
+        let interrupt = self
+            .socket_interrupt
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(stream) = interrupt {
+            let _ = stream.shutdown(Shutdown::Both);
+        }
+        self.outbound_tx.take();
+        self.inbound_rx.take();
+        #[cfg(test)]
+        self.inbound_tx.take();
+        let workers = self
+            .workers
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for worker in workers.drain(..) {
+            let _ = worker.join();
+        }
     }
 }
 
-fn websocket_handshake(
-    stream: &mut TcpStream,
-    host: &str,
-    port: u16,
-    path: &str,
-) -> AdapterResult<()> {
-    let mut reader = stream
-        .try_clone()
-        .map_err(|e| AdapterError::Other(format!("tcp clone for handshake failed: {e}")))?;
-    websocket_handshake_rw(stream, &mut reader, host, port, path)
+impl Drop for TextWebSocket {
+    fn drop(&mut self) {
+        self.stop_workers();
+    }
 }
 
-fn websocket_handshake_rw<W: Write, R: Read>(
-    writer: &mut W,
-    reader: &mut R,
-    host: &str,
-    port: u16,
-    path: &str,
-) -> AdapterResult<()> {
-    let host_header = if port == 80 || port == 443 {
-        host.to_string()
+fn connect_tcp(host: &str, port: u16) -> io::Result<TcpStream> {
+    let mut last_error = None;
+    let mut found_address = false;
+    for address in (host, port).to_socket_addrs()? {
+        found_address = true;
+        match TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
+            Ok(stream) => return Ok(stream),
+            Err(error) => last_error = Some(error),
+        }
+    }
+    if found_address {
+        Err(last_error.unwrap_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotConnected,
+                "no websocket address connected",
+            )
+        }))
     } else {
-        format!("{host}:{port}")
-    };
-    let request = format!(
-        "GET {} HTTP/1.1\r\nHost: {}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nUser-Agent: orderflow/0.1\r\nOrigin: https://{}\r\n\r\n",
-        path, host_header, host
-    );
-    writer
-        .write_all(request.as_bytes())
-        .map_err(|e| AdapterError::Other(format!("websocket handshake write failed: {e}")))?;
-    writer
-        .flush()
-        .map_err(|e| AdapterError::Other(format!("websocket handshake flush failed: {e}")))?;
+        Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "websocket hostname resolved to no addresses",
+        ))
+    }
+}
 
-    let mut response = Vec::new();
-    let mut buf = [0u8; 1];
-    while !response.ends_with(b"\r\n\r\n") {
-        let n = reader
-            .read(&mut buf)
-            .map_err(|e| AdapterError::Other(format!("websocket handshake read failed: {e}")))?;
-        if n == 0 {
-            break;
-        }
-        response.push(buf[0]);
-        if response.len() > 16 * 1024 {
-            return Err(AdapterError::Other(
-                "websocket handshake response too large".to_string(),
-            ));
-        }
+fn preserve_default_path(endpoint: &str, request: &mut Request) -> AdapterResult<()> {
+    let (_, remainder) = endpoint
+        .split_once("://")
+        .ok_or(AdapterError::NotConfigured(
+            "invalid websocket endpoint URI",
+        ))?;
+    let authority_end = remainder.find(['/', '?', '#']).unwrap_or(remainder.len());
+    if remainder.as_bytes().get(authority_end) == Some(&b'/') {
+        return Ok(());
     }
-    let text = String::from_utf8_lossy(&response);
-    if !text.starts_with("HTTP/1.1 101") && !text.starts_with("HTTP/1.0 101") {
-        return Err(AdapterError::Other(format!(
-            "websocket upgrade failed: {}",
-            text.lines().next().unwrap_or("<empty>")
-        )));
-    }
+
+    let uri = request.uri();
+    let scheme = uri.scheme_str().ok_or(AdapterError::NotConfigured(
+        "websocket endpoint has no scheme",
+    ))?;
+    let authority = uri.authority().ok_or(AdapterError::NotConfigured(
+        "websocket endpoint has no host",
+    ))?;
+    let query = uri
+        .query()
+        .map_or_else(String::new, |query| format!("?{query}"));
+    let compatible_uri = format!("{scheme}://{authority}/ws{query}");
+    *request.uri_mut() = compatible_uri
+        .parse()
+        .map_err(|_| AdapterError::NotConfigured("invalid websocket endpoint URI"))?;
     Ok(())
 }
 
-fn spawn_text_ws_workers<W, R>(
-    writer: W,
-    reader: R,
-    out_rx: Receiver<WebSocketOutbound>,
-    in_tx: Sender<String>,
-    pong_tx: Sender<WebSocketOutbound>,
-) where
-    W: Write + Send + 'static,
-    R: Read + Send + 'static,
-{
-    let mut writer_owned = writer;
-    let mut reader_owned = reader;
-    let _ = thread::spawn(move || {
-        while let Ok(msg) = out_rx.recv() {
-            let frame = match msg {
-                WebSocketOutbound::Text(t) => encode_client_frame(0x1, t.as_bytes()),
-                WebSocketOutbound::Pong(p) => encode_client_frame(0xA, &p),
-            };
-            if writer_owned.write_all(&frame).is_err() {
+fn build_tls_connector(provider: &str) -> AdapterResult<TlsConnector> {
+    let config = TlsFileConfig::from_env(provider)?;
+    let mut builder = TlsConnector::builder();
+
+    if let Some(path) = config.ca_file {
+        let pem = std::fs::read(&path)
+            .map_err(|_| AdapterError::Other("could not read configured TLS CA file".into()))?;
+        let certificates = Certificate::stack_from_pem(&pem)
+            .map_err(|_| AdapterError::Other("configured TLS CA file is not valid PEM".into()))?;
+        if certificates.is_empty() {
+            return Err(AdapterError::Other(
+                "configured TLS CA file contains no certificates".into(),
+            ));
+        }
+        builder.disable_built_in_roots(true);
+        for certificate in certificates {
+            builder.add_root_certificate(certificate);
+        }
+    }
+
+    match (config.client_cert_file, config.client_key_file) {
+        (Some(certificate_path), Some(key_path)) => {
+            let mut certificate_chain = std::fs::read(&certificate_path).map_err(|_| {
+                AdapterError::Other("could not read configured TLS client certificate".into())
+            })?;
+            if let Some(chain_path) = config.client_chain_file {
+                certificate_chain.push(b'\n');
+                certificate_chain.extend(std::fs::read(chain_path).map_err(|_| {
+                    AdapterError::Other("could not read configured TLS client chain".into())
+                })?);
+            }
+            let mut command = Command::new("openssl");
+            command
+                .arg("pkey")
+                .arg("-in")
+                .arg(key_path)
+                .arg("-outform")
+                .arg("PEM")
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null());
+            if let Some(password_env) = config.client_key_password_env {
+                command.arg("-passin").arg(format!("env:{password_env}"));
+            }
+            let output = command.output().map_err(|_| {
+                AdapterError::Other(
+                    "OpenSSL is required to load the configured TLS client key".into(),
+                )
+            })?;
+            if !output.status.success() {
+                return Err(AdapterError::Other(
+                    "OpenSSL could not load the configured TLS client key".into(),
+                ));
+            }
+            let mut private_key = output.stdout;
+            let identity_result = Identity::from_pkcs8(&certificate_chain, &private_key);
+            private_key.fill(0);
+            let identity = identity_result.map_err(|_| {
+                AdapterError::Other(
+                    "configured TLS client certificate and key must form a valid PKCS#8 identity"
+                        .into(),
+                )
+            })?;
+            builder.identity(identity);
+        }
+        (None, None) if config.client_chain_file.is_none() => {}
+        _ => {
+            return Err(AdapterError::NotConfigured(
+                "TLS client chain requires both client certificate and private key",
+            ));
+        }
+    }
+
+    builder
+        .build()
+        .map_err(|_| AdapterError::Other("could not construct the configured TLS connector".into()))
+}
+
+fn spawn_text_ws_workers(
+    socket: WebSocketStream,
+    outbound_rx: Receiver<String>,
+    inbound_tx: SyncSender<String>,
+    connection_state: Arc<AtomicBool>,
+) -> Vec<JoinHandle<()>> {
+    let socket = Arc::new(Mutex::new(socket));
+    let writer_socket = socket.clone();
+    let writer_state = connection_state.clone();
+    let writer = thread::spawn(move || loop {
+        if !writer_state.load(Ordering::Acquire) {
+            break;
+        }
+        let message = match outbound_rx.recv_timeout(READ_POLL_TIMEOUT) {
+            Ok(message) => message,
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        };
+        let result = writer_socket
+            .lock()
+            .map_err(|_| ())
+            .and_then(|mut socket| socket.send(Message::text(message)).map_err(|_| ()));
+        if result.is_err() {
+            writer_state.store(false, Ordering::Release);
+            break;
+        }
+    });
+
+    let reader_state = connection_state;
+    let reader = thread::spawn(move || loop {
+        if !reader_state.load(Ordering::Acquire) {
+            break;
+        }
+        let result = match socket.lock() {
+            Ok(mut socket) => socket.read(),
+            Err(_) => {
+                reader_state.store(false, Ordering::Release);
                 break;
             }
-            let _ = writer_owned.flush();
-        }
-    });
-
-    let _ = thread::spawn(move || loop {
-        match read_ws_frame(&mut reader_owned) {
-            Ok((0x1, payload)) => {
-                if let Ok(text) = String::from_utf8(payload) {
-                    let _ = in_tx.send(text);
+        };
+        match result {
+            Ok(Message::Text(message)) => {
+                if inbound_tx.try_send(message.to_string()).is_err() {
+                    reader_state.store(false, Ordering::Release);
+                    break;
                 }
             }
-            Ok((0x9, payload)) => {
-                let _ = pong_tx.send(WebSocketOutbound::Pong(payload));
+            Ok(Message::Ping(_)) => {
+                let flush_result = socket
+                    .lock()
+                    .map_err(|_| ())
+                    .and_then(|mut socket| socket.flush().map_err(|_| ()));
+                if flush_result.is_err() {
+                    reader_state.store(false, Ordering::Release);
+                    break;
+                }
             }
-            Ok((0xA, _)) => {}
-            Ok((0x8, _)) => break,
-            Ok((_other, _payload)) => {}
-            Err(_) => break,
+            Ok(Message::Close(_)) => {
+                if let Ok(mut socket) = socket.lock() {
+                    let _ = socket.flush();
+                }
+                reader_state.store(false, Ordering::Release);
+                break;
+            }
+            Ok(Message::Binary(_) | Message::Pong(_) | Message::Frame(_)) => {}
+            Err(WebSocketError::Io(error))
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) => {}
+            Err(_) => {
+                reader_state.store(false, Ordering::Release);
+                break;
+            }
         }
     });
+
+    vec![writer, reader]
 }
 
-fn encode_client_frame(opcode: u8, payload: &[u8]) -> Vec<u8> {
-    let fin_opcode = 0x80u8 | (opcode & 0x0f);
-    let mut out = vec![fin_opcode];
-    let mask_key = [0x31u8, 0x41, 0x59, 0x26];
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::thread;
+    use std::time::Instant;
+    use tungstenite::accept;
+    use tungstenite::client::IntoClientRequest;
 
-    if payload.len() <= 125 {
-        out.push(0x80u8 | payload.len() as u8);
-    } else if payload.len() <= 65535 {
-        out.push(0x80u8 | 126u8);
-        out.extend_from_slice(&(payload.len() as u16).to_be_bytes());
-    } else {
-        out.push(0x80u8 | 127u8);
-        out.extend_from_slice(&(payload.len() as u64).to_be_bytes());
+    fn local_endpoint(listener: &TcpListener) -> String {
+        format!("ws://{}/stream", listener.local_addr().unwrap())
     }
 
-    out.extend_from_slice(&mask_key);
-    for (i, b) in payload.iter().enumerate() {
-        out.push(*b ^ mask_key[i % 4]);
-    }
-    out
-}
-
-fn read_ws_frame<R: Read>(reader: &mut R) -> Result<(u8, Vec<u8>), ()> {
-    let mut hdr = [0u8; 2];
-    reader.read_exact(&mut hdr).map_err(|_| ())?;
-
-    let opcode = hdr[0] & 0x0f;
-    let masked = (hdr[1] & 0x80) != 0;
-    let mut len = (hdr[1] & 0x7f) as usize;
-
-    if len == 126 {
-        let mut b = [0u8; 2];
-        reader.read_exact(&mut b).map_err(|_| ())?;
-        len = u16::from_be_bytes(b) as usize;
-    } else if len == 127 {
-        let mut b = [0u8; 8];
-        reader.read_exact(&mut b).map_err(|_| ())?;
-        len = u64::from_be_bytes(b) as usize;
+    #[test]
+    fn endpoint_without_path_keeps_legacy_ws_default_and_query() {
+        let mut request = "wss://feed.example.test?token=redacted"
+            .into_client_request()
+            .unwrap();
+        preserve_default_path("wss://feed.example.test?token=redacted", &mut request).unwrap();
+        assert_eq!(
+            request.uri().path_and_query().unwrap().as_str(),
+            "/ws?token=redacted"
+        );
     }
 
-    let mut mask = [0u8; 4];
-    if masked {
-        reader.read_exact(&mut mask).map_err(|_| ())?;
+    #[test]
+    fn endpoint_with_explicit_path_is_unchanged() {
+        let mut request = "ws://feed.example.test/custom?stream=trades"
+            .into_client_request()
+            .unwrap();
+        preserve_default_path("ws://feed.example.test/custom?stream=trades", &mut request).unwrap();
+        assert_eq!(
+            request.uri().path_and_query().unwrap().as_str(),
+            "/custom?stream=trades"
+        );
     }
 
-    let mut payload = vec![0u8; len];
-    reader.read_exact(&mut payload).map_err(|_| ())?;
-    if masked {
-        for (i, b) in payload.iter_mut().enumerate() {
-            *b ^= mask[i % 4];
+    #[test]
+    fn text_websocket_preserves_unwind_safety_auto_traits() {
+        fn assert_traits<T: std::panic::UnwindSafe + std::panic::RefUnwindSafe>() {}
+
+        assert_traits::<TextWebSocket>();
+    }
+
+    #[test]
+    fn mock_worker_preserves_text_contract() {
+        let mut ws = TextWebSocket::new("ws://test.live/ws".to_string());
+        ws.connect("test").unwrap();
+        assert!(ws.is_connected());
+        ws.inject_text("hello");
+        assert_eq!(ws.recv_text().unwrap().as_deref(), Some("hello"));
+        assert!(ws
+            .send_text("test", "x".repeat(MAX_MESSAGE_BYTES + 1))
+            .is_err());
+        ws.force_disconnect();
+        assert!(!ws.is_connected());
+        assert!(matches!(ws.recv_text(), Err(AdapterError::Disconnected)));
+    }
+
+    #[test]
+    fn live_client_validates_handshake_and_uses_standard_masked_frames() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = local_endpoint(&listener);
+        let (received_tx, received_rx) = mpsc::sync_channel(1);
+        let server = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut socket = accept(stream).unwrap();
+            socket.send(Message::text("market-data")).unwrap();
+            assert_eq!(socket.read().unwrap(), Message::text("subscribe"));
+            received_tx.send(()).unwrap();
+        });
+
+        let mut client = TextWebSocket::new(endpoint);
+        client.connect("test").unwrap();
+        client.send_text("test", "subscribe".to_string()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let message = loop {
+            match client.recv_text() {
+                Ok(Some(message)) => break message,
+                Ok(None) if Instant::now() < deadline => thread::yield_now(),
+                other => panic!("unexpected websocket result: {other:?}"),
+            }
+        };
+        assert_eq!(message, "market-data");
+        received_rx
+            .recv_timeout(Duration::from_secs(1))
+            .expect("server should receive the queued subscription");
+        drop(client);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn invalid_server_accept_header_is_rejected() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = local_endpoint(&listener);
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut byte = [0u8; 1];
+            while !request.ends_with(b"\r\n\r\n") {
+                stream.read_exact(&mut byte).unwrap();
+                request.push(byte[0]);
+                assert!(request.len() < 8192);
+            }
+            stream
+                .write_all(
+                    b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: invalid\r\n\r\n",
+                )
+                .unwrap();
+        });
+
+        let mut client = TextWebSocket::new(endpoint);
+        assert!(client.connect("test").is_err());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn inbound_overload_disconnects_without_silently_dropping_and_continuing() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = local_endpoint(&listener);
+        let server = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut socket = accept(stream).unwrap();
+            for _ in 0..(INBOUND_QUEUE_CAPACITY + 2) {
+                if socket.send(Message::text("x")).is_err() {
+                    break;
+                }
+            }
+        });
+
+        let mut client = TextWebSocket::new(endpoint);
+        client.connect("test").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while client.is_connected() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(1));
         }
+        assert!(!client.is_connected());
+        let mut received = 0;
+        while matches!(client.recv_text(), Ok(Some(_))) {
+            received += 1;
+        }
+        assert_eq!(received, INBOUND_QUEUE_CAPACITY);
+        assert!(matches!(
+            client.recv_text(),
+            Err(AdapterError::Disconnected)
+        ));
+        server.join().unwrap();
     }
-    Ok((opcode, payload))
 }

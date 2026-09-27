@@ -165,7 +165,7 @@ mod tests {
         }
     }
 
-    #[cfg(any(feature = "binance", feature = "cqg", feature = "rithmic"))]
+    #[cfg(feature = "cqg")]
     #[test]
     fn tls_arguments_enforce_hostname_verification_without_file_configuration() {
         let args = TlsFileConfig::default().openssl_args("feed.example.test", 443);
@@ -185,7 +185,7 @@ mod tests {
         assert!(!args.iter().any(|arg| arg == "-key"));
     }
 
-    #[cfg(any(feature = "binance", feature = "cqg", feature = "rithmic"))]
+    #[cfg(feature = "cqg")]
     #[test]
     fn tls_arguments_keep_credentials_as_paths_or_environment_references() {
         let config = TlsFileConfig {
