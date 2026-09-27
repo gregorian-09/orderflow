@@ -11,6 +11,8 @@ Runbooks, deployment settings, and observability dashboards are documented here.
 - `release-0.3.0.md`: user-facing release notes and upgrade guidance for `0.3.0`.
 - `release-0.2.0.md`: user-facing release notes and upgrade guidance for `0.2.0`.
 - `performance.md`: benchmark and soak harness usage.
+- `nasdaq-totalview-itch5.md`: deployment, sequence recovery, snapshot handoff,
+  capacity, and operational boundaries for the experimental Nasdaq TotalView-ITCH 5.0 profile.
 - `deployment_templates.md`: production deployment templates for simulation,
   paper trading, shadow mode, live trading, capture, replay, and disaster
   recovery drills.
