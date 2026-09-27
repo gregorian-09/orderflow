@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+allocation-metrics = []
+
 [dependencies]
 of_adapters = { path = "../../crates/of_adapters", version = "0.5.0", features = ["nasdaq_itch"] }
 of_core = { path = "../../crates/of_core", version = "0.5.0" }

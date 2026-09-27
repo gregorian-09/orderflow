@@ -76,7 +76,7 @@ destinations. Cargo manifests remain the source of truth.
 | `of_ffi_c` | `binance` | `of_adapters/binance` |
 | `of_ffi_c` | `tickbar` | `of_core/tickbar`, `of_runtime/tickbar` |
 | `replay_cli` | `(none)` | `(empty feature)` |
-| `perf_harness` | `(none)` | `(empty feature)` |
+| `perf_harness` | `allocation-metrics` | `(empty feature)` |
 
 ## Version Families
 

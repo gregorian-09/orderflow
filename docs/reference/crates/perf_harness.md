@@ -13,7 +13,7 @@ multiline declarations, and implementation-specific detail.
 
 ## Features
 
-- No crate-defined features.
+- `allocation-metrics`: empty feature
 
 ## Local Dependencies
 

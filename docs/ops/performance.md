@@ -71,6 +71,61 @@ remains a small deterministic command-line measurement tool for protocol
 boundaries, so its output should not be compared directly with Criterion
 confidence intervals.
 
+## Allocation evidence
+
+Allocation tracking is opt-in because it replaces the benchmark executable's
+global allocator with a wrapper around Rust's `System` allocator. The library
+crates do not receive this allocator and do not acquire a new dependency or a
+runtime allocation counter. Build the private harness with the
+`allocation-metrics` feature and add `--allocations` to a mode:
+
+```bash
+cargo run --release -p perf_harness --features allocation-metrics -- \
+  cme-profile --events=200000 --allocations \
+  --bundle=/tmp/cme-profile-allocations.json
+```
+
+The harness first performs its ordinary timed run, then constructs a fresh
+workload and replays the same deterministic number of operations with counting
+enabled. Engine, adapter, codec, sequencer, and fixture setup occurs before the
+counted window. Latency sample storage, process metadata, result maps, JSON
+serialization, and file output are outside it. Soak mode replays the same
+number of poll calls observed in the timed soak rather than starting a second
+wall-clock-duration loop.
+
+The optional stdout fields and version-2 bundle counters are:
+
+| Name | Meaning |
+| --- | --- |
+| `alloc_calls`, `alloc_bytes` | Successful `alloc` and `alloc_zeroed` calls and their requested bytes |
+| `realloc_calls`, `realloc_bytes` | Successful reallocations and requested new sizes |
+| `dealloc_calls`, `dealloc_bytes` | Deallocation calls and the original requested sizes |
+| `allocation_failures` | Failed allocation or reallocation requests observed during the count pass |
+| `allocation_pass_operations` | Replayed events, packets, messages, or poll calls used as the denominator |
+| `allocation_calls_per_<operation>` | Combined successful allocation and reallocation calls per operation |
+| `allocated_bytes_per_<operation>` | Combined requested allocation and reallocation bytes per operation |
+
+The allocator wrapper counts process-wide allocator calls during the measurement
+window, including any worker-thread allocations if a future harness workload
+uses worker threads. Current modes execute their measured workload
+synchronously. Counts are observations for this compiler, target, build, and
+input, not a stable contract: Rust's [`GlobalAlloc` documentation](https://doc.rust-lang.org/std/alloc/trait.GlobalAlloc.html)
+notes that optimization can remove or move allocations, so source-level
+allocation expressions do not guarantee allocator calls. The wrapper observes
+requests routed through Rust's global allocator; it cannot count allocations
+that a library or runtime performs directly through a platform allocator or
+`System` without using that global path.
+
+The counter increments are excluded from the timed workload, but the
+feature-enabled binary still uses a wrapper that checks whether tracking is
+active at each allocator entry. Do not compare its latency or throughput values
+directly with a build that does not enable `allocation-metrics`. For latency
+baselines, use the default build; use the allocation-enabled run for allocator
+evidence. Both runs should use identical source revision, release settings,
+toolchain, fixture, CPU affinity, and operation count. A bundle with allocator
+evidence has `schema_version: 2`; ordinary runs retain schema version 1 and the
+existing stdout format.
+
 ## Soak mode
 
 Runs continuous replay and prints CSV-like per-second telemetry.
