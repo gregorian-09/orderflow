@@ -140,6 +140,7 @@ nav:
       - Production Operations Manual: operations/README.md
       - Real Data Testing: ops/real_data_test.md
       - Performance: ops/performance.md
+      - CME MDP 3.0 Channel 310: ops/cme-mdp3-channel310.md
       - Deployment Templates: ops/deployment_templates.md
       - Provider Certification: ops/provider_certification.md
       - Release Checklist: ops/release_checklist.md

@@ -828,14 +828,17 @@ flowchart LR
     Templates --> Readiness[Book readiness barrier]
 ```
 
-This is a reusable CME MDP packet foundation, not a production venue claim.
-It does not yet define an MDP core schema version, template mappings,
-SecurityID/instrument directory, MBP or MBO state transitions, instrument-level
-`RptSeq`, snapshot loops, TCP historical replay request, multicast lifecycle,
-or AutoCert+ evidence. Those decisions depend on the exact CME channel,
-product, delivery group, schema release, and recovery service selected by the
-operator. A profile must publish those choices instead of hiding them behind a
-generic `CmeMdpAdapter` label.
+The repository now adds the narrow
+[`CmeMdpChannel310BookProfile`](#cme-mdp-channel-310-book-profile) for channel 310,
+core schema 1/version 13, plus bounded MBP state, instrument-level `RptSeq`,
+and an atomic per-instrument snapshot/replay readiness session. These are
+deterministic profile components, not a production venue claim. They still do
+not join multicast, read environment-specific CME configuration, request TCP
+or market recovery, retain recovery packets, or complete the channel-reset
+workflow or AutoCert+ certification. CME support is deliberately explicit
+about channel, template, schema, and recovery boundaries; it is not a generic
+`CmeMdpAdapter` promise. The operational startup and recovery procedure is in
+the [CME channel-310 runbook](../ops/cme-mdp3-channel310.md).
 
 ### Channel admission facade
 

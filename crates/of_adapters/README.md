@@ -979,13 +979,16 @@ flowchart LR
     Profile --> Ready[Book readiness barrier]
 ```
 
-This boundary is not a complete CME adapter. It does not implement multicast
-membership, firewall or NIC configuration, TCP replay request messages,
-market-recovery snapshot loops, instrument-definition refresh, MBP/MBO book
-state, dual-feed packet buffering, or AutoCert+ scenarios. Those features
-require the exact CME channel, product, schema version, recovery service, and
-official test evidence. The packet and arbitration types are intentionally
-reusable foundations for those later profile components.
+The channel-310 implementation now composes the packet boundary with an exact
+schema/template profile, bounded MBP book state, instrument-level sequencing,
+and an atomic per-instrument snapshot/replay readiness session. It remains a
+host-integrated profile, not a complete CME feed handler: this crate does not
+join multicast, tune firewalls/NICs, load CME's environment-specific
+configuration, issue TCP replay or market-recovery requests, retain recovery
+packets, or implement the full channel-reset workflow. Local conformance and
+benchmark results are not AutoCert+ or production evidence. See the
+[channel-310 operations runbook](../../docs/ops/cme-mdp3-channel310.md) for the
+deployment contract, recovery barriers, and certification boundary.
 
 ## CME Instrument-Level Sequence Boundary
 

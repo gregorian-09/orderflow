@@ -15,4 +15,5 @@ Runbooks, deployment settings, and observability dashboards are documented here.
   paper trading, shadow mode, live trading, capture, replay, and disaster
   recovery drills.
 - `provider_certification.md`: provider readiness checks.
+- `cme-mdp3-channel310.md`: deployment and recovery runbook for the experimental CME MDP 3.0 channel-310 MBP profile.
 - `release_checklist.md`: release and publishing checklist.

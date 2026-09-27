@@ -1,0 +1,381 @@
+# CME MDP 3.0 Channel 310 Operations
+
+This runbook describes how to evaluate and operate the repository's narrow
+CME MDP 3.0 channel-310 MBP profile. It is a deployment guide for an adapter
+host, not a turnkey CME feed handler, a connectivity guarantee, or a venue
+certification record.
+
+The code currently provides bounded packet and SBE views, Feed A/B packet
+sequencing, a pinned channel profile, instrument sequence tracking, a bounded
+MBP book, and a per-instrument snapshot/replay readiness state machine. It does
+not open sockets, join multicast, load CME configuration artifacts, request
+recovery, own a recovery queue, or process the full channel-reset control
+workflow. See the [adapter API reference](../handbook/05b-of-adapters-reference.md)
+for type-level contracts and this page for the operational composition.
+
+## Support Boundary
+
+| Area | Repository behavior | Host or operator responsibility |
+| --- | --- | --- |
+| Profile identity | Channel 310, core SBE schema ID 1, schema version 13, little-endian encoding | Confirm the current environment's exact CME schema and channel configuration before deployment |
+| Book messages | Validates supported channel-profile headers and bounded MBP data | Decode the exact deployed templates and map every required field using current CME artifacts |
+| Feed A/B sequencing | Allocation-free channel admission, duplicate suppression, and fail-closed gap detection | Receive both feeds, provide source identity, monitor network loss, and select recovery |
+| Instrument sequence | Tracks per-instrument `RptSeq` within fixed capacity | Configure capacity, instrument mapping, lifecycle, and recovery for every active instrument |
+| MBP state | Bounded price-level book with atomic validation and snapshot/replay state | Acquire valid snapshots, retain live incrementals within a bounded budget, and prove replay boundaries |
+| Channel reset | No complete reset-control workflow is provided | Detect the current CME reset indication, invalidate affected state as specified by CME, and coordinate recovery |
+| Certification | Local deterministic conformance and benchmark evidence | Complete applicable CME testing and retain the provider-issued evidence |
+
+The profile is `Experimental`. Passing local tests or the performance harness
+does not change that maturity and does not establish that a host is permitted,
+entitled, connected, or certified to consume CME data.
+
+### Profile compatibility gate
+
+`CmeMdpChannel310BookProfile` is deliberately pinned to channel 310, schema ID
+1, and schema version 13. It recognizes the documented MBP template 46
+boundary; template 47 is MBO-only and is not an MBP decode path. The caller
+supplies the minimum fixed root block length from the exact `templates.xml`
+used for that environment. The validator accepts an appended root block only
+when the schema identity remains supported and the message contains the full
+declared block.
+
+Do not change the minimum block length to make an unknown schema appear
+compatible. If CME's current artifacts identify another channel, schema
+version, template, or incompatible root layout, keep the profile disabled and
+add an explicit, tested profile update. Unknown wire layouts must fail closed.
+
+## Before Connecting
+
+### Obtain authoritative environment artifacts
+
+For each CME environment in use, obtain the current MDP development and
+connectivity materials through the authorized CME Client Systems resources.
+The current [Configuration and Connectivity Details](https://www.cmegroup.com/solutions/market-access/globex/globex-resources.html)
+page is CME's entry point for network configuration; CME notices direct clients
+to the updated MDP `config.xml` when channel connectivity changes. Do not copy
+multicast addresses, ports, source ranges, channel assignments, recovery
+endpoints, or packet-rate assumptions from old examples or this repository.
+
+Record and review, without credentials or private key material:
+
+- environment name and retrieval date;
+- CME channel and market-data group assigned to each instrument;
+- schema/template artifact version and cryptographic hashes;
+- `config.xml` revision and cryptographic hash;
+- multicast Feed A and Feed B destinations, source filters, and ports from that
+  exact artifact;
+- applicable market-recovery and TCP-replay service configuration;
+- client system, CME entity, test/certification status, and owner;
+- any relevant CME notices and effective dates.
+
+Treat this record as deployment input. Revalidate it when CME publishes a
+channel, network, schema, product, recovery, or reset notice. The current CME
+connectivity page is updated over time, so the artifact retrieved for a
+particular environment, not a copied address in source code, is authoritative.
+
+### Network and process readiness
+
+Before starting the market-data state machine, verify the deployment-specific
+items below with the network and operations teams:
+
+1. Both Feed A and Feed B are reachable from the intended interfaces and
+   allowed by the actual firewall and routing policy.
+2. Multicast membership, interface selection, source filtering, MTU, socket
+   receive capacity, and NIC settings match current CME configuration.
+3. Kernel or NIC receive-drop counters are available to monitoring. A healthy
+   application sequence counter cannot explain a packet that the host never
+   delivered to user space.
+4. The process has a bounded receive path and a bounded recovery-pending queue.
+   Define the overflow behavior before launch: overflow invalidates readiness
+   and triggers a fresh recovery; it must never silently discard data while
+   continuing to publish a book as current.
+5. The process has adequate memory for the configured active instruments,
+   fixed-capacity book depth, receive buffers, and recovery queue at peak load.
+6. Host clocks, timezone, and timestamp interpretation are monitored. CME
+   gateway timestamps are UTC values; local wall-clock time is not a sequence
+   boundary.
+7. Secrets, CME credentials, private certificates, and environment files are
+   held outside the repository and excluded from logs and benchmark bundles.
+
+Do not treat successful socket creation or receipt of one datagram as proof
+that the channel, instrument definition, schema, and book are all ready.
+
+## Startup Procedure
+
+### 1. Freeze the deployment inputs
+
+Select the exact instrument set, channel, schema artifacts, book depth,
+receive-buffer budgets, recovery strategy, and environment. Preserve their
+hashes in the deployment record. Reject startup if the configured instrument
+does not resolve to the expected `SecurityID`, channel, or security definition.
+
+For a version-13 channel-310 profile, verify the schema ID, schema version,
+template ID, and minimum block length before allowing a message to mutate
+sequence or book state. Use the schema files supplied for the environment;
+never infer minimum lengths from packet captures alone.
+
+### 2. Create state with readiness closed
+
+Construct one channel sequencer for the channel and one bounded instrument
+sequence/book recovery owner per active `SecurityID`. Keep the channel
+sequencer under one deterministic owner in the receive path where possible;
+the profile types do not require Tokio, a mutex, or heap allocation to perform
+sequence admission. If the host uses multiple receive threads, serialize the
+channel admission decision before applying any packet messages.
+
+The book consumer must start in a not-ready state. Loading a security
+definition, seeing a first packet, or receiving a snapshot fragment alone does
+not establish a complete live book.
+
+### 3. Join both incremental feeds and arbitrate
+
+Pass each datagram with its local Feed A or Feed B identity to
+`CmeMdpChannelSequencer::admit_bytes`. CME's client systems guidance describes
+both redundant incremental feeds as inputs to arbitration. The channel packet
+sequence is shared across the redundant paths.
+
+| Admission result | Required action |
+| --- | --- |
+| `First` | Establish the first observed packet boundary and process only after the profile and initialization policy permit it |
+| `Applied` | Decode the admitted packet's borrowed messages in packet order |
+| `Duplicate` | Discard the packet without applying any contained message twice |
+| `Gap` | Immediately close readiness for every book whose state could be affected by that channel packet; stop applying subsequent incrementals and start the selected recovery procedure |
+| `AwaitingRecovery` | Discard or retain only under the host's documented bounded recovery policy; do not apply to live state |
+| Decode/profile error | Record the failure and keep the affected state unavailable until the cause is resolved and a trusted boundary is restored |
+
+A datagram may contain messages for more than one instrument. A channel packet
+gap therefore does not identify a single damaged instrument. Unless the host
+can prove a narrower impact from the exact protocol state, fail closed for all
+books on channel 310 and rebuild/reconcile them together.
+
+### 4. Validate before applying
+
+For every admitted packet:
+
+1. Iterate size-prefixed SBE messages without copying the packet buffer.
+2. Validate the header against the pinned profile and the minimum root block
+   length from the exact schema artifact.
+3. Reject unknown or unsupported template layouts; do not skip an unknown
+   template and then claim book readiness.
+4. Resolve the message's `SecurityID` through the active, current instrument
+   definition state.
+5. Validate instrument `RptSeq` independently of the channel packet sequence.
+6. Apply an MBP update only if its sequence and book mutation both validate.
+   `CmeMdpMbpRecoverySession` makes the candidate book mutation and recovery
+   transition atomic for one instrument.
+7. Publish readiness only after the recovery state reaches `Live` and all
+   channel-level and instrument-level barriers are satisfied.
+
+Channel packet sequence and instrument `RptSeq` are separate sequence domains.
+A contiguous channel does not prove that each instrument's updates are
+contiguous, and a valid instrument sequence does not repair a missing channel
+packet containing another instrument's update.
+
+## Gap Recovery
+
+CME distinguishes small packet replay from state recovery. Its current client
+systems documentation describes TCP historical replay as a small-scale
+recovery service, limited to a 24-hour history and at most 2,000 packets per
+request, and says it is not a performance-based recovery option. The same
+documentation recommends market recovery with natural refresh for MBP UDP-only
+systems and says clients must certify market-recovery functionality. These
+limits and recommendations can change; confirm the current CME service
+documentation and your entitlement before selecting a procedure.
+
+The repository does not send a TCP replay request, subscribe to market
+recovery, retain recovery packets, or implement CME's natural-refresh
+protocol. The host must supply those pieces and keep all queues bounded.
+
+### Recovery sequence
+
+1. On a channel gap, mark all potentially affected books unavailable and stop
+   applying live incrementals to them.
+2. Record the last proven channel packet sequence, the missing range, feed
+   provenance, affected instruments, book/readiness states, receive-drop
+   counters, and recovery queue occupancy.
+3. Choose the recovery service using current CME guidance, gap size, elapsed
+   time, available entitlements, and the deployment's certified behavior. Do
+   not assume TCP replay is appropriate for a large or stale gap.
+4. Retain arriving live datagrams only in the configured bounded queue while
+   recovery proceeds. `CmeMdpChannelSequencer` deliberately returns no packet
+   payload for `AwaitingRecovery`, so the host must route packets into this
+   queue before submitting them to the sequencer, or defer sequencer admission
+   until recovery is ready. The queue must own the datagram bytes; it must not
+   keep references into a receive buffer that the socket loop will reuse. Keep
+   the feed identity with each datagram so recovery replay preserves
+   diagnostics and A/B duplicate arbitration. If the queue fills, invalidate
+   the pending attempt and restart with a full state recovery; never drop an
+   arbitrary prefix and continue.
+5. For each instrument, validate the recovery snapshot identity and fields,
+   including `SecurityID`, `LastMsgSeqNumProcessed`, `RptSeq`, and
+   `TransactTime`, against the selected CME profile and recovery response.
+6. Install the complete snapshot, replay the retained/recovered updates in the
+   provider-defined order, and verify the packet and `RptSeq` boundaries.
+7. Reconcile every instrument on the affected channel. A single instrument
+   reaching `Ready` does not release the channel-wide readiness barrier.
+8. Call `reset_after_recovery` on the channel sequencer only after the host has
+   established the exact recovered packet boundary. Complete each instrument
+   recovery only after its snapshot/replay boundary is proven.
+9. Drain queued live packets in sequence order through the sequencer after
+   installing the proven recovery boundary. Packets at or before the recovered
+   boundary are stale/duplicates; packets after it must be contiguous. If
+   another gap, invalid message, queue overflow, or boundary mismatch occurs,
+   remain fail-closed and restart recovery.
+10. Publish the books as live only when every required instrument and the
+    shared channel sequencer agree on a continuous boundary.
+
+```mermaid
+stateDiagram-v2
+    [*] --> NotReady
+    NotReady --> Live: schema/config validated and initial state proven
+    Live --> ChannelGap: packet missing from both feeds
+    Live --> InstrumentGap: RptSeq discontinuity
+    Live --> ResetControl: CME channel-reset indication
+    ChannelGap --> Recovering: close readiness and select CME recovery service
+    InstrumentGap --> Recovering: close that instrument; widen scope if impact is unknown
+    ResetControl --> Recovering: host applies current CME channel-reset procedure
+    Recovering --> ReadyToReplay: complete snapshot boundary validated
+    ReadyToReplay --> Live: replay/queue drained and all boundaries agree
+    Recovering --> NotReady: overflow, schema mismatch, or unprovable boundary
+    ReadyToReplay --> NotReady: new gap or failed validation
+```
+
+### Channel reset is a separate event
+
+A CME channel reset is not equivalent to an ordinary packet gap. CME's Channel
+Reset guide describes an incremental-refresh control indication using
+`MDEntryType=J` and `ApplID`; the guide explains that the channel's book state
+must be synchronized through the recovery process. The complete channel-reset
+control workflow is not implemented by this repository's channel-310 profile.
+The host must detect the control indication using a decoder validated against
+the current CME schema and apply the current CME procedure before declaring any
+book ready.
+
+The Channel Reset guide and later notices have differed on daily-statistic
+handling as CME market recovery behavior evolves. CME's August 2026 notice says
+that, for the described MBP/MBOFD recovery enhancement, clients should **not**
+reset the last received daily statistics merely because a channel reset was
+sent; daily statistics are available in the recovery feed for instruments
+with working orders or trades during the current session. Follow the latest
+notice, the affected-channel/timeline list, and current CME instructions for
+the deployed environment rather than copying an older reset recipe.
+
+Until channel-reset parsing and recovery have been verified end to end for the
+exact channel, an observed reset indication must close readiness and be handled
+by a host integration that has passed applicable CME certification scenarios.
+Do not treat ordinary packet-gap tests as evidence of channel-reset support.
+
+## Monitoring and Incident Response
+
+The library exposes deterministic state boundaries; the host should export
+operational measurements with labels for environment, channel, feed, and
+instrument. These are host-side monitoring requirements, not metrics already
+exported by `of_adapters`.
+
+| Signal | Operational use |
+| --- | --- |
+| Last channel sequence and age of last packet, per feed | Detect silence, lag, and failover asymmetry |
+| Packet gaps, duplicates, out-of-order arrivals, and winning feed | Distinguish ordinary A/B duplication from loss on both paths |
+| NIC/kernel receive drops and socket queue utilization | Identify loss before application-level parsing |
+| SBE header/template/schema errors | Detect stale schema artifacts or unexpected wire changes |
+| `RptSeq` gaps and duplicate counts, per instrument | Detect instrument-level continuity loss independently of channel sequence |
+| Book readiness state and age, per instrument | Prevent consumers from treating recovering/stale books as live |
+| Recovery request range, duration, queue depth, and overflow count | Show whether the selected recovery can catch up within its memory budget |
+| Snapshot boundary, replay-through sequence, and final channel sequence | Preserve evidence for readiness decisions and incident reconstruction |
+| CPU utilization, process RSS, packet-processing latency percentiles | Correlate host saturation with packet loss and recovery instability |
+
+Do not alert only on adapter connectivity. A connected socket can still feed a
+book that is stale, sequence-gapped, schema-incompatible, or awaiting recovery.
+
+### Response: packet gap or sequence stall
+
+1. Remove affected books from strategy and downstream consumer eligibility.
+2. Preserve the process logs, sequence counters, both feed health states,
+   receive-drop counters, queue utilization, and deployment artifact hashes.
+3. Determine whether the packet arrived on the other feed before starting an
+   external recovery request. The sequencer's `Duplicate` outcome represents
+   the expected redundant copy; `Gap` means the shared channel boundary is
+   missing.
+4. If the recovery queue can no longer hold the live stream, abandon incremental
+   catch-up and perform a full state rebuild under the provider's current
+   procedure.
+5. Escalate repeated gaps, asymmetric feed loss, or recovery non-completion to
+   network/provider operations. Do not clear recovery state to restore a green
+   health indicator.
+
+### Response: schema or template mismatch
+
+1. Keep the profile and books unavailable; do not loosen validation in place.
+2. Capture the non-secret configuration revision, CME schema/template hashes,
+   channel, template ID, schema ID/version, and message length.
+3. Check current CME notices and environment artifact downloads for an
+   announced schema, channel, or template change.
+4. Add or update an explicitly named profile with fixtures and conformance
+   coverage, then qualify it before switching production configuration.
+
+### Response: channel reset indication
+
+1. Close readiness for every affected channel-310 book.
+2. Do not apply subsequent messages as ordinary incrementals unless the
+   profile-specific reset workflow explicitly permits it.
+3. Preserve the last daily-statistic values and follow the newest applicable
+   CME notice and Channel Reset guide; do not blindly zero statistics.
+4. Rebuild/reconcile with the CME-prescribed service, validate all packet and
+   instrument boundaries, and retain the resulting evidence.
+
+## CME Certification and Evidence
+
+The local suite tests repository invariants. It does not access CME's
+certification environment, validate production multicast, prove entitlement,
+or certify a client system. CME's [AutoCert+ MDP 3.0 guide](https://www.cmegroup.com/tools-information/webhelp/autocert-mdp3/Content/GettingStarted.html)
+describes selecting the company profile, Futures & Options market, Market Data
+purpose, test system, MDP 3.0 test suite, and product identifier; it then
+requires the applicable interview, test cases, and post-certification steps.
+Access and applicable test requirements are controlled by CME and the
+customer's account.
+
+Before making a certification or production-readiness claim, retain at least:
+
+- exact application binary/source revision and build configuration;
+- CME environment, channel, instrument set, and configuration/schema hashes;
+- completed applicable AutoCert+ cases and provider-issued status;
+- dual-feed arbitration, packet-loss, duplicate, and recovery results;
+- channel-reset and daily-statistics recovery results where applicable;
+- benchmark bundle plus separate host/network measurements on the deployment
+  hardware;
+- observed receive drops, latency distribution, peak queue utilization, and
+  recovery time under representative load;
+- explicit limitations, unresolved incidents, test date, and reviewer.
+
+Repository evidence must continue to label this profile `Experimental` until
+independent venue certification and production-observed evidence support a
+higher maturity. A local pass is valuable engineering evidence, but it is not
+substitutable for provider evidence.
+
+## Local Validation
+
+Run the repository checks from the project root:
+
+```bash
+cargo test -p of_adapters
+cargo run --release -p perf_harness -- cme-profile --events=200000 \
+  --bundle=/tmp/cme-channel310-profile.json
+bash tools/check_docs.sh
+```
+
+The profile benchmark measures the borrowed packet-admission and SBE/profile
+validation path. It excludes CME connectivity, NIC/kernel receive behavior,
+market-data recovery, book updates, licensed data, and certification. Keep its
+JSON bundle separate from the host/network evidence listed above.
+
+## Official References
+
+- [CME Configuration and Connectivity Details](https://www.cmegroup.com/solutions/market-access/globex/globex-resources.html) provides the current entry point to environment-specific network configuration.
+- [CME MDP 3.0 Dissemination](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457222936/) describes feed A/B arbitration, market recovery, instrument definitions, and TCP replay.
+- [CME MDP 3.0 Recovery Services](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457325847) describes available recovery service categories and recovery state expectations.
+- [CME MDP 3.0 TCP Recovery](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457574209/MDP%2B3.0%2B-%2BTCP%2BRecovery) describes request flow and current documented small-recovery limits.
+- [CME MDP 3.0 Channel Reset](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457326922/MDP%2B3.0%2B-%2BChannel%2BReset) describes reset control messages and recovery behavior; reconcile it with later notices.
+- [CME Globex Notice, August 17, 2026](https://www.cmegroup.com/notices/electronic-trading/2026/08/20260817.html) describes the 2026 MBP/MBOFD recovery change to daily-statistic handling.
+- [CME AutoCert+ MDP 3.0](https://www.cmegroup.com/tools-information/webhelp/autocert-mdp3/Content/GettingStarted.html) describes the certification test-suite workflow.
+- [Orderflow adapter API reference](../handbook/05b-of-adapters-reference.md) documents packet admission, profile validation, instrument sequencing, MBP state, and recovery-session API contracts.
+- [Orderflow performance harness](performance.md) explains what the local CME profile benchmark does and does not measure.
