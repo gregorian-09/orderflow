@@ -165,66 +165,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "cqg")]
-    #[test]
-    fn tls_arguments_enforce_hostname_verification_without_file_configuration() {
-        let args = TlsFileConfig::default().openssl_args("feed.example.test", 443);
-
-        assert!(args.windows(2).any(|pair| {
-            pair == [
-                "-verify_hostname".to_string(),
-                "feed.example.test".to_string(),
-            ]
-        }));
-        assert!(args
-            .windows(2)
-            .any(|pair| { pair == ["-connect".to_string(), "feed.example.test:443".to_string()] }));
-        assert!(args.contains(&"-verify_return_error".to_string()));
-        assert!(!args.iter().any(|arg| arg == "-CAfile"));
-        assert!(!args.iter().any(|arg| arg == "-cert"));
-        assert!(!args.iter().any(|arg| arg == "-key"));
-    }
-
-    #[cfg(feature = "cqg")]
-    #[test]
-    fn tls_arguments_keep_credentials_as_paths_or_environment_references() {
-        let config = TlsFileConfig {
-            ca_file: Some("/run/secrets/venue-ca.pem".to_string()),
-            client_cert_file: Some("/run/secrets/client.pem".to_string()),
-            client_chain_file: Some("/run/secrets/chain.pem".to_string()),
-            client_key_file: Some("/run/secrets/client-key.pem".to_string()),
-            client_key_password_env: Some("CLIENT_KEY_PASSWORD".to_string()),
-        };
-
-        let args = config.openssl_args("feed.example.test", 443);
-
-        assert!(args.windows(2).any(|pair| {
-            pair == [
-                "-CAfile".to_string(),
-                "/run/secrets/venue-ca.pem".to_string(),
-            ]
-        }));
-        assert!(args
-            .windows(2)
-            .any(|pair| { pair == ["-cert".to_string(), "/run/secrets/client.pem".to_string()] }));
-        assert!(args.windows(2).any(|pair| {
-            pair == [
-                "-cert_chain".to_string(),
-                "/run/secrets/chain.pem".to_string(),
-            ]
-        }));
-        assert!(args.windows(2).any(|pair| {
-            pair == [
-                "-key".to_string(),
-                "/run/secrets/client-key.pem".to_string(),
-            ]
-        }));
-        assert!(args.windows(2).any(|pair| {
-            pair == ["-passin".to_string(), "env:CLIENT_KEY_PASSWORD".to_string()]
-        }));
-        assert!(!args.iter().any(|arg| arg == "actual-secret-value"));
-    }
-
     #[cfg(not(feature = "rithmic"))]
     #[test]
     fn factory_rejects_disabled_provider_features() {

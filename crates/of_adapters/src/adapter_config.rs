@@ -91,46 +91,6 @@ impl TlsFileConfig {
             client_key_password_env,
         })
     }
-
-    #[cfg(feature = "cqg")]
-    pub(crate) fn openssl_args(&self, host: &str, port: u16) -> Vec<String> {
-        let mut args = vec![
-            "s_client".to_string(),
-            "-quiet".to_string(),
-            "-verify_return_error".to_string(),
-            "-verify_hostname".to_string(),
-            host.to_string(),
-            "-connect".to_string(),
-            format!("{host}:{port}"),
-            "-servername".to_string(),
-            host.to_string(),
-        ];
-        if let Some(path) = &self.ca_file {
-            args.extend(["-CAfile".to_string(), path.clone()]);
-        }
-        if let Some(path) = &self.client_cert_file {
-            args.extend(["-cert".to_string(), path.clone()]);
-        }
-        if let Some(path) = &self.client_chain_file {
-            args.extend(["-cert_chain".to_string(), path.clone()]);
-        }
-        if let Some(path) = &self.client_key_file {
-            args.extend(["-key".to_string(), path.clone()]);
-        }
-        if let Some(password_env) = &self.client_key_password_env {
-            args.extend(["-passin".to_string(), format!("env:{password_env}")]);
-        }
-        args
-    }
-}
-
-#[cfg(feature = "cqg")]
-pub(crate) fn openssl_s_client_args(
-    provider: &str,
-    host: &str,
-    port: u16,
-) -> AdapterResult<Vec<String>> {
-    Ok(TlsFileConfig::from_env(provider)?.openssl_args(host, port))
 }
 
 #[cfg(any(feature = "binance", feature = "cqg", feature = "rithmic"))]

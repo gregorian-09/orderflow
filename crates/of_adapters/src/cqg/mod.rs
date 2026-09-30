@@ -4,6 +4,7 @@ mod mapper;
 mod metrics;
 mod proto;
 mod session;
+mod subscription_queue;
 mod transport;
 
 use std::collections::VecDeque;
@@ -18,12 +19,15 @@ use proto::{
     CqgInbound, CqgOutbound,
 };
 use session::{CqgSession, CqgSessionState};
+use subscription_queue::{CqgSubscriptionQueue, PendingSubscriptionCommand};
 use transport::{CqgTransport, MockTransport, WsProtobufTransport};
 
 use crate::{
     AdapterConfig, AdapterConnectionState, AdapterError, AdapterHealth, AdapterOperationalStatus,
     AdapterResult, AdapterRuntimeMode, MarketDataAdapter, RawEvent, SubscribeReq,
 };
+
+const MAX_SUBSCRIPTION_COMMANDS_PER_POLL: usize = 16;
 
 /// CQG adapter implementation with session/reconnect/heartbeat supervision.
 pub struct CqgAdapter {
@@ -33,6 +37,8 @@ pub struct CqgAdapter {
     sequencer: BookSequencer,
     metrics: CqgMetrics,
     queue: VecDeque<RawEvent>,
+    /// Coalesced control commands waiting for transport admission, at most one per symbol.
+    pending_subscription_commands: CqgSubscriptionQueue,
     degraded: bool,
     last_error: Option<String>,
     reconnect_attempt: u32,
@@ -61,6 +67,7 @@ impl CqgAdapter {
             sequencer: BookSequencer::default(),
             metrics: CqgMetrics::default(),
             queue: VecDeque::new(),
+            pending_subscription_commands: CqgSubscriptionQueue::default(),
             degraded: false,
             last_error: None,
             reconnect_attempt: 0,
@@ -102,7 +109,7 @@ impl CqgAdapter {
                     self.metrics.symbol_resolve_success += 1;
                     self.session.set_state(CqgSessionState::Subscribing);
                     if self
-                        .send_market_data_subscription(&_symbol, contract_id, depth)
+                        .queue_market_data_subscription(&_symbol, contract_id, depth)
                         .is_err()
                     {
                         self.metrics.md_subscribe_fail += 1;
@@ -132,7 +139,7 @@ impl CqgAdapter {
                             return;
                         }
                         self.metrics.md_subscribe_success += 1;
-                        if !self.session.has_pending_work() {
+                        if !self.has_pending_work() {
                             self.session.set_state(CqgSessionState::Streaming);
                             self.healthy_since = Some(Instant::now());
                         }
@@ -207,11 +214,14 @@ impl CqgAdapter {
         }
     }
 
-    fn drain_transport(&mut self) {
+    fn drain_transport(&mut self, command_budget: &mut usize) {
         loop {
             match self.transport.recv_next_frame() {
                 Ok(Some(frame)) => match decode_inbound(&frame) {
-                    Ok(msg) => self.process_inbound(msg),
+                    Ok(msg) => {
+                        self.process_inbound(msg);
+                        self.flush_pending_subscription_commands(command_budget);
+                    }
                     Err(err) => {
                         self.metrics.decode_errors += 1;
                         self.degraded = true;
@@ -250,17 +260,26 @@ impl CqgAdapter {
             .unwrap_or(true)
     }
 
-    fn reconnect_if_due(&mut self) {
+    fn reconnect_if_due(&mut self, command_budget: &mut usize) {
         if !self.should_reconnect_now() {
             return;
         }
         self.session.clear_transient();
+        self.pending_subscription_commands.clear();
         self.session.set_state(CqgSessionState::Connecting);
         if self.transport.connect().is_ok() && self.transport.is_connected() {
             self.session.set_state(CqgSessionState::LogonPending);
-            let _ = self
+            if let Err(error) = self
                 .transport
-                .send_frame(encode_outbound(&CqgOutbound::Logon));
+                .send_frame(encode_outbound(&CqgOutbound::Logon))
+            {
+                self.degraded = true;
+                self.last_error = Some(error.to_string());
+                self.transport.force_disconnect();
+                self.session.set_state(CqgSessionState::BackoffWait);
+                self.schedule_reconnect();
+                return;
+            }
             if self.is_mock_mode() {
                 self.transport.inject_test_frame(encode_inbound_for_test(
                     &CqgInbound::LogonResult {
@@ -269,7 +288,7 @@ impl CqgAdapter {
                     },
                 ));
             }
-            self.drain_transport();
+            self.drain_transport(command_budget);
             self.reconnect_attempt = 0;
             self.next_reconnect_at = None;
             self.degraded = true;
@@ -301,61 +320,156 @@ impl CqgAdapter {
         self.cfg.endpoint.starts_with("mock://")
     }
 
+    fn is_waiting_for_logon(&self) -> bool {
+        matches!(
+            self.session.state(),
+            CqgSessionState::Connecting
+                | CqgSessionState::LogonPending
+                | CqgSessionState::Disconnected
+                | CqgSessionState::BackoffWait
+        )
+    }
+
     fn replay_subscriptions(&mut self) {
-        let requested: Vec<(of_core::SymbolId, u16)> = self
+        self.pending_subscription_commands.clear();
+        let mut requested: Vec<(of_core::SymbolId, u16)> = self
             .session
             .requested_depth
             .iter()
             .map(|(s, d)| (s.clone(), *d))
             .collect();
+        requested.sort_by(|(left, _), (right, _)| {
+            left.venue
+                .cmp(&right.venue)
+                .then_with(|| left.symbol.cmp(&right.symbol))
+        });
 
         for (symbol, depth) in requested {
-            let req_id = self.session.queue_symbol_resolution(symbol.clone(), depth);
-            let _ = self
-                .transport
-                .send_frame(encode_outbound(&CqgOutbound::InformationRequest {
-                    request_id: req_id,
-                    symbol: symbol.symbol.clone(),
-                }));
-
-            if self.is_mock_mode() {
-                let contract_id = req_id as i64 + 10_000;
-                self.transport.inject_test_frame(encode_inbound_for_test(
-                    &CqgInbound::SymbolResolution {
-                        request_id: req_id,
-                        contract_id,
-                        symbol: symbol.symbol.clone(),
-                    },
-                ));
+            if let Err(error) = self.queue_symbol_resolution(&symbol, depth, false) {
+                self.degraded = true;
+                self.last_error = Some(error.to_string());
             }
         }
     }
 
-    fn send_market_data_subscription(
+    fn queue_symbol_resolution(
+        &mut self,
+        symbol: &of_core::SymbolId,
+        depth: u16,
+        seed_mock_trade: bool,
+    ) -> AdapterResult<()> {
+        let request_id = self.session.next_request_id();
+        self.pending_subscription_commands.queue_symbol_resolution(
+            request_id,
+            symbol,
+            depth,
+            seed_mock_trade,
+        )
+    }
+
+    fn queue_market_data_subscription(
         &mut self,
         symbol: &of_core::SymbolId,
         contract_id: i64,
         depth: u16,
     ) -> AdapterResult<()> {
-        let sub_req_id = self.session.next_request_id();
-        self.transport
-            .send_frame(encode_outbound(&CqgOutbound::MarketDataSubscription {
-                request_id: sub_req_id,
-                contract_id,
-                level: depth,
-            }))?;
-        self.session
-            .queue_subscription_ack(sub_req_id, symbol.clone(), contract_id);
-        if self.is_mock_mode() {
-            self.transport.inject_test_frame(encode_inbound_for_test(
-                &CqgInbound::SubscriptionAck {
-                    request_id: sub_req_id,
-                    contract_id,
-                    accepted: true,
-                },
-            ));
+        let request_id = self.session.next_request_id();
+        self.pending_subscription_commands
+            .queue_market_data_subscription(request_id, symbol, contract_id, depth)
+    }
+
+    fn flush_pending_subscription_commands(&mut self, command_budget: &mut usize) {
+        if *command_budget == 0 || self.is_waiting_for_logon() {
+            return;
         }
-        Ok(())
+        while *command_budget > 0
+            && self.session.in_flight_request_count() < self.cfg.max_inflight_requests as usize
+        {
+            let Some(frame) = self
+                .pending_subscription_commands
+                .front()
+                .map(|command| command.frame().to_vec())
+            else {
+                break;
+            };
+            if let Err(error) = self.transport.send_frame(frame) {
+                self.degraded = true;
+                self.healthy_since = None;
+                self.last_error = Some(error.to_string());
+                if !self.transport.is_connected() {
+                    self.session.set_state(CqgSessionState::BackoffWait);
+                    if self.next_reconnect_at.is_none() {
+                        self.schedule_reconnect();
+                    }
+                }
+                break;
+            }
+
+            let Some(command) = self.pending_subscription_commands.pop_front() else {
+                break;
+            };
+            match command {
+                PendingSubscriptionCommand::Resolve {
+                    request_id,
+                    symbol,
+                    depth,
+                    seed_mock_trade,
+                    ..
+                } => {
+                    self.session
+                        .track_symbol_resolution(request_id, symbol.clone(), depth);
+                    if self.is_mock_mode() {
+                        let contract_id = request_id as i64 + 10_000;
+                        self.transport.inject_test_frame(encode_inbound_for_test(
+                            &CqgInbound::SymbolResolution {
+                                request_id,
+                                contract_id,
+                                symbol: symbol.symbol.clone(),
+                            },
+                        ));
+                        if seed_mock_trade {
+                            self.transport.inject_test_frame(encode_inbound_for_test(
+                                &CqgInbound::TradeUpdate {
+                                    contract_id,
+                                    sequence: 1,
+                                    price: 500_000,
+                                    size: 1,
+                                    aggressor_is_buy: true,
+                                },
+                            ));
+                        }
+                    }
+                }
+                PendingSubscriptionCommand::MarketData {
+                    request_id,
+                    symbol,
+                    contract_id,
+                    ..
+                } => {
+                    self.session
+                        .queue_subscription_ack(request_id, symbol.clone(), contract_id);
+                    if self.is_mock_mode() {
+                        self.transport.inject_test_frame(encode_inbound_for_test(
+                            &CqgInbound::SubscriptionAck {
+                                request_id,
+                                contract_id,
+                                accepted: true,
+                            },
+                        ));
+                    }
+                }
+            }
+            *command_budget -= 1;
+        }
+
+        if !self.has_pending_work() {
+            self.session.set_state(CqgSessionState::Streaming);
+            self.healthy_since.get_or_insert_with(Instant::now);
+        }
+    }
+
+    fn has_pending_work(&self) -> bool {
+        self.session.has_pending_work() || !self.pending_subscription_commands.is_empty()
     }
 
     fn maybe_send_ping(&mut self) {
@@ -365,10 +479,16 @@ impl CqgAdapter {
             .map(|t| now.duration_since(t) >= Duration::from_secs(self.cfg.ping_interval_secs))
             .unwrap_or(true);
         if should_ping {
-            let _ = self
+            match self
                 .transport
-                .send_frame(encode_outbound(&CqgOutbound::Ping));
-            self.last_ping_at = Some(now);
+                .send_frame(encode_outbound(&CqgOutbound::Ping))
+            {
+                Ok(()) => self.last_ping_at = Some(now),
+                Err(error) => {
+                    self.degraded = true;
+                    self.last_error = Some(error.to_string());
+                }
+            }
         }
     }
 
@@ -442,7 +562,8 @@ impl MarketDataAdapter for CqgAdapter {
                     message: "ok".to_string(),
                 }));
         }
-        self.drain_transport();
+        let mut command_budget = MAX_SUBSCRIPTION_COMMANDS_PER_POLL;
+        self.drain_transport(&mut command_budget);
         self.reconnect_attempt = 0;
         self.next_reconnect_at = None;
         self.last_heartbeat_at = Some(Instant::now());
@@ -457,58 +578,50 @@ impl MarketDataAdapter for CqgAdapter {
             return Err(AdapterError::Disconnected);
         }
 
+        let mut command_budget = MAX_SUBSCRIPTION_COMMANDS_PER_POLL;
         if req.depth_levels == 0 {
-            if let Some(contract_id) = self.session.symbol_to_contract.get(&req.symbol).copied() {
-                self.session.set_state(CqgSessionState::Subscribing);
-                self.send_market_data_subscription(&req.symbol, contract_id, 0)?;
-            }
+            let contract_id = self.session.symbol_to_contract.get(&req.symbol).copied();
+            self.pending_subscription_commands
+                .remove_symbol(&req.symbol);
             self.session.remove_symbol(&req.symbol);
-            self.drain_transport();
-            if !self.session.has_pending_work() {
+            if let Some(contract_id) = contract_id {
+                if !self.is_waiting_for_logon() {
+                    self.session.set_state(CqgSessionState::Subscribing);
+                }
+                self.queue_market_data_subscription(&req.symbol, contract_id, 0)?;
+                self.flush_pending_subscription_commands(&mut command_budget);
+            }
+            self.drain_transport(&mut command_budget);
+            if !self.has_pending_work() {
                 self.session.set_state(CqgSessionState::Streaming);
             }
             return Ok(());
         }
 
-        self.session
-            .upsert_requested_depth(req.symbol.clone(), req.depth_levels);
         if let Some(contract_id) = self.session.symbol_to_contract.get(&req.symbol).copied() {
-            self.session.set_state(CqgSessionState::Subscribing);
-            self.send_market_data_subscription(&req.symbol, contract_id, req.depth_levels)?;
-            self.drain_transport();
+            self.pending_subscription_commands
+                .remove_symbol(&req.symbol);
+            self.session
+                .upsert_requested_depth(req.symbol.clone(), req.depth_levels);
+            if !self.is_waiting_for_logon() {
+                self.session.set_state(CqgSessionState::Subscribing);
+            }
+            self.queue_market_data_subscription(&req.symbol, contract_id, req.depth_levels)?;
+            self.flush_pending_subscription_commands(&mut command_budget);
+            self.drain_transport(&mut command_budget);
             return Ok(());
         }
 
-        self.session.set_state(CqgSessionState::ResolvingSymbols);
-        let req_id = self
-            .session
-            .queue_symbol_resolution(req.symbol.clone(), req.depth_levels);
-        self.transport
-            .send_frame(encode_outbound(&CqgOutbound::InformationRequest {
-                request_id: req_id,
-                symbol: req.symbol.symbol.clone(),
-            }))?;
-
-        if self.is_mock_mode() {
-            let contract_id = req_id as i64 + 10_000;
-            self.transport.inject_test_frame(encode_inbound_for_test(
-                &CqgInbound::SymbolResolution {
-                    request_id: req_id,
-                    contract_id,
-                    symbol: req.symbol.symbol.clone(),
-                },
-            ));
-            // Seed one synthetic trade event to keep end-to-end path non-empty in scaffold mode.
-            self.transport
-                .inject_test_frame(encode_inbound_for_test(&CqgInbound::TradeUpdate {
-                    contract_id,
-                    sequence: 1,
-                    price: 500_000,
-                    size: 1,
-                    aggressor_is_buy: true,
-                }));
+        if !self.is_waiting_for_logon() {
+            self.session.set_state(CqgSessionState::ResolvingSymbols);
         }
-        self.drain_transport();
+        if !self.session.has_pending_symbol_resolution(&req.symbol) {
+            self.queue_symbol_resolution(&req.symbol, req.depth_levels, true)?;
+        }
+        self.session
+            .upsert_requested_depth(req.symbol.clone(), req.depth_levels);
+        self.flush_pending_subscription_commands(&mut command_budget);
+        self.drain_transport(&mut command_budget);
 
         Ok(())
     }
@@ -521,6 +634,7 @@ impl MarketDataAdapter for CqgAdapter {
     }
 
     fn poll(&mut self, out: &mut Vec<RawEvent>) -> AdapterResult<usize> {
+        let mut command_budget = MAX_SUBSCRIPTION_COMMANDS_PER_POLL;
         if !self.transport.is_connected() {
             self.degraded = true;
             self.last_error = Some("transport disconnected".to_string());
@@ -528,17 +642,18 @@ impl MarketDataAdapter for CqgAdapter {
             if self.next_reconnect_at.is_none() {
                 self.schedule_reconnect();
             }
-            self.reconnect_if_due();
+            self.reconnect_if_due(&mut command_budget);
             if !self.transport.is_connected() {
                 return Err(AdapterError::Disconnected);
             }
         }
 
-        self.reconnect_if_due();
+        self.reconnect_if_due(&mut command_budget);
+        self.flush_pending_subscription_commands(&mut command_budget);
         self.maybe_send_ping();
         self.check_heartbeat_timeout();
-        self.reconnect_if_due();
-        self.drain_transport();
+        self.reconnect_if_due(&mut command_budget);
+        self.drain_transport(&mut command_budget);
         self.maybe_clear_degraded();
 
         let n = self.queue.len();
@@ -599,7 +714,51 @@ impl MarketDataAdapter for CqgAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AdapterConfig, CredentialsRef, ProviderKind};
+    use crate::{AdapterConfig, CredentialsRef, ProviderKind, MAX_OUTBOUND_MESSAGE_BYTES};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Debug)]
+    struct PausableTransport {
+        connected: bool,
+        accepting: Arc<AtomicBool>,
+        sent_frames: Arc<Mutex<Vec<Vec<u8>>>>,
+        received_frames: VecDeque<Vec<u8>>,
+    }
+
+    impl CqgTransport for PausableTransport {
+        fn connect(&mut self) -> AdapterResult<()> {
+            self.connected = true;
+            Ok(())
+        }
+
+        fn send_frame(&mut self, frame: Vec<u8>) -> AdapterResult<()> {
+            if !self.accepting.load(Ordering::Acquire) {
+                return Err(AdapterError::Other("test outbound queue full".to_string()));
+            }
+            self.sent_frames
+                .lock()
+                .expect("sent frame lock")
+                .push(frame);
+            Ok(())
+        }
+
+        fn recv_next_frame(&mut self) -> AdapterResult<Option<Vec<u8>>> {
+            Ok(self.received_frames.pop_front())
+        }
+
+        fn is_connected(&self) -> bool {
+            self.connected
+        }
+
+        fn inject_test_frame(&mut self, frame: Vec<u8>) {
+            self.received_frames.push_back(frame);
+        }
+
+        fn force_disconnect(&mut self) {
+            self.connected = false;
+        }
+    }
 
     fn cfg(endpoint: &str) -> AdapterConfig {
         std::env::set_var("CQG_TEST_USER", "demo_user");
@@ -634,6 +793,133 @@ mod tests {
         let n = adapter.poll(&mut out).expect("poll ok");
         assert!(n > 0);
         assert!(adapter.health().connected);
+    }
+
+    #[test]
+    fn cqg_subscription_commands_are_retried_after_transport_backpressure() {
+        let mut adapter = CqgAdapter::from_config(&cfg("mock://cqg")).expect("cfg valid");
+        let accepting = Arc::new(AtomicBool::new(true));
+        let sent_frames = Arc::new(Mutex::new(Vec::new()));
+        adapter.transport = Box::new(PausableTransport {
+            connected: false,
+            accepting: accepting.clone(),
+            sent_frames: sent_frames.clone(),
+            received_frames: VecDeque::new(),
+        });
+        adapter.connect().expect("connect");
+        adapter.last_ping_at = Some(Instant::now());
+        accepting.store(false, Ordering::Release);
+
+        let symbols: Vec<_> = (0..70)
+            .map(|index| of_core::SymbolId {
+                venue: "CME".to_string(),
+                symbol: format!("ESM{index}"),
+            })
+            .collect();
+        for symbol in &symbols {
+            adapter
+                .subscribe(SubscribeReq {
+                    symbol: symbol.clone(),
+                    depth_levels: 10,
+                })
+                .expect("subscription is retained while transport is backpressured");
+        }
+        adapter
+            .subscribe(SubscribeReq {
+                symbol: symbols[0].clone(),
+                depth_levels: 5,
+            })
+            .expect("coalesce a queued depth change");
+        assert_eq!(adapter.pending_subscription_commands.len(), symbols.len());
+        assert_eq!(adapter.session.requested_depth.get(&symbols[0]), Some(&5));
+        assert!(adapter.health().degraded);
+
+        accepting.store(true, Ordering::Release);
+        let mut out = Vec::new();
+        for _ in 0..12 {
+            let sent_before = sent_frames.lock().expect("sent frame lock").len();
+            adapter.poll(&mut out).expect("poll");
+            let sent_after = sent_frames.lock().expect("sent frame lock").len();
+            assert!(
+                sent_after - sent_before <= MAX_SUBSCRIPTION_COMMANDS_PER_POLL,
+                "poll sent {} subscription commands",
+                sent_after - sent_before
+            );
+            if adapter.pending_subscription_commands.is_empty()
+                && adapter.session.in_flight_request_count() == 0
+            {
+                break;
+            }
+        }
+
+        assert!(adapter.pending_subscription_commands.is_empty());
+        assert_eq!(adapter.session.in_flight_request_count(), 0);
+        assert!(symbols
+            .iter()
+            .all(|symbol| adapter.session.symbol_to_contract.contains_key(symbol)));
+        assert_eq!(adapter.metrics.md_subscribe_success as usize, symbols.len());
+        assert_eq!(sent_frames.lock().expect("sent frame lock").len(), 141);
+    }
+
+    #[test]
+    fn cqg_rejects_an_oversized_symbol_without_mutating_subscription_state() {
+        let mut adapter = CqgAdapter::from_config(&cfg("mock://cqg")).expect("cfg valid");
+        adapter.connect().expect("connect");
+        let symbol = of_core::SymbolId {
+            venue: "CME".to_string(),
+            symbol: "S".repeat(MAX_OUTBOUND_MESSAGE_BYTES + 1),
+        };
+
+        assert!(adapter
+            .subscribe(SubscribeReq {
+                symbol: symbol.clone(),
+                depth_levels: 10,
+            })
+            .is_err());
+        assert!(!adapter.session.requested_depth.contains_key(&symbol));
+        assert!(adapter.pending_subscription_commands.is_empty());
+    }
+
+    #[test]
+    fn cqg_defers_subscription_frames_until_logon_succeeds() {
+        let mut adapter =
+            CqgAdapter::from_config(&cfg("wss://cqg.example/feed")).expect("cfg valid");
+        let accepting = Arc::new(AtomicBool::new(true));
+        let sent_frames = Arc::new(Mutex::new(Vec::new()));
+        adapter.transport = Box::new(PausableTransport {
+            connected: false,
+            accepting,
+            sent_frames: sent_frames.clone(),
+            received_frames: VecDeque::new(),
+        });
+        adapter.connect().expect("transport connect");
+        adapter.last_ping_at = Some(Instant::now());
+
+        let symbol = of_core::SymbolId {
+            venue: "CME".to_string(),
+            symbol: "ESM6".to_string(),
+        };
+        adapter
+            .subscribe(SubscribeReq {
+                symbol: symbol.clone(),
+                depth_levels: 10,
+            })
+            .expect("retain subscription while logon is pending");
+        assert_eq!(adapter.session.state(), CqgSessionState::LogonPending);
+        assert_eq!(sent_frames.lock().expect("sent frame lock").len(), 1);
+
+        adapter
+            .transport
+            .inject_test_frame(encode_inbound_for_test(&CqgInbound::LogonResult {
+                success: true,
+                message: "accepted".to_string(),
+            }));
+        let mut out = Vec::new();
+        adapter.poll(&mut out).expect("process logon response");
+
+        assert_eq!(adapter.session.state(), CqgSessionState::ResolvingSymbols);
+        assert!(adapter.session.has_pending_symbol_resolution(&symbol));
+        assert_eq!(sent_frames.lock().expect("sent frame lock").len(), 2);
     }
 
     #[test]

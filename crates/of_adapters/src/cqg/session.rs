@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use of_core::SymbolId;
 
@@ -22,6 +22,7 @@ pub struct CqgSession {
     next_request_id: u64,
     pub symbol_to_contract: HashMap<SymbolId, i64>,
     pending_symbol_resolution: HashMap<u64, SymbolId>,
+    pending_symbols: HashSet<SymbolId>,
     pending_subscription_ack: HashMap<u64, (SymbolId, i64)>,
     pub requested_depth: HashMap<SymbolId, u16>,
 }
@@ -34,6 +35,7 @@ impl CqgSession {
             next_request_id: 1,
             symbol_to_contract: HashMap::new(),
             pending_symbol_resolution: HashMap::new(),
+            pending_symbols: HashSet::new(),
             pending_subscription_ack: HashMap::new(),
             requested_depth: HashMap::new(),
         }
@@ -56,13 +58,22 @@ impl CqgSession {
         id
     }
 
-    /// Queues symbol resolution and returns its request identifier.
-    pub fn queue_symbol_resolution(&mut self, symbol: SymbolId, depth: u16) -> u64 {
-        let req_id = self.next_request_id();
+    /// Records a symbol-resolution request after its frame is accepted by the transport.
+    pub fn track_symbol_resolution(&mut self, request_id: u64, symbol: SymbolId, depth: u16) {
+        self.pending_symbols.insert(symbol.clone());
         self.pending_symbol_resolution
-            .insert(req_id, symbol.clone());
+            .insert(request_id, symbol.clone());
         self.requested_depth.insert(symbol, depth);
-        req_id
+    }
+
+    /// Returns whether a symbol-resolution response is still outstanding for `symbol`.
+    pub fn has_pending_symbol_resolution(&self, symbol: &SymbolId) -> bool {
+        self.pending_symbols.contains(symbol)
+    }
+
+    /// Returns the number of protocol requests awaiting a response.
+    pub fn in_flight_request_count(&self) -> usize {
+        self.pending_symbol_resolution.len() + self.pending_subscription_ack.len()
     }
 
     /// Completes symbol resolution and returns the symbol and requested depth.
@@ -72,6 +83,7 @@ impl CqgSession {
         contract_id: i64,
     ) -> Option<(SymbolId, u16)> {
         let symbol = self.pending_symbol_resolution.remove(&request_id)?;
+        self.pending_symbols.remove(&symbol);
         let depth = self.requested_depth.get(&symbol).copied().unwrap_or(1);
         self.symbol_to_contract.insert(symbol.clone(), contract_id);
         Some((symbol, depth))
@@ -96,6 +108,7 @@ impl CqgSession {
     /// Removes requests that cannot survive a reconnect.
     pub fn clear_transient(&mut self) {
         self.pending_symbol_resolution.clear();
+        self.pending_symbols.clear();
         self.pending_subscription_ack.clear();
     }
 
@@ -108,6 +121,7 @@ impl CqgSession {
     pub fn remove_symbol(&mut self, symbol: &SymbolId) {
         self.requested_depth.remove(symbol);
         self.symbol_to_contract.remove(symbol);
+        self.pending_symbols.remove(symbol);
         self.pending_symbol_resolution.retain(|_, s| s != symbol);
         self.pending_subscription_ack
             .retain(|_, (s, _)| s != symbol);

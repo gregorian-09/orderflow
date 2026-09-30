@@ -2974,20 +2974,26 @@ different transport implementation.
 
 ### Shared live WebSocket transport
 
-The `binance` and `rithmic` Cargo features share a synchronous
+The `binance`, `rithmic`, and `cqg` Cargo features share a synchronous
 `tungstenite`-based client. The dependency is optional and is activated only
 when one of those provider features is enabled; the default `of_adapters`
 build does not compile it. The client validates the RFC 6455 upgrade response
 and delegates frame parsing, client masking, fragmentation, UTF-8 validation,
 and ping/close handling to that implementation. It emits masked client frames
 as required by RFC 6455. This avoids maintaining a second WebSocket protocol
-engine inside the adapter crate. For compatibility, an endpoint without a
-path uses `/ws`; an explicitly configured path and query are preserved.
+engine inside the adapter crate. Pathless Binance and Rithmic endpoints use
+`/ws`, matching the existing default; pathless CQG endpoints use `/`, matching
+CQG's existing default. Explicit paths and queries are preserved for all three.
 
 Incoming WebSocket frames and complete messages are each limited to 1 MiB.
 The reader-to-adapter queue holds at most 16 messages, and the adapter-to-
 writer control queue holds at most 64 messages, with each outgoing message
-limited to 1 MiB before enqueue. These are transport queue bounds, separate
+limited to 1 MiB before enqueue. The queued payloads therefore have a
+theoretical combined ceiling of approximately 80 MiB per connection (16
+inbound plus 64 outbound maximum-size messages), excluding one message being
+processed by a worker and socket/protocol buffers. This preserves the existing
+Binance and Rithmic outbound message limit and applies the same finite bound to
+CQG binary messages. These are transport queue bounds, separate
 from `BinanceAdapter::with_max_queue_depth`, which bounds already-normalized
 `RawEvent` values. If the transport input queue fills, the
 socket is marked disconnected and the provider adapter's existing reconnect
@@ -2998,22 +3004,27 @@ connected. If the outbound control queue is full or a control message exceeds
 blocking on capacity.
 
 The read and write workers share one protocol-state owner behind a mutex.
-Socket reads use a 10 ms timeout so an idle reader periodically releases the
-socket to the writer. Shutdown marks the connection closed and shuts down the
-underlying TCP socket before joining workers, interrupting an outstanding
-read or write where the platform supports it. This lock and timeout are
-control/transport coordination details; market-data decoding remains in the
-existing poll path.
+Socket reads use a 10 ms timeout, and the reader yields to a queued writer
+before starting another read. A writer may still wait for the current read to
+time out; sending acknowledges bounded queue admission, not a venue-level
+acknowledgment. Do not interpret this synchronous worker transport as a
+sub-millisecond control-plane guarantee. Shutdown marks the connection closed
+and shuts down the underlying TCP socket before joining workers, interrupting
+an outstanding read or write where the platform supports it. This lock and
+timeout are control/transport coordination details; market-data decoding
+remains in the existing poll path.
 The client does not require Tokio and does not change any provider, runtime,
 binding, or C ABI signatures. Queue sizes are internal defaults rather than
 per-connection public options in this release.
 
-For `wss://`, Binance and Rithmic use the platform native TLS provider with
-system trust roots by default, or the configured PEM CA bundle when one is
-provided. CQG continues to use its existing OpenSSL-backed WebAPI transport.
-All paths preserve server certificate and hostname verification. TLS variables
-are read when a connection is established. Provider-specific values take
-precedence over the generic `ORDERFLOW_TLS_*` form:
+For `wss://`, Binance, Rithmic, and CQG use the shared synchronous Tungstenite
+transport with the platform native TLS provider. System trust roots are used
+by default; when a PEM CA file is supplied, that bundle becomes the trust set
+for that provider. Server certificate and hostname verification remain
+enabled. CQG carries binary protobuf messages over this transport while
+retaining its own authentication, session, and message-mapping code. TLS
+variables are read when a connection is established. Provider-specific values
+take precedence over the generic `ORDERFLOW_TLS_*` form:
 
 | Generic environment variable | Provider-specific form | Purpose |
 | --- | --- | --- |
@@ -3023,7 +3034,7 @@ precedence over the generic `ORDERFLOW_TLS_*` form:
 | `ORDERFLOW_TLS_CLIENT_KEY_FILE` | `ORDERFLOW_{BINANCE|RITHMIC|CQG}_TLS_CLIENT_KEY_FILE` | Matching client private key |
 | `ORDERFLOW_TLS_CLIENT_KEY_PASSWORD_ENV` | `ORDERFLOW_{BINANCE|RITHMIC|CQG}_TLS_CLIENT_KEY_PASSWORD_ENV` | Name of the environment variable holding the key password |
 
-Client certificate and key must be configured together. Binance and Rithmic
+Client certificate and key must be configured together. All three providers
 use the OpenSSL command-line utility to normalize supported PEM key formats
 when constructing a client identity; it must be installed and available on
 `PATH` when mTLS is enabled. The password value is read from the named
@@ -3032,7 +3043,25 @@ normalized key buffer is overwritten after handoff, which is best-effort and
 does not guarantee erasure of every copy in process memory. The TLS library
 retains the identity for the connection. Configure secret paths and values
 through the deployment's secret manager, and do not disable certificate or
-hostname verification.
+hostname verification. CQG's live WebSocket connection remains opt-in through
+`OF_ENABLE_LIVE_WS=1`; otherwise its deterministic simulated transport is
+used.
+
+CQG subscription and unsubscription control messages are staged by symbol
+before they enter the transport's bounded output queue. The adapter attempts
+at most 16 staged commands during one poll and never blocks waiting for the
+WebSocket worker. If the transport reports queue pressure, the current command
+remains pending, health becomes degraded, and a later poll retries it. The
+adapter adds symbol-resolution or subscription-ack correlation only after
+transport admission succeeds; a rejected enqueue therefore cannot leave a
+request ID waiting for a response the venue never received. On reconnect,
+session-specific commands are discarded and active subscriptions are rebuilt
+in stable venue/symbol order. The configured in-flight request limit bounds
+requests already awaiting CQG responses. This control-plane queue is separate
+from the normalized market-event queue and retains one staged command per
+desired symbol; its capacity therefore scales with the application's desired
+subscription set instead of a separate fixed global limit. It does not promise
+sub-millisecond send-to-venue acknowledgment.
 
 ```rust,ignore
 use std::time::{Duration, Instant};

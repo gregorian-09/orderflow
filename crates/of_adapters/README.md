@@ -3199,9 +3199,10 @@ The crate is built around a feature-gated provider model:
 
 - Always available: `Mock` provider
 - Optional: `Rithmic`, `CQG`, `Binance` (enable via Cargo features)
-- `binance` and `rithmic` enable the shared synchronous WebSocket client and
-  native TLS dependencies; the default feature set remains empty. `cqg` keeps
-  its separate WebAPI transport implementation.
+- `binance`, `rithmic`, and `cqg` enable the shared synchronous WebSocket
+  client and native TLS dependencies; the default feature set remains empty.
+  Each provider retains its own authentication, session, payload, and
+  normalization behavior above that transport boundary.
 - Optional protocol codec: `nasdaq_itch` (payload decoding only; enable via
   Cargo feature)
 
@@ -3531,6 +3532,10 @@ Current provider notes:
   - health metadata includes mode, endpoint, app name, uptime, reconnect attempt, subscription count, and activity ages
 - `CQG`:
   - reconnect/resubscribe and sequencing logic are implemented
+  - binary protobuf messages use the shared standards-compliant WebSocket transport
+  - subscription commands that encounter transport backpressure remain queued
+    per symbol and are retried on later polls; request IDs become in-flight only
+    after transport admission succeeds
 - `Binance`:
   - live websocket transport parses trade and depth events
   - depth updates track Binance `U`/`u`/`pu` continuity per symbol
@@ -3594,12 +3599,13 @@ Normalization rules:
 
 ### TLS and Client Certificates
 
-Binance and Rithmic use the optional synchronous `tungstenite` WebSocket client
-with the platform's native TLS implementation. CQG retains its separate
-OpenSSL-backed WebAPI transport. TLS configuration is loaded when a connection
-is established, never while polling or normalizing market data. System trust
+Binance, Rithmic, and CQG use the optional synchronous `tungstenite` WebSocket
+client with the platform's native TLS implementation. CQG retains its
+protobuf messages and login/session protocol; only its byte-stream WebSocket
+transport is shared. TLS configuration is loaded when a connection is
+established, never while polling or normalizing market data. System trust
 roots are used by default; a provider-scoped `*_TLS_CA_FILE` uses only that
-PEM trust bundle for Binance and Rithmic. Server certificate and hostname
+PEM trust bundle for the selected provider. Server certificate and hostname
 verification remain enabled. Venue deployments may configure mutual TLS
 through the existing environment variables:
 
@@ -3618,42 +3624,63 @@ multiple venues with different trust roots or client identities.
 
 The configured paths must be readable regular files. The certificate and key
 must be supplied as a pair; when present, the optional chain is appended in
-PEM order. Binance and Rithmic normalize the client private key through the
+PEM order. All three providers normalize the client private key through the
 OpenSSL command-line tool at connection setup so PKCS#1, SEC1, PKCS#8, and
 password-protected PEM inputs can be loaded by the platform TLS implementation.
 The OpenSSL executable must be installed and available on `PATH` when using
-client certificates with those providers. A password is passed as an
+client certificates. A password is passed as an
 environment-variable reference (`-passin env:NAME`), not as its value. The
 temporary normalized key buffer is overwritten after handoff to the TLS
 identity constructor; this is best-effort memory hygiene, not a guarantee that
 all copies of key material are erased. The TLS implementation retains the
-identity for the connection. CQG passes the configured PEM files to its
-OpenSSL TLS process. Do not disable hostname verification or use a broad CA
-bundle as a substitute for the venue's documented trust chain.
+identity for the connection. Do not disable hostname verification or use a
+broad CA bundle as a substitute for the venue's documented trust chain.
 
 ### Shared WebSocket Transport Bounds
 
-The Binance and Rithmic transport uses a standards-compliant WebSocket
-implementation rather than handwritten handshake and frame code. It validates
-the server upgrade response, emits masked client frames, processes fragmented
-messages and protocol control frames, and rejects inbound frames or messages
-larger than 1 MiB. An endpoint without a path retains the existing `/ws`
-request-path default; an explicit path and query are preserved.
-Transport input is held in a 16-message bounded queue; outbound control
-messages use a 64-message bounded queue, with each outgoing message limited to
-1 MiB before enqueue. If the inbound queue fills, the transport disconnects
-instead of continuing after silently losing market data. If the outbound
-queue fills or a message exceeds its byte limit, the control call returns an
-error without waiting for queue capacity. The existing adapter reconnect and
-health behavior then handles the disconnected stream. These internal limits
-do not change public `MarketDataAdapter`, `BinanceAdapter`, `RithmicAdapter`,
+All three live providers use one standards-compliant WebSocket implementation
+rather than handwritten handshake and frame code. It validates the server
+upgrade response, emits masked client frames, processes fragmented messages
+and protocol control frames, and rejects inbound frames or messages larger
+than 1 MiB. Pathless Binance/Rithmic endpoints retain their existing `/ws`
+request path, while pathless CQG endpoints use `/`; explicit paths and queries
+are preserved. Transport
+input is held in a 16-message bounded queue; outbound messages use a
+64-message bounded queue and are limited to 1 MiB before enqueue. The queued
+payloads therefore have a theoretical combined ceiling of approximately
+80 MiB per connection (16 inbound plus 64 outbound maximum-size messages),
+excluding one message being processed by a worker and socket/protocol buffers.
+This preserves the existing Binance and Rithmic outbound message limit while
+applying the same finite bound to CQG's binary messages. If the inbound queue
+fills, the transport disconnects instead of continuing after silently losing a
+feed message. If the outbound queue fills or a message exceeds its byte limit,
+the low-level send operation returns an error without waiting for queue
+capacity. Binance and Rithmic retain their existing adapter error handling.
+CQG retains one pending subscription command per desired symbol, drains at most
+16 commands per poll, and registers request correlation only after a frame is
+accepted by the transport. The staged CQG command queue is coalesced per
+desired symbol rather than bounded by a separate fixed global capacity. A full
+transport queue leaves the command pending for a later poll and marks health
+degraded until the session recovers. Reconnect rebuilds commands from the
+active subscription set.
+These internal limits do not change public
+`MarketDataAdapter`, `BinanceAdapter`, `RithmicAdapter`, `CqgAdapter`,
 `AdapterConfig`, or binding APIs.
 
 The client is synchronous and feature-gated; it does not add Tokio to
 `of_adapters`, `of_runtime`, or bindings. It owns dedicated read/write workers
-for the live connection, while protocol decoding and normalization remain in
-the existing adapter polling path. This implementation is a transport
-correctness boundary, not a claim of low-latency venue certification.
+for each live connection, while JSON decoding for Binance/Rithmic and
+protobuf/session processing for CQG remain in their existing adapter paths.
+The read and write workers serialize access to Tungstenite's protocol state;
+reads have a 10 ms timeout, and a queued writer takes priority before the
+reader begins another socket read. Sending returns after bounded queue
+admission, not after a venue acknowledgment. A writer can still wait for an
+already-running read to time out, so this implementation does not claim
+sub-millisecond control-message latency.
+This implementation is a transport correctness boundary, not a claim of
+low-latency venue certification. CQG live network access remains opt-in via
+`OF_ENABLE_LIVE_WS=1`; without it, the existing deterministic simulated path
+is used.
 
 Example mTLS setup:
 

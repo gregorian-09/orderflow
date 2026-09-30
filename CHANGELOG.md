@@ -23,6 +23,13 @@ and this project follows [Semantic Versioning](https://semver.org/).
   socket before joining its workers, and pathless endpoints retain the
   existing `/ws` request path. Existing adapter APIs and TLS
   environment-variable configuration are unchanged.
+- Moved CQG's binary protobuf WebSocket path onto the same standards-compliant,
+  bounded synchronous transport. CQG retains its existing session and message
+  behavior, live-mode opt-in, and TLS environment-variable names while gaining
+  validated upgrades, platform TLS, bounded queues, and deterministic shutdown.
+  Its adapter defers and retries per-symbol subscription commands under
+  transport backpressure, limits control sends per poll, and records request
+  correlation only after transport admission.
 
 ## [0.5.0] - 2026-08-14
 ### Added

@@ -93,9 +93,7 @@ mod wire_profile;
 #[path = "wire_profile_conformance.rs"]
 mod wire_profile_conformance;
 
-#[cfg(feature = "cqg")]
-pub(crate) use config::openssl_s_client_args;
-#[cfg(any(feature = "binance", feature = "rithmic"))]
+#[cfg(any(feature = "binance", feature = "cqg", feature = "rithmic"))]
 mod websocket;
 pub use binary::*;
 pub use cme_channel::*;
@@ -142,6 +140,10 @@ pub use sequence::*;
 pub use status::*;
 #[cfg(any(feature = "binance", feature = "rithmic"))]
 pub(crate) use websocket::TextWebSocket;
+#[cfg(feature = "cqg")]
+pub(crate) use websocket::{
+    BinaryWebSocket, INBOUND_QUEUE_CAPACITY, MAX_OUTBOUND_MESSAGE_BYTES, OUTBOUND_QUEUE_CAPACITY,
+};
 pub use websocket_policy::*;
 pub use wire_profile::*;
 pub use wire_profile_conformance::*;
