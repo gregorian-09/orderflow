@@ -44,6 +44,8 @@ mod framing;
 #[cfg(feature = "nasdaq_itch")]
 pub mod itch;
 #[cfg(feature = "nasdaq_itch")]
+mod itch_buffered_recovery;
+#[cfg(feature = "nasdaq_itch")]
 pub mod itch_directory;
 #[cfg(feature = "nasdaq_itch")]
 pub mod itch_glimpse;
@@ -116,6 +118,8 @@ pub use datagram_replay::*;
 pub use discovery::*;
 pub use factory::*;
 pub use framing::*;
+#[cfg(feature = "nasdaq_itch")]
+pub use itch_buffered_recovery::*;
 #[cfg(feature = "nasdaq_itch")]
 pub use itch_directory::*;
 #[cfg(feature = "nasdaq_itch")]

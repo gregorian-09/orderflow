@@ -406,6 +406,13 @@ impl RecoveryController {
         }
     }
 
+    /// Closes readiness after an owning payload buffer rejects admission.
+    /// Sequence and retained-count diagnostics remain unchanged until reset.
+    #[cfg(feature = "nasdaq_itch")]
+    pub(crate) fn fail(&mut self) {
+        self.state = RecoveryState::Failed;
+    }
+
     /// Clears recovery state and returns to the initial snapshot barrier.
     pub const fn reset(&mut self) {
         self.state = RecoveryState::AwaitingSnapshot;

@@ -6,6 +6,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added `ItchBufferedOrderBookRecovery` behind `nasdaq_itch` with preallocated
+  message-count and payload-byte budgets, owned incremental capture, sealed
+  GLIMPSE installation, and checked FIFO replay/discard. Entries leave storage
+  only after success; overflow preserves existing data and closes readiness
+  until reset. See `tests/itch_buffered_recovery.rs` for integration evidence.
 - Added bounded `ItchGlimpseOrderSnapshot` assembly behind `nasdaq_itch`:
   copied `A`/`F` orders require a terminal `G` before atomic installation into
   `ItchOrderBookRecovery`. Sealed input, malformed markers, capacity failures,

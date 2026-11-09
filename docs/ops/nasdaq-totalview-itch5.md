@@ -396,6 +396,17 @@ the candidate rather than poisoning it; the host must discard/reset candidates
 invalidated by its capture policy. This helper does not coordinate directory
 state, MoldUDP64 receiver state, or application publication.
 
+Hosts using that sequence/book composition may choose
+`ItchBufferedOrderBookRecovery` to own bounded incremental payload storage and
+pending counts together. Configure independent message and payload-byte limits;
+admit complete raw ITCH messages through `observe_payload`, install a sealed
+GLIMPSE snapshot, drain `replay_next`, then explicitly complete replay. Drain
+before admitting further input while `Replaying`. A failed replay preserves
+the front entry for diagnosis rather than skipping it. Count/byte overflow
+preserves prior data but sets readiness to `Failed`; reset both book and capture
+before a new recovery generation. This is an optional owned recovery boundary,
+not storage inside the MoldUDP64 profile or a multicast recovery service.
+
 Recommended recovery orchestration:
 
 1. Close readiness and choose a recovery generation. Prevent consumers from

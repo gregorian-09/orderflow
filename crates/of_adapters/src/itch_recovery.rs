@@ -369,6 +369,11 @@ impl ItchOrderBookRecovery {
         }
     }
 
+    /// Closes readiness after an owning buffer fails, preserving book and counts.
+    pub(crate) fn fail_recovery(&mut self) {
+        self.recovery.fail();
+    }
+
     /// Clears the book and returns the coordinator to the snapshot barrier.
     pub fn reset(&mut self) {
         self.recovery.reset();

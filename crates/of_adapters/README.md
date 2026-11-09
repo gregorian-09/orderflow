@@ -91,6 +91,8 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
   `ItchGlimpseDecodeError`, `decode_glimpse5`
 - Optional GLIMPSE order snapshot assembly: `ItchGlimpseOrderSnapshot`,
   `ItchGlimpseSnapshotError`
+- Optional owned ITCH recovery storage: `ItchBufferedOrderBookRecovery`,
+  `ItchBufferedRecoveryError`, `ItchBufferedReplayDecision`
 - Optional Nasdaq directory: `ItchStockLocateDirectory`, `ItchInstrument`,
   `ItchDirectoryError`
 - Optional Nasdaq order state: `ItchOrderBook`, `ItchOrder`,
@@ -484,6 +486,8 @@ Public types:
 - `NasdaqItch5Codec`
 - `ItchGlimpseDecodeError`, `ItchGlimpseMessage`, `NasdaqGlimpse5Codec`
 - `ItchGlimpseOrderSnapshot`, `ItchGlimpseSnapshotError`
+- `ItchBufferedOrderBookRecovery`, `ItchBufferedRecoveryError`,
+  `ItchBufferedReplayDecision`
 - `ItchSystemEvent`, `ItchStockDirectory`, `ItchStockTradingAction`
 - `ItchRegShoRestriction`, `ItchMarketParticipantPosition`
 - `ItchMwcbDeclineLevel`, `ItchMwcbStatus`
@@ -614,6 +618,10 @@ Public functions and methods:
 - `decode_glimpse5`
 - `ItchGlimpseOrderSnapshot::new`, `capacity`, `len`, `is_empty`,
   `snapshot_sequence`, `push_payload`, `install_into`, `reset`
+- `ItchBufferedOrderBookRecovery::new`, `recovery`, `retained_messages`,
+  `retained_bytes`, `max_retained_messages`, `max_retained_bytes`, `front`,
+  `mark_live`, `observe_payload`, `request_snapshot`, `install_snapshot`,
+  `replay_next`, `complete_replay`, `reset`
 - `ItchInstrument::stock`, `ItchInstrument::symbol`,
   `ItchInstrument::issue_sub_type`
 - `ItchStockLocateDirectory::new`, `capacity`, `len`, `is_empty`, `get`,
@@ -2449,6 +2457,37 @@ payloads or verify their identity. See `tests/itch_replay_discard.rs` for startu
 and post-gap snapshot overlap, replay duplicates, invalid transitions, and
 maximum-sequence boundary tests. This helper does not add a recovery queue,
 snapshot service, or live-feed certification.
+
+### Owned bounded ITCH recovery payloads
+
+[`ItchBufferedOrderBookRecovery`] pairs one coordinator with preallocated
+message descriptors and a packed payload byte buffer. It copies raw ITCH
+messages and sequence numbers only when admission requires `Buffered` or `Gap`.
+Count and payload-byte budgets are independent; byte limits exclude descriptor
+and order-table memory. Live accepted, duplicate, and older messages do not
+consume recovery storage. Receive buffers may be reused after admission.
+
+Install a sealed `ItchGlimpseOrderSnapshot`, then call `replay_next` until it
+returns `None`. Covered entries are discarded; newer entries must be exactly
+contiguous before reaching the book. A successful application or discard
+releases exactly one entry and decrements its pending count. Decode, book,
+snapshot, and replay-gap errors leave the queue and accepted state unchanged.
+Failed fronts remain available through `front()` for diagnosis. Input admission
+is paused during replay; drain before reading additional transport data.
+
+Count or byte overflow preserves existing payloads, book, sequence, and pending
+count but deliberately changes readiness to `Failed`. Stop that capture and
+reset before retrying with a fresh snapshot/stream generation. Reset clears both
+book and queue while keeping allocations. Successful drains also reclaim the
+reservations for the next recovery cycle. Call `complete_replay` explicitly to
+open readiness after all retained entries are accounted for.
+
+The wrapper exposes only an immutable coordinator reference, preventing a host
+from accidentally advancing pending counts independently of owned payloads.
+It does not sort packets, repair missing messages, manage credentials or
+transport, impose recovery deadlines, or certify snapshot provenance. See
+`tests/itch_buffered_recovery.rs` for the gap-to-live workflow, duplicate handling,
+independent capacity failures, replay retry, and reset/reuse scenarios.
 
 ```rust,ignore
 use of_adapters::itch::{
