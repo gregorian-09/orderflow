@@ -531,6 +531,22 @@ mapping is reviewed. Nasdaq's 2026 `Z` IPO-flag addition demonstrates why a
 consumer should not close an enum over values that may be extended by a future
 notice.
 
+### Reg SHO price-test observations
+
+Route admitted `Y` events to `ItchRegShoTable::observe_message` using the feed's
+application sequence. The table copies symbol/header/action evidence per
+nonzero locate, interpreting ASCII `0`/`1`/`2` under pinned specification
+section 4.2.3 and retaining other bytes as unknowns. Unseen locates remain
+explicitly missing. This is separate from the directory threshold indicator.
+
+Exact repeats are idempotent; stale/conflicting sequences, symbol changes,
+and malformed typed fields preserve entries and count. Gaps may contain
+unrelated messages and are not continuity evidence. Reset at day/session
+boundaries and rebuild metadata after discontinuities as required by host
+policy. Profiles do not automatically reset this table or roll back session
+admission on observation failure. Combine freshness, directory agreement,
+book recovery, and other controls before making permission decisions.
+
 ### System Event observations
 
 `ItchSystemEventTracker` retains the latest admitted `S` observation under the

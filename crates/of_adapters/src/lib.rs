@@ -62,6 +62,8 @@ pub mod itch_projection;
 #[cfg(feature = "nasdaq_itch")]
 pub mod itch_recovery;
 #[cfg(feature = "nasdaq_itch")]
+mod itch_reg_sho;
+#[cfg(feature = "nasdaq_itch")]
 pub mod itch_soupbintcp;
 #[cfg(feature = "nasdaq_itch")]
 mod itch_system_event;
@@ -143,6 +145,8 @@ pub use itch_order_book::*;
 pub use itch_projection::*;
 #[cfg(feature = "nasdaq_itch")]
 pub use itch_recovery::*;
+#[cfg(feature = "nasdaq_itch")]
+pub use itch_reg_sho::*;
 #[cfg(feature = "nasdaq_itch")]
 pub use itch_soupbintcp::*;
 #[cfg(feature = "nasdaq_itch")]

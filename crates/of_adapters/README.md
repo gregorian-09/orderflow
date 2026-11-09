@@ -99,6 +99,8 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
 - Optional trading-action observations: `ItchTradingActionTable`,
   `ItchTradingActionObservation`, `ItchTradingActionUpdate`, `ItchTradingState`,
   `ItchTradingActionError`
+- Optional Reg SHO observations: `ItchRegShoTable`, `ItchRegShoAction`,
+  `ItchRegShoObservation`, `ItchRegShoUpdate`, `ItchRegShoError`
 - Optional System Event observations: `ItchSystemEventTracker`,
   `ItchSystemEventObservation`, `ItchSystemEventKind`, `ItchSystemEventUpdate`,
   `ItchSystemEventError`
@@ -498,6 +500,8 @@ Public types:
 - `ItchGlimpseOrderSnapshot`, `ItchGlimpseSnapshotError`
 - `ItchTradingActionTable`, `ItchTradingActionObservation`, `ItchTradingState`,
   `ItchTradingActionUpdate`, `ItchTradingActionError`
+- `ItchRegShoTable`, `ItchRegShoAction`, `ItchRegShoObservation`,
+  `ItchRegShoUpdate`, `ItchRegShoError`
 - `ItchSystemEventTracker`, `ItchSystemEventObservation`, `ItchSystemEventKind`,
   `ItchSystemEventUpdate`, `ItchSystemEventError`
 - `ItchMwcbTracker`, `ItchMwcbLevel`, `ItchMwcbLevelsObservation`,
@@ -637,6 +641,10 @@ Public functions and methods:
 - `ItchTradingActionObservation::header`, `sequence`, `stock`, `state`, `reserved`, `reason`
 - `ItchTradingActionTable::new`, `capacity`, `len`, `is_empty`, `get`,
   `observe_payload`, `observe`, `reset`
+- `ItchRegShoAction::from_byte`, `as_byte`
+- `ItchRegShoObservation::header`, `sequence`, `stock`, `action`
+- `ItchRegShoTable::new`, `capacity`, `len`, `is_empty`, `get`,
+  `observe_payload`, `observe_message`, `observe`, `reset`
 - `ItchSystemEventKind::from_byte`, `as_byte`
 - `ItchSystemEventObservation::header`, `sequence`, `kind`
 - `ItchSystemEventTracker::new`, `last`, `observe_payload`, `observe`, `reset`
@@ -1610,6 +1618,30 @@ observation error affects publication and recovery. Existing profile control
 events are unchanged. See `tests/itch_trading_action_state.rs` for fragmented
 SoupBinTCP admission, state transitions, unknown bytes, atomic rejections, and
 day/sequence boundary coverage.
+
+### Day-scoped Reg SHO observations
+
+`ItchRegShoTable` retains the latest accepted `Y` observation per nonzero locate,
+with an owned symbol, header, host-supplied application sequence, and typed
+action. Construction allocates 65,536 slots; admission and reset allocate
+nothing. `observe_payload` decodes a complete payload, `observe_message` accepts
+an admitted profile event's decoded variant, and `observe` accepts a borrowed
+record while validating its header and eight-byte ASCII stock field.
+
+The [pinned specification, section 4.2.3](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHSpecification_5.0.pdf)
+defines ASCII `0` as no price test, `1` as an intraday restriction, and `2` as
+a continuing restriction. Other bytes remain `Unknown(raw)`; an unseen locate
+is `None`. Neither case implies a permission decision. These observations are
+separate from the directory's short-sale threshold indicator.
+
+Ordering is per locate by application sequence, allowing interleaved messages
+and exchange timestamp regression. Exact repeats are idempotent. Stale or
+conflicting sequences, symbol changes, and malformed fields return typed errors
+without changing any entry or the populated count. Reset before a new day or
+session reuses locates. Hosts own feed continuity, directory agreement,
+freshness, metadata recovery, and trading permission; observer errors do not
+roll back an external profile's session. See `tests/itch_reg_sho.rs` for raw-code,
+rejection/reset, buffer-reuse, and fragmented SoupBinTCP integration evidence.
 
 ### Session-wide System Event observations
 

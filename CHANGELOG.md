@@ -6,6 +6,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added optional `ItchRegShoTable` observations for ITCH `Y` messages, with copied
+  per-locate symbols, headers, sequences, and typed/unknown action codes.
+  Admission is allocation-free after construction; malformed, stale,
+  conflicting, and changed-symbol updates preserve all accepted evidence.
+  See `crates/of_adapters/tests/itch_reg_sho.rs` for reset, buffer ownership,
+  sequence-boundary, and fragmented SoupBinTCP integration evidence.
 - Added allocation-free `ItchMwcbTracker` observations behind `nasdaq_itch`,
   preserving raw decline prices and typed/unknown breach codes with independent
   provenance. `V` and `W` share ordered admission; rejected observations preserve
