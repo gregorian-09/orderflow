@@ -4195,6 +4195,36 @@ WebSocket messages, simulate arrival times, or establish certification readiness
 See the public type's runnable example and `tests/datagram_fixture_replay.rs` for
 the CME duplicate, malformed-input, gap, and recovery-pending workflow.
 
+## Timed datagram fixture replay
+
+`TimedDatagramFixtureReplay` schedules the same bounded caller-owned datagrams
+using a borrowed slice of nondecreasing `Duration` offsets. Supply elapsed time
+from a host-owned replay origin to `poll_into`; it returns
+`TimedDatagramReplayDecision::Waiting`, `Delivered`, or `EndOfInput`. Equal
+offsets represent bursts: repeat with the same elapsed sample to deliver each
+due packet in fixture order. Late polls preserve each packet's scheduled offset
+and never skip or reorder data. Empty datagrams remain real deliveries.
+
+The host controls clock sampling and wakeups. Construction, polling, cloning
+and `rewind` allocate nothing and perform no I/O or sleeping. Existing
+`DatagramBatch` count/byte budgets still apply. `next_offset` supports scheduling
+and `last_elapsed` exposes the last successful poll's clock anchor.
+
+`TimedDatagramReplayError` reports mismatched schedule lengths, reversed
+schedule offsets, clock regression, or an undersized receive buffer. Rejected
+polls preserve the entire destination, packet cursor and clock anchor; a failed
+late delivery can therefore be retried at an earlier elapsed sample valid
+against the prior successful anchor. Successful waits and EOF record the clock
+sample. EOF is stable for nondecreasing samples. `rewind` resets both cursor and
+clock anchor; reset downstream channel/book state separately for a fresh run.
+Clones keep independent cursor/clock state over the same immutable fixtures.
+
+This Rust-only timing slice does not load capture files, interpret timestamps
+from file formats, replay stream/WebSocket chunks, or establish certification
+readiness. See the public type's runnable example and
+`tests/timed_datagram_replay.rs` for punctual/late CME fault replay, burst/empty
+packets, atomic failures, rewind and maximum-duration boundaries.
+
 ## Adapter Authoring Checklist
 
 - normalize every provider event into `BookUpdate` or `TradePrint`

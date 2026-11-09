@@ -6,6 +6,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added allocation-free `TimedDatagramFixtureReplay` with caller-supplied
+  elapsed-time scheduling, equal-offset bursts, explicit waits/delivery/EOF,
+  and independent rewind/clone state. Clock or buffer errors preserve packet
+  position, destination bytes and the last successful clock sample. Capture
+  files and host scheduling remain separate. See
+  `crates/of_adapters/tests/timed_datagram_replay.rs`.
 - Added optional `ItchRegShoTable` observations for ITCH `Y` messages, with copied
   per-locate symbols, headers, sequences, and typed/unknown action codes.
   Admission is allocation-free after construction; malformed, stale,
