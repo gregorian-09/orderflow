@@ -1,12 +1,12 @@
 //! Owned bounded payload retention paired with one ITCH recovery generation.
 
-use std::{error::Error, fmt};
+use std::{error::Error, fmt, time::Instant};
 
 use crate::itch::{decode_itch5, ItchDecodeError};
 use crate::{
     ItchGlimpseOrderSnapshot, ItchGlimpseSnapshotError, ItchOrderBookRecovery,
-    ItchOrderBookRecoveryDecision, ItchOrderBookRecoveryError, RecoveryDecision, RecoveryError,
-    RecoveryState, SequenceDomain,
+    ItchOrderBookRecoveryDecision, ItchOrderBookRecoveryError, RecoveryDeadline,
+    RecoveryDeadlineError, RecoveryDecision, RecoveryError, RecoveryState, SequenceDomain,
 };
 
 mod storage;
@@ -40,6 +40,10 @@ pub enum ItchBufferedRecoveryError {
     Recovery(ItchOrderBookRecoveryError),
     /// GLIMPSE installation failed without changing captured entries.
     Snapshot(ItchGlimpseSnapshotError),
+    /// A host-supplied recovery deadline expired or received an invalid clock sample.
+    Deadline(RecoveryDeadlineError),
+    /// A deadline check cannot restart a failed recovery generation.
+    RecoveryAlreadyFailed,
     /// New input cannot be admitted during replay.
     ReplayInProgress,
     /// Replay requires an installed snapshot in `Replaying` state.
@@ -66,6 +70,8 @@ impl fmt::Display for ItchBufferedRecoveryError {
             Self::Decode(error) => write!(f, "ITCH capture decode failed: {error}"),
             Self::Recovery(error) => write!(f, "ITCH buffered recovery failed: {error}"),
             Self::Snapshot(error) => write!(f, "ITCH buffered snapshot failed: {error}"),
+            Self::Deadline(error) => write!(f, "ITCH buffered recovery deadline failed: {error}"),
+            Self::RecoveryAlreadyFailed => f.write_str("ITCH recovery has failed; reset required"),
             Self::ReplayInProgress => f.write_str("ITCH capture is paused during replay"),
             Self::ReplayNotActive { state } => write!(f, "ITCH replay is not active in {state:?}"),
             Self::ReplayNotContiguous { expected, received } => write!(f, "ITCH replay sequence {received} is not contiguous with expected {expected:?}"),
@@ -79,6 +85,7 @@ impl Error for ItchBufferedRecoveryError {
             Self::Decode(error) => Some(error),
             Self::Recovery(error) => Some(error),
             Self::Snapshot(error) => Some(error),
+            Self::Deadline(error) => Some(error),
             _ => None,
         }
     }
@@ -117,7 +124,7 @@ pub enum ItchBufferedReplayDecision {
 /// captured entries, book, pending count, and sequence, but closes readiness
 /// as `Failed` until reset. Reset clears the book and queue together.
 ///
-/// The host owns transport, snapshot provenance/metadata, deadlines, and
+/// The host owns transport, snapshot provenance/metadata, deadline scheduling, and
 /// publication. This type cannot request missing messages or repair a replay
 /// gap. Storage is reused without securely erasing old bytes.
 ///
@@ -322,6 +329,46 @@ impl ItchBufferedOrderBookRecovery {
         };
         self.payloads.release_front();
         Ok(Some(outcome))
+    }
+
+    /// Enforces a host-owned deadline during snapshot collection or replay.
+    ///
+    /// Checks `AwaitingSnapshot`, `GapDetected`, and `Replaying`; live state is
+    /// a no-op. Expiry closes readiness as `Failed` without changing the book,
+    /// sequence, queue, or pending count. Reset is required before a new attempt.
+    /// The supplied deadline is immutable and must belong to this attempt.
+    ///
+    /// This is opt-in and performs no automatic scheduling. The host must call
+    /// it regularly, including while the feed is idle and immediately before
+    /// [`Self::complete_replay`]. Neither messages nor replay progress extend
+    /// the budget. A successful check is not itself a readiness assertion.
+    ///
+    /// # Errors
+    /// Returns [`ItchBufferedRecoveryError::Deadline`] on expiry or a sample
+    /// preceding the deadline start. Invalid clock samples leave all state
+    /// unchanged. Returns [`ItchBufferedRecoveryError::RecoveryAlreadyFailed`]
+    /// for failed recovery without checking the clock or reopening readiness.
+    pub fn check_recovery_deadline(
+        &mut self,
+        deadline: &RecoveryDeadline,
+        now: Instant,
+    ) -> Result<(), ItchBufferedRecoveryError> {
+        match self.recovery.state() {
+            RecoveryState::Live => return Ok(()),
+            RecoveryState::Failed => return Err(ItchBufferedRecoveryError::RecoveryAlreadyFailed),
+            RecoveryState::AwaitingSnapshot
+            | RecoveryState::GapDetected
+            | RecoveryState::Replaying => {}
+        }
+        match deadline.check(now) {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                if matches!(error, RecoveryDeadlineError::Expired { .. }) {
+                    self.recovery.fail_recovery();
+                }
+                Err(ItchBufferedRecoveryError::Deadline(error))
+            }
+        }
     }
 
     /// Opens live readiness after every retained entry has been accounted for.

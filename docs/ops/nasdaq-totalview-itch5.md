@@ -407,6 +407,15 @@ preserves prior data but sets readiness to `Failed`; reset both book and capture
 before a new recovery generation. This is an optional owned recovery boundary,
 not storage inside the MoldUDP64 profile or a multicast recovery service.
 
+To bound an attempt's duration, create one `RecoveryDeadline` at the start of
+snapshot/gap recovery and pass it unchanged to `check_recovery_deadline` in the
+host loop, including idle polls and immediately before `complete_replay`.
+The fixed budget includes snapshot collection and replay; progress does not
+extend it. Expiry closes readiness while retaining book and payload diagnostics.
+Reset after failure and create a fresh deadline for the next attempt. Live
+checks are no-ops, and failed-state checks cannot reopen readiness. These are
+explicit checks, not a timer thread, socket timeout, or transport cancellation.
+
 Recommended recovery orchestration:
 
 1. Close readiness and choose a recovery generation. Prevent consumers from

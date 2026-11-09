@@ -93,6 +93,7 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
   `ItchGlimpseSnapshotError`
 - Optional owned ITCH recovery storage: `ItchBufferedOrderBookRecovery`,
   `ItchBufferedRecoveryError`, `ItchBufferedReplayDecision`
+- Host-owned monotonic recovery budgets: `RecoveryDeadline`, `RecoveryDeadlineError`
 - Optional Nasdaq directory: `ItchStockLocateDirectory`, `ItchInstrument`,
   `ItchDirectoryError`
 - Optional Nasdaq order state: `ItchOrderBook`, `ItchOrder`,
@@ -488,6 +489,7 @@ Public types:
 - `ItchGlimpseOrderSnapshot`, `ItchGlimpseSnapshotError`
 - `ItchBufferedOrderBookRecovery`, `ItchBufferedRecoveryError`,
   `ItchBufferedReplayDecision`
+- `RecoveryDeadline`, `RecoveryDeadlineError`
 - `ItchSystemEvent`, `ItchStockDirectory`, `ItchStockTradingAction`
 - `ItchRegShoRestriction`, `ItchMarketParticipantPosition`
 - `ItchMwcbDeclineLevel`, `ItchMwcbStatus`
@@ -622,6 +624,8 @@ Public functions and methods:
   `retained_bytes`, `max_retained_messages`, `max_retained_bytes`, `front`,
   `mark_live`, `observe_payload`, `request_snapshot`, `install_snapshot`,
   `replay_next`, `complete_replay`, `reset`
+- `ItchBufferedOrderBookRecovery::check_recovery_deadline`
+- `RecoveryDeadline::new`, `started_at`, `timeout`, `check`
 - `ItchInstrument::stock`, `ItchInstrument::symbol`,
   `ItchInstrument::issue_sub_type`
 - `ItchStockLocateDirectory::new`, `capacity`, `len`, `is_empty`, `get`,
@@ -2485,9 +2489,33 @@ open readiness after all retained entries are accounted for.
 The wrapper exposes only an immutable coordinator reference, preventing a host
 from accidentally advancing pending counts independently of owned payloads.
 It does not sort packets, repair missing messages, manage credentials or
-transport, impose recovery deadlines, or certify snapshot provenance. See
+transport, schedule deadline checks, or certify snapshot provenance. See
 `tests/itch_buffered_recovery.rs` for the gap-to-live workflow, duplicate handling,
 independent capacity failures, replay retry, and reset/reuse scenarios.
+
+### Recovery deadlines
+
+`RecoveryDeadline` is an immutable monotonic start plus a positive duration
+budget. Hosts supply `Instant` samples explicitly; checks do not sleep,
+allocate, or extend the budget on traffic, snapshots, or replay progress.
+Expiry includes the exact duration boundary. A sample before the start is a
+typed clock error, and even `Duration::MAX` needs no absolute end-time addition.
+
+For owned ITCH recovery, call `check_recovery_deadline(&deadline, now)` during
+`AwaitingSnapshot`, `GapDetected`, and `Replaying`. Expiry preserves the book,
+sequence, payload queue, and pending count but closes readiness as `Failed`.
+Invalid clock samples leave all state unchanged. Checks in `Live` do nothing;
+checks in `Failed` return `RecoveryAlreadyFailed` and cannot restart recovery.
+Reset after failure and use a fresh deadline for the new attempt. A later gap
+after successful recovery also needs its own new deadline.
+
+This is explicit enforcement, with no timer task or automatic checks inside
+admission or replay. Use one unchanged deadline throughout an attempt, check
+regularly even while idle, and check immediately before `complete_replay`.
+Otherwise a stalled host loop cannot detect expiry or prevent late completion.
+Host transport cancellation, retry budgets, and publication policy remain
+separate. See `tests/recovery_deadline.rs` for injected-time coverage without
+sleeps and for timeout diagnostics across snapshot collection and replay.
 
 ```rust,ignore
 use of_adapters::itch::{

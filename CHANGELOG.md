@@ -6,6 +6,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added immutable `RecoveryDeadline` and opt-in
+  `ItchBufferedOrderBookRecovery::check_recovery_deadline` for monotonic recovery
+  time budgets. Expiry closes readiness while preserving the book, sequence,
+  queue, and pending count; invalid clock samples preserve all state. Hosts
+  explicitly schedule checks. See `tests/recovery_deadline.rs` for evidence.
 - Added `ItchBufferedOrderBookRecovery` behind `nasdaq_itch` with preallocated
   message-count and payload-byte budgets, owned incremental capture, sealed
   GLIMPSE installation, and checked FIFO replay/discard. Entries leave storage

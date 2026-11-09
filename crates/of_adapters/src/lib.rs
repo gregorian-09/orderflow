@@ -75,6 +75,7 @@ mod profile;
 mod profile_conformance_matrix;
 #[path = "recovery.rs"]
 mod recovery;
+mod recovery_deadline;
 #[path = "replay_transcript.rs"]
 mod replay_transcript;
 #[path = "rest_snapshot.rs"]
@@ -141,6 +142,7 @@ pub use mock::*;
 pub use normalization::*;
 pub use profile::*;
 pub use recovery::*;
+pub use recovery_deadline::*;
 pub use replay_transcript::*;
 pub use rest_snapshot::*;
 pub use sbe::*;
