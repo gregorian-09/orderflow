@@ -1,6 +1,11 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+mod depth;
+mod reconciled;
+pub use depth::BinanceDepthError;
+use reconciled::ReconciledDepth;
+
 use of_core::{BookAction, BookUpdate, Side, SymbolId, TradePrint};
 
 use crate::{
@@ -133,6 +138,7 @@ pub struct BinanceAdapter {
     last_error: Option<String>,
     subscribed: HashMap<SymbolId, u16>,
     depth_state: HashMap<SymbolId, BinanceDepthState>,
+    reconciled_depth: Option<ReconciledDepth>,
     queue: VecDeque<RawEvent>,
     max_queue_depth: usize,
     raw_capture_capacity: usize,
@@ -181,6 +187,7 @@ impl BinanceAdapter {
             last_error: None,
             subscribed: HashMap::new(),
             depth_state: HashMap::new(),
+            reconciled_depth: None,
             queue: VecDeque::new(),
             max_queue_depth: 0,
             raw_capture_capacity: 0,
@@ -373,7 +380,8 @@ impl BinanceAdapter {
     }
 
     fn push_event(&mut self, event: RawEvent) -> bool {
-        if self.max_queue_depth != 0 && self.queue.len() >= self.max_queue_depth {
+        let bound = self.effective_event_capacity();
+        if bound != 0 && self.queue.len() >= bound {
             self.dropped_events = self.dropped_events.saturating_add(1);
             self.backpressure_events = self.backpressure_events.saturating_add(1);
             self.degraded = true;
@@ -419,7 +427,9 @@ impl BinanceAdapter {
     }
 
     fn process_raw_message(&mut self, msg: &str, ts_recv_ns: u64) {
-        self.capture_raw_message(msg);
+        if self.reconciled_payload_fits(msg) {
+            self.capture_raw_message(msg);
+        }
         let parse_started = Instant::now();
         self.parse_live_message(msg, ts_recv_ns);
         self.record_parse_latency(parse_started.elapsed());
@@ -508,6 +518,9 @@ impl BinanceAdapter {
     fn parse_live_message(&mut self, msg: &str, ts_recv_ns: u64) {
         self.last_message_at = Some(Instant::now());
         self.messages_received = self.messages_received.saturating_add(1);
+        if self.reconciled_depth.is_some() && self.process_reconciled_message(msg, ts_recv_ns) {
+            return;
+        }
         let payload = extract_data_object(msg).unwrap_or(msg);
         if payload.contains("\"result\":null") || payload.contains("\"type\":\"subscribed\"") {
             self.healthy_since.get_or_insert_with(Instant::now);
@@ -686,6 +699,7 @@ impl BinanceAdapter {
         self.websocket_policy.connected(Instant::now());
         let existing = self.subscribed_symbols();
         self.depth_state.clear();
+        self.invalidate_depth_reconciliation();
         if let Err(err) =
             self.send_binance_subscriptions(&existing, "SUBSCRIBE", BinanceStreamChange::Reserve)
         {
@@ -712,6 +726,7 @@ impl BinanceAdapter {
             .or(self.last_message_at)
             .unwrap_or(now);
         if now.duration_since(last) > Duration::from_secs(15) {
+            self.invalidate_depth_reconciliation();
             self.connected = false;
             self.websocket_policy.disconnected();
             self.degraded = true;
@@ -729,6 +744,7 @@ impl BinanceAdapter {
         }
         let now = Instant::now();
         if self.websocket_policy.rotation_due(now) {
+            self.invalidate_depth_reconciliation();
             self.connected = false;
             self.websocket_policy.disconnected();
             self.degraded = true;
@@ -741,6 +757,9 @@ impl BinanceAdapter {
     }
 
     fn maybe_clear_degraded(&mut self) {
+        if !self.reconciled_books_ready() {
+            return;
+        }
         if !self.degraded || !self.connected {
             return;
         }
@@ -755,6 +774,7 @@ impl BinanceAdapter {
 
 impl MarketDataAdapter for BinanceAdapter {
     fn connect(&mut self) -> AdapterResult<()> {
+        self.invalidate_depth_reconciliation();
         self.degraded = false;
         self.last_error = None;
         self.next_reconnect_at = None;
@@ -798,7 +818,9 @@ impl MarketDataAdapter for BinanceAdapter {
         if !self.connected {
             return Err(AdapterError::Disconnected);
         }
+        self.validate_reconciled_subscription(&req)?;
         if req.depth_levels == 0 {
+            let cleared = self.reconciled_unsubscribe_events(&req.symbol)?;
             let was_subscribed = self.subscribed.contains_key(&req.symbol);
             if was_subscribed {
                 self.send_binance_unsubscribe(&req.symbol)?;
@@ -807,6 +829,8 @@ impl MarketDataAdapter for BinanceAdapter {
             }
             self.subscribed.remove(&req.symbol);
             self.depth_state.remove(&req.symbol);
+            self.remove_reconciled_book(&req.symbol);
+            self.publish_unsubscribe_events(cleared);
             return Ok(());
         }
 
@@ -814,6 +838,10 @@ impl MarketDataAdapter for BinanceAdapter {
         if self.is_mock_mode() {
             self.subscribed.insert(req.symbol.clone(), req.depth_levels);
             self.depth_state.remove(&req.symbol);
+            self.invalidate_reconciled_book(&req.symbol);
+            if self.reconciled_depth.is_some() {
+                return Ok(());
+            }
             self.synth_trade(&req.symbol);
             return Ok(());
         }
@@ -825,6 +853,7 @@ impl MarketDataAdapter for BinanceAdapter {
         }
         self.subscribed.insert(req.symbol.clone(), req.depth_levels);
         self.depth_state.remove(&req.symbol);
+        self.invalidate_reconciled_book(&req.symbol);
         Ok(())
     }
 
@@ -832,6 +861,7 @@ impl MarketDataAdapter for BinanceAdapter {
         if !self.connected {
             return Err(AdapterError::Disconnected);
         }
+        let cleared = self.reconciled_unsubscribe_events(&symbol)?;
         let was_subscribed = self.subscribed.contains_key(&symbol);
         if was_subscribed {
             self.send_binance_unsubscribe(&symbol)?;
@@ -840,6 +870,8 @@ impl MarketDataAdapter for BinanceAdapter {
         }
         self.subscribed.remove(&symbol);
         self.depth_state.remove(&symbol);
+        self.remove_reconciled_book(&symbol);
+        self.publish_unsubscribe_events(cleared);
         Ok(())
     }
 
@@ -852,9 +884,11 @@ impl MarketDataAdapter for BinanceAdapter {
         }
 
         if self.is_mock_mode() {
-            let symbols: Vec<SymbolId> = self.subscribed.keys().cloned().collect();
-            for s in symbols {
-                self.synth_trade(&s);
+            if self.reconciled_depth.is_none() {
+                let symbols: Vec<SymbolId> = self.subscribed.keys().cloned().collect();
+                for s in symbols {
+                    self.synth_trade(&s);
+                }
             }
             self.last_market_data_at = Some(Instant::now());
         } else {
@@ -879,6 +913,7 @@ impl MarketDataAdapter for BinanceAdapter {
                         Ok(Some(msg)) => inbound.push(msg),
                         Ok(None) => break,
                         Err(e) => {
+                            self.invalidate_depth_reconciliation();
                             self.connected = false;
                             self.websocket_policy.disconnected();
                             self.degraded = true;
@@ -966,7 +1001,7 @@ impl MarketDataAdapter for BinanceAdapter {
                 self.out_of_order_depth_updates,
                 self.gap_count,
                 self.snapshot_rebuild_count,
-                self.max_queue_depth
+                self.effective_event_capacity()
             )),
         }
     }
@@ -1010,7 +1045,7 @@ impl MarketDataAdapter for BinanceAdapter {
             .with_subscribed_symbols(self.subscribed.keys().cloned())
             .with_queue(
                 self.queue.len(),
-                (self.max_queue_depth > 0).then_some(self.max_queue_depth),
+                (self.effective_event_capacity() > 0).then_some(self.effective_event_capacity()),
             )
             .with_loss_counters(self.dropped_events, self.gap_count)
             .with_stale(stale)
@@ -1472,6 +1507,51 @@ mod tests {
         assert!(protocol.contains("normalization_latency_samples=2"));
         assert!(protocol.contains("normalization_latency_avg_ns="));
         assert!(protocol.contains("normalization_latency_max_ns="));
+    }
+
+    #[test]
+    fn reconciled_live_poll_publishes_sparse_ranks_and_invalidates_on_disconnect() {
+        let mut adapter = BinanceAdapter::from_config(&cfg("ws://test.live/ws")).unwrap();
+        adapter.configure_depth_reconciliation(3, 4096, 16).unwrap();
+        adapter.connect().unwrap();
+        let symbol = SymbolId {
+            venue: "BINANCE".into(),
+            symbol: "BTCUSDT".into(),
+        };
+        adapter
+            .subscribe(SubscribeReq {
+                symbol: symbol.clone(),
+                depth_levels: 2,
+            })
+            .unwrap();
+        adapter.install_depth_snapshot(&symbol,
+            r#"{"lastUpdateId":10,"bids":[["99","1"],["98","1"],["97","1"]],"asks":[["101","1"]]}"#, 1).unwrap();
+        let mut out = Vec::new();
+        adapter.poll(&mut out).unwrap();
+        out.clear();
+        if let BinanceTransport::Live(ws) = &mut adapter.transport {
+            ws.inject_text(r#"{"stream":"btcusdt@depth","data":{"e":"depthUpdate","s":"BTCUSDT","E":1,"U":11,"u":11,"b":[["99","0"]],"a":[]}}"#);
+        }
+        adapter.poll(&mut out).unwrap();
+        assert_eq!(out.len(), 2);
+        for (event, (level, price)) in out.iter().zip([(0, 98_000_000), (1, 97_000_000)]) {
+            let RawEvent::Book(book) = event else {
+                panic!("expected book event")
+            };
+            assert_eq!((book.level, book.price, book.size), (level, price, 1000));
+            assert_eq!(book.ts_exchange_ns, 1_000_000);
+            assert!(book.ts_recv_ns > 0);
+        }
+        assert!(adapter.depth_reconciliation_ready(&symbol));
+        let accepted = adapter.reconciled_depth_snapshot(&symbol);
+        if let BinanceTransport::Live(ws) = &mut adapter.transport {
+            ws.force_disconnect();
+        }
+        out.clear();
+        assert!(adapter.poll(&mut out).is_err());
+        assert!(out.is_empty());
+        assert!(!adapter.depth_reconciliation_ready(&symbol));
+        assert_eq!(adapter.reconciled_depth_snapshot(&symbol), accepted);
     }
 
     #[test]

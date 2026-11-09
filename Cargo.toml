@@ -27,6 +27,8 @@ repository = "https://github.com/gregorian-09/orderflow"
 homepage = "https://github.com/gregorian-09/orderflow"
 
 [workspace.dependencies]
+serde = "1.0"
+serde_json = "1.0"
 native-tls = "0.2.18"
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake", "native-tls"] }
 

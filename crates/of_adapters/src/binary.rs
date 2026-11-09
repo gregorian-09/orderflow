@@ -251,7 +251,7 @@ mod tests {
     #[test]
     fn zero_length_reads_are_valid_at_end_of_frame() {
         let mut cursor = ByteCursor::new(&[]);
-        assert_eq!(cursor.read_bytes(0).unwrap(), &[]);
+        assert!(cursor.read_bytes(0).unwrap().is_empty());
         assert!(cursor.is_empty());
     }
 }

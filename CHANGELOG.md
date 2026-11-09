@@ -12,6 +12,14 @@ and this project follows [Semantic Versioning](https://semver.org/).
   position, destination bytes and the last successful clock sample. Capture
   files and host scheduling remain separate. See
   `crates/of_adapters/tests/timed_datagram_replay.rs`.
+- Added opt-in bounded Binance Spot price-keyed depth reconciliation with
+  strict snapshot/delta JSON decoding, explicit local readiness, and atomic
+  normalized rank batches. Sparse updates preserve other prices; deletion,
+  rank promotion, snapshot replacement, subscription depth changes and
+  unsubscribe reconcile consumer levels. Errors preserve accepted books,
+  sequences and pending events; stream errors require fresh snapshots.
+  Existing defaults remain compatible. REST fetching and pre-snapshot live
+  buffering remain host-owned. See `crates/of_adapters/tests/binance_depth.rs`.
 - Added optional `ItchRegShoTable` observations for ITCH `Y` messages, with copied
   per-locate symbols, headers, sequences, and typed/unknown action codes.
   Admission is allocation-free after construction; malformed, stale,

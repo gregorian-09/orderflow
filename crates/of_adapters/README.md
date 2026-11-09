@@ -3842,6 +3842,60 @@ Current provider notes:
     normalization latency samples/avg/max, and a redacted endpoint with URL
     userinfo/query/fragment removed
 
+### Opt-in Binance Spot depth reconciliation
+
+With `binance` enabled, `binance::BinanceAdapter` exposes:
+
+- `configure_depth_reconciliation(level_capacity, payload_capacity, event_capacity)`
+- `install_depth_snapshot(symbol, payload, ts_recv_ns)`
+- `reconcile_depth_message(payload, ts_recv_ns)`
+- `depth_reconciliation_ready(symbol)` and `reconciled_depth_snapshot(symbol)`
+- `binance::BinanceDepthError`, a typed non-exhaustive rejection enum
+
+Configure before connecting. This mode stores bids and asks by price and uses
+the [Binance Spot local-book update procedure](https://github.com/binance/binance-spot-api-docs/blob/master/web-socket-streams.md#how-to-manage-a-local-order-book-correctly).
+Supply a REST depth response for each subscribed symbol, then feed contiguous
+raw or combined `depthUpdate` messages. Live input and `replay_raw_messages`
+route through the same reconciler. Sparse changes preserve untouched prices;
+zero quantities remove a price, and changed ranks or obsolete trailing ranks
+become ordinary `BookUpdate` upserts/deletes. Hidden retained prices can move
+into the published subscription depth. Unsubscribe queues all published-rank
+deletions atomically; if they cannot fit, the subscription remains active.
+Resubscribe invalidates readiness and the next snapshot reconciles the old
+published ranks, including depth reductions.
+
+Limits cover retained prices per side, JSON bytes before decoding, pending
+normalized events, and the existing WebSocket stream/subscription budget.
+Each delta permits at most twice the retained-price capacity in changes per
+side. Overflow rejects the entire candidate; levels are not silently pruned.
+JSON decoding and candidate book preparation allocate within these limits.
+Duplicate prices within a payload, crossed/locked candidate books, malformed
+fields, gaps and insufficient event capacity preserve accepted book contents,
+sequence and already queued events. Stream rejection invalidates readiness
+until a fresh snapshot; snapshot rejection preserves prior readiness as well.
+Atomic publication here means whole-batch queue admission. The existing
+`RawEvent` contract carries individual level mutations rather than transaction
+markers; consumers still own their processing/publication barrier and readiness
+policy.
+
+Prices retain the existing six decimal places, quantities three; nonzero excess
+precision is rejected. Only millisecond Spot endpoints are supported in this
+mode (`timeUnit` overrides are rejected). REST snapshots have no exchange
+timestamp, so their projected events use zero and the supplied receive time.
+A snapshot alone is not synchronized: readiness requires a subsequent bridging
+delta, and disconnect, rotation, timeout or resubscribe invalidate it. The copied
+snapshot accessor remains available for diagnostics after failure.
+
+The host still owns REST fetching, pre-snapshot buffering and replay scheduling;
+this mode does not implement the complete bootstrap/recovery service. Snapshot
+coverage is finite, so unchanged prices outside the supplied snapshot remain
+unknown. Check local readiness separately from connectivity, freshness and
+trading permission. Existing adapter behavior is preserved unless configured;
+in reconciled mock mode, supplied messages replace synthetic events.
+See `tests/binance_depth.rs` for independent price-map/consumer comparisons,
+atomic rejection and lifecycle evidence, and the injected live-poll test in
+`binance.rs` for transport-to-projection routing.
+
 ## Trait Contract
 
 [`MarketDataAdapter`] is intentionally small, but each method has a specific contract:
