@@ -6,6 +6,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added allocation-free `ItchSystemEventTracker` observations behind
+  `nasdaq_itch`, with typed daily event codes, unknown-byte preservation,
+  zero-locate validation, and atomic sequence/repeat rejection. Session reset,
+  readiness, and trading permission remain host-owned. Integration evidence:
+  `tests/itch_system_event.rs`.
 - Added the optional `ItchTradingActionTable` with copied per-locate state,
   reasons, symbols, headers, and application sequences. Known states are typed,
   unknown bytes are preserved, repeats are idempotent, and stale/conflicting

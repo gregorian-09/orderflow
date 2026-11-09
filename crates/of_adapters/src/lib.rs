@@ -62,6 +62,8 @@ pub mod itch_recovery;
 #[cfg(feature = "nasdaq_itch")]
 pub mod itch_soupbintcp;
 #[cfg(feature = "nasdaq_itch")]
+mod itch_system_event;
+#[cfg(feature = "nasdaq_itch")]
 mod itch_trading_action;
 #[path = "message_policy.rs"]
 mod message_policy;
@@ -139,6 +141,8 @@ pub use itch_projection::*;
 pub use itch_recovery::*;
 #[cfg(feature = "nasdaq_itch")]
 pub use itch_soupbintcp::*;
+#[cfg(feature = "nasdaq_itch")]
+pub use itch_system_event::*;
 #[cfg(feature = "nasdaq_itch")]
 pub use itch_trading_action::*;
 pub use message_policy::*;

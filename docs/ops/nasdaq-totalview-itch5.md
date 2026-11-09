@@ -521,6 +521,21 @@ mapping is reviewed. Nasdaq's 2026 `Z` IPO-flag addition demonstrates why a
 consumer should not close an enum over values that may be extended by a future
 notice.
 
+### System Event observations
+
+`ItchSystemEventTracker` retains the latest admitted `S` observation under the
+pinned specification's section 4.1. It requires locate zero, preserves unknown
+event bytes, and validates sequence ordering without mutating accepted evidence
+on error. Supply the application's feed sequence rather than a separate count
+of System Event messages. Intervening non-System-Event messages may create gaps
+between observations.
+
+The observer permits late joins; it does not certify a full daily event history
+or infer trading permissions. Start/end markers do not reset books, security
+trading actions, or readiness. Explicitly reset the tracker when changing
+session/recovery generations. In particular, the `C` application event is not
+a MoldUDP64 end-of-session control packet or a SoupBinTCP transport close.
+
 ### Displayed orders are not the whole market
 
 The bounded ITCH table tracks the supported displayed order lifecycle by

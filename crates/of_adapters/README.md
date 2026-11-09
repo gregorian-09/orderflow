@@ -99,6 +99,9 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
 - Optional trading-action observations: `ItchTradingActionTable`,
   `ItchTradingActionObservation`, `ItchTradingActionUpdate`, `ItchTradingState`,
   `ItchTradingActionError`
+- Optional System Event observations: `ItchSystemEventTracker`,
+  `ItchSystemEventObservation`, `ItchSystemEventKind`, `ItchSystemEventUpdate`,
+  `ItchSystemEventError`
 - Optional Nasdaq order state: `ItchOrderBook`, `ItchOrder`,
   `ItchOrderBookUpdate`, `ItchOrderBookTransition`, `ItchOrderBookError`,
   `ItchOrderBookSnapshot`, and `ItchOrderBookSnapshotError`
@@ -492,6 +495,8 @@ Public types:
 - `ItchGlimpseOrderSnapshot`, `ItchGlimpseSnapshotError`
 - `ItchTradingActionTable`, `ItchTradingActionObservation`, `ItchTradingState`,
   `ItchTradingActionUpdate`, `ItchTradingActionError`
+- `ItchSystemEventTracker`, `ItchSystemEventObservation`, `ItchSystemEventKind`,
+  `ItchSystemEventUpdate`, `ItchSystemEventError`
 - `ItchBufferedOrderBookRecovery`, `ItchBufferedRecoveryError`,
   `ItchBufferedReplayDecision`
 - `RecoveryDeadline`, `RecoveryDeadlineError`
@@ -627,6 +632,9 @@ Public functions and methods:
 - `ItchTradingActionObservation::header`, `sequence`, `stock`, `state`, `reserved`, `reason`
 - `ItchTradingActionTable::new`, `capacity`, `len`, `is_empty`, `get`,
   `observe_payload`, `observe`, `reset`
+- `ItchSystemEventKind::from_byte`, `as_byte`
+- `ItchSystemEventObservation::header`, `sequence`, `kind`
+- `ItchSystemEventTracker::new`, `last`, `observe_payload`, `observe`, `reset`
 - `decode_glimpse5`
 - `ItchGlimpseOrderSnapshot::new`, `capacity`, `len`, `is_empty`,
   `snapshot_sequence`, `push_payload`, `install_into`, `reset`
@@ -1592,6 +1600,30 @@ observation error affects publication and recovery. Existing profile control
 events are unchanged. See `tests/itch_trading_action_state.rs` for fragmented
 SoupBinTCP admission, state transitions, unknown bytes, atomic rejections, and
 day/sequence boundary coverage.
+
+### Session-wide System Event observations
+
+`ItchSystemEventTracker` keeps one copied observation for an admitted `S`
+application message. The [pinned specification, section 4.1](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHSpecification_5.0.pdf)
+defines the six daily event codes and requires stock locate zero. Known codes
+are typed; other raw bytes remain `Unknown(raw)` and replace the previous
+observation without inventing a phase. An unseen session returns `None`.
+Construction, observation, and reset allocate no memory.
+
+Supply application sequences from one admitted feed domain. Ordering uses
+those sequences, not exchange timestamps. Exact sequence/header/code repeats
+are idempotent; stale or conflicting repeats, wrong message types, and nonzero
+locates return errors without changing accepted evidence. The tracker allows
+late joins and gaps containing unrelated messages. It does not validate a
+complete daily phase progression or prove transport continuity.
+
+Start/end events are observations, not automatic resets or readiness gates.
+A restarted sequence requires explicit `reset`; even an `O` marker cannot
+bypass sequence ordering. Hosts still coordinate book and trading-action-table
+reset, freshness, metadata recovery, and publication. A System Event `C` does
+not itself clear the profile's displayed orders or end its transport session.
+See `tests/itch_system_event.rs` for owned observations, all raw code values,
+atomic rejection, sequence boundaries, and MoldUDP64 integration.
 
 ### Day-scoped stock-locate directory
 
