@@ -222,9 +222,7 @@ impl ItchStockLocateDirectory {
 
     /// Clears all mappings without changing the fixed allocation.
     pub fn reset(&mut self) {
-        for entry in &mut self.entries {
-            *entry = None;
-        }
+        self.entries.fill(None);
         self.known_count = 0;
     }
 }

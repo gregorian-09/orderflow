@@ -745,9 +745,7 @@ impl ItchOrderBook {
 
     /// Clears all orders while retaining the fixed table allocation.
     pub fn reset(&mut self) {
-        for slot in &mut self.slots {
-            *slot = OrderSlot::Empty;
-        }
+        self.slots.fill(OrderSlot::Empty);
         self.active_count = 0;
     }
 

@@ -955,10 +955,7 @@ mod tests {
 
     #[test]
     fn every_known_message_type_decodes_at_its_pinned_length() {
-        let message_types = [
-            b'S', b'R', b'H', b'Y', b'L', b'V', b'W', b'K', b'A', b'F', b'E', b'C', b'X', b'D',
-            b'U', b'P', b'Q', b'B', b'I', b'N',
-        ];
+        let message_types = *b"SRHYLVWKAFECXDUPQBIN";
         for message_type in message_types {
             let kind = ItchMessageType::from_byte(message_type).expect("known type");
             let mut frame = vec![b' '; kind.expected_length()];
