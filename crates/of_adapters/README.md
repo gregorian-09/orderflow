@@ -623,7 +623,7 @@ Public functions and methods:
 - `ItchOrderBookRecovery::new`, `state`, `domain`, `last_sequence`,
   `next_expected`, `max_buffered_incrementals`, `buffered_incrementals`,
   `recovery`, `order_book`, `mark_live`, `request_snapshot`,
-  `install_snapshot`, `observe_message`, `complete_replay`, `reset`
+  `install_snapshot`, `observe_message`, `discard_replayed`, `complete_replay`, `reset`
 - `ItchOrderBookRecoveryDecision::is_applied`
 - `ItchProjectedSymbol::symbol`
 - `ItchEventProjector::new`, `project_message`
@@ -2406,6 +2406,23 @@ The coordinator does not request GLIMPSE, open SoupBinTCP or MoldUDP64
 transports, store credentials, retain a replay queue, or choose a TLS policy.
 Those responsibilities stay with the adapter host so users can supply their
 own session, certificate, snapshot service, and bounded payload storage.
+
+A snapshot may already cover some retained incrementals. During replay, call
+`discard_replayed(sequence)` for each retained entry at or below the accepted
+boundary instead of applying its book action again. The same rule accounts for
+duplicate entries after an earlier replay update was applied. Each successful
+discard reduces the pending count by one without changing the book, sequence,
+or readiness state. Entries newer than the boundary must still be decoded and
+applied through `observe_message`; an attempted discard returns
+`UncoveredReplaySequence` and leaves all state unchanged. `complete_replay`
+still gates readiness until every retained entry is applied or discarded.
+
+The host must release exactly one not-yet-accounted retained entry after each
+successful discard. The coordinator checks coverage and count; it does not own
+payloads or verify their identity. See `tests/itch_replay_discard.rs` for startup
+and post-gap snapshot overlap, replay duplicates, invalid transitions, and
+maximum-sequence boundary tests. This helper does not add a recovery queue,
+snapshot service, or live-feed certification.
 
 ```rust,ignore
 use of_adapters::itch::{

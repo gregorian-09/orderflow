@@ -27,6 +27,12 @@ pub enum ItchOrderBookRecoveryError {
     Snapshot(ItchOrderBookSnapshotError),
     /// An incremental could not be applied to the displayed-order state.
     OrderBook(ItchOrderBookError),
+    /// A retained incremental is newer than the accepted snapshot/replay
+    /// boundary and must be replayed rather than discarded.
+    UncoveredReplaySequence {
+        /// Sequence the caller attempted to discard.
+        sequence: u64,
+    },
 }
 
 impl fmt::Display for ItchOrderBookRecoveryError {
@@ -36,6 +42,10 @@ impl fmt::Display for ItchOrderBookRecoveryError {
             Self::Recovery(error) => write!(f, "ITCH recovery state transition failed: {error}"),
             Self::Snapshot(error) => write!(f, "ITCH recovery snapshot failed: {error}"),
             Self::OrderBook(error) => write!(f, "ITCH recovery order-book update failed: {error}"),
+            Self::UncoveredReplaySequence { sequence } => write!(
+                f,
+                "ITCH retained sequence {sequence} is not covered by the accepted recovery boundary"
+            ),
         }
     }
 }
@@ -137,7 +147,8 @@ impl ItchOrderBookRecoveryDecision {
 /// snapshot, open a socket, or manage credentials. A host adapter retains those
 /// messages in a bounded queue, performs its venue-specific snapshot operation,
 /// calls [`Self::install_snapshot`], and feeds retained messages back through
-/// [`Self::observe_message`] in sequence order.
+/// [`Self::observe_message`] in sequence order. Entries already represented by
+/// the accepted boundary are accounted for with [`Self::discard_replayed`].
 #[derive(Debug)]
 pub struct ItchOrderBookRecovery {
     recovery: RecoveryController,
@@ -219,6 +230,58 @@ impl ItchOrderBookRecovery {
     /// Completes replay after every caller-retained incremental was applied.
     pub fn complete_replay(&mut self) -> Result<(), ItchOrderBookRecoveryError> {
         self.recovery.complete_replay()?;
+        Ok(())
+    }
+
+    /// Accounts for one retained incremental already covered by accepted state.
+    ///
+    /// After installing a snapshot, discard retained messages at or below
+    /// [`Self::last_sequence`] instead of applying their book actions again.
+    /// This also covers duplicates of an incremental already applied during
+    /// replay. A successful call decrements the replay barrier by one without
+    /// changing the book, sequence boundary, or readiness state. Call
+    /// [`Self::complete_replay`] only after every retained entry is accounted for.
+    ///
+    /// The caller owns payload storage: each call must correspond to one
+    /// not-yet-accounted retained entry, released only after success. This
+    /// method verifies sequence coverage and the pending count, not payload
+    /// provenance or whether a particular entry was previously discarded.
+    /// It performs no allocation, I/O, or callbacks.
+    ///
+    /// # Errors
+    /// Returns [`ItchOrderBookRecoveryError::Recovery`] unless replay is active
+    /// with at least one pending entry. Returns
+    /// [`ItchOrderBookRecoveryError::UncoveredReplaySequence`] if `sequence`
+    /// is beyond the accepted boundary. Every error leaves the book, sequence,
+    /// replay count, and recovery state unchanged.
+    ///
+    /// # Example
+    /// ```
+    /// use of_adapters::itch::decode_itch5;
+    /// use of_adapters::{ItchOrderBookRecovery, RecoveryState, SequenceDomain};
+    /// let mut recovery = ItchOrderBookRecovery::new(SequenceDomain::Channel, 8, 2)?;
+    /// // A system-event message received while waiting for a snapshot.
+    /// let mut wire = [0; 12];
+    /// wire[0] = b'S';
+    /// wire[11] = b'O';
+    /// recovery.observe_message(10, &decode_itch5(&wire)?)?;
+    /// recovery.install_snapshot(10, &[])?;
+    /// recovery.discard_replayed(10)?;
+    /// assert_eq!(recovery.state(), RecoveryState::Replaying);
+    /// recovery.complete_replay()?;
+    /// assert_eq!(recovery.state(), RecoveryState::Live);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn discard_replayed(&mut self, sequence: u64) -> Result<(), ItchOrderBookRecoveryError> {
+        let mut candidate = self.recovery;
+        candidate.discard_replayed()?;
+        if !candidate
+            .last_sequence()
+            .is_some_and(|last| sequence <= last)
+        {
+            return Err(ItchOrderBookRecoveryError::UncoveredReplaySequence { sequence });
+        }
+        self.recovery = candidate;
         Ok(())
     }
 

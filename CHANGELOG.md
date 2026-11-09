@@ -6,6 +6,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added checked `ItchOrderBookRecovery::discard_replayed(sequence)` so hosts can
+  account for retained incrementals already covered by a snapshot or accepted
+  replay boundary. Uncovered sequences and invalid lifecycle operations preserve
+  the book, sequence, pending count, and readiness state. Integration coverage:
+  `tests/itch_replay_discard.rs`.
 - Added non-consuming `validate_end_of_input` checks to the length-prefixed and
   SoupBinTCP framers, with typed truncation errors and relative byte offsets.
   Stream replays can now reject incomplete final frames without losing buffered
