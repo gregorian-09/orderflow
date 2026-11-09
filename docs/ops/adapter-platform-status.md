@@ -1,6 +1,17 @@
 # Adapter platform reconciliation
 
-Audit date: 2026-11-09. Source baseline: `cf87724` on local `main`.
+Audit date: 2026-11-09. Audit source baseline: `cf87724` on local `main`.
+
+Implementation updates: W05's opt-in Binance Spot reconciler is committed in
+`e3d1514`; R14's reusable runtime poll input storage and retention budget are
+committed in `3354181`. Existing default Binance parsing is retained for
+compatibility; its reconciled path must be explicitly configured. The audit
+baseline above remains historical.
+
+Commit `20e9674` adds host-timed bounded datagram replay for T03, with atomic
+clock/cursor/destination failures and punctual/late CME fault integration.
+Capture-file format/loading and recorded-timestamp ingestion remain open, so
+T03 stays partial and package counts are unchanged by that timing slice.
 
 This is the authoritative status ledger for the **adapter-platform design and
 its runtime dependencies**, reconciled against source, test definitions,
@@ -13,14 +24,14 @@ plan in `new_features.md`.
 
 | Status | Work packages |
 | --- | ---: |
-| Complete within its stated component boundary | 48 |
-| Partial: implemented foundation with named missing work | 22 |
+| Complete within its stated component boundary | 50 |
+| Partial: implemented foundation with named missing work | 20 |
 | Not started in the audited surfaces | 4 |
 | External maturity gates | 2 |
 | Deferred expansion | 6 |
 | **Total inventoried** | **82** |
 
-**26 implementation work packages remain** (22 partial + 4 not started).
+**24 implementation work packages remain** (20 partial + 4 not started).
 There are also 2 external maturity gates and 6 deferred expansion packages.
 These are planning units with explicit acceptance boundaries, not estimates of
 atomic commits or equal-sized features. No production-readiness percentage is
@@ -41,8 +52,22 @@ not the whole runtime recovery/shutdown/restore scope.
 
 Source links resolve from this document. Module tests are `#[cfg(test)]` tests
 in the linked source unless a separate integration test is named. Tests were
-inspected for this audit; implementation test suites were **not rerun** for a
-documentation-only reconciliation. No external certification was performed.
+inspected for the original documentation-only audit without rerunning suites.
+The later W05 implementation passed adapter suites with all and
+no default features, strict Clippy, formatting, rustdoc and its API doctest.
+All nine focused tests passed under Miri, including the 200-update independent
+price-map/consumer journey. An injected live-poll/disconnect integration test
+also passed. All 15 pre-existing public Binance signatures and default feature
+settings were checked for preservation; C/binding files were unchanged.
+`cargo-semver-checks` is unavailable, so API compatibility was reviewed manually.
+The earlier W05 all-feature caller compile passed with a pre-existing clock
+`fetch_update` deprecation warning. R14 now applies a local documented allowance
+because `try_update` requires Rust 1.95, above the workspace's Rust 1.88 MSRV;
+clock behavior is unchanged. R14 passed all-feature/no-default-feature runtime
+suites, formatting, rustdoc warnings denied, strict Clippy, and all six focused
+public-API tests under Miri. Polling was split into a child module without
+changing existing method signatures, last-event behavior, or state-hash schema.
+No external certification was performed.
 
 ### Shared foundation
 
@@ -65,6 +90,7 @@ documentation-only reconciliation. No external certification was performed.
 | W01 | Shared bounded WebSocket transport for existing providers | Complete | [websocket.rs](../../crates/of_adapters/src/websocket.rs), [transport.rs](../../crates/of_adapters/src/cqg/transport.rs); loopback handshake/frame/overload tests | Internal synchronous text/binary transport; no public interchangeable transport SDK is implied. |
 | W02 | Binance reconnect, resubscribe, control-rate and lifetime policy | Complete | [websocket_policy.rs](../../crates/of_adapters/src/websocket_policy.rs), [binance.rs](../../crates/of_adapters/src/binance.rs); module tests | Implemented provider policy, not every venue-specific session policy. |
 | W03 | Binance raw JSON capture and deterministic parser replay | Complete | [binance.rs](../../crates/of_adapters/src/binance.rs); fixture_replay_uses_live_parser_with_deterministic_receive_time | In-memory messages; file loading and arrival timing belong to T03. |
+| W05 | Opt-in price-keyed Binance Spot depth reconciliation | Complete | [depth.rs](../../crates/of_adapters/src/binance/depth.rs), [reconciled.rs](../../crates/of_adapters/src/binance/reconciled.rs), [binance_depth.rs](../../crates/of_adapters/tests/binance_depth.rs); injected live-poll test in binance.rs | Explicitly configured path: supplied JSON snapshots and sparse deltas produce atomic rank batches with capacity/sequence/precision validation, hidden-level promotion, readiness invalidation, and subscription cleanup. Legacy defaults are preserved; automatic REST fetching/pre-snapshot buffering remains W04. |
 
 ### Nasdaq components
 
@@ -110,6 +136,7 @@ documentation-only reconciliation. No external certification was performed.
 | R08 | Optional asynchronous supervisor | Complete | [async_supervisor.rs](../../crates/of_runtime/src/async_supervisor.rs); module tests | Opt-in async boundary; binary codecs do not require Tokio. |
 | R09 | Fixed-bucket processing/poll latency metrics and exporters | Complete | [metrics.rs](../../crates/of_runtime/src/metrics.rs), [engine_core.rs](../../crates/of_runtime/src/engine_core.rs), [tests.rs](../../crates/of_runtime/src/tests.rs) | Existing histogram dimensions only; missing stage/recovery telemetry is R19. |
 | R10 | Deterministic poll faults and canonical state hashes | Complete | [validation.rs](../../crates/of_runtime/src/validation.rs), [engine_core.rs](../../crates/of_runtime/src/engine_core.rs), [tests.rs](../../crates/of_runtime/src/tests.rs) | Not a claim that every proposed network/persistence fault scenario has a fixture; see E08. |
+| R14 | Reusable engine poll input storage and retained-slot budget | Complete | [engine_poll.rs](../../crates/of_runtime/src/engine_poll.rs), [engine_core.rs](../../crates/of_runtime/src/engine_core.rs), [poll_buffer.rs](../../crates/of_runtime/tests/poll_buffer.rs) | Empty input storage is reused within a configurable actual-capacity budget (4,096 slots by default, zero disables); oversized allocations are released after success/error and when lowering the limit. Warm-up/growth probes, failed-poll cleanup, burst release, and fault/state-hash equivalence are tested. This does not bound transient adapter allocations, payloads, last_events or analytics; E07/R15 remain separate. |
 
 ### Evidence components
 
@@ -128,9 +155,8 @@ documentation-only reconciliation. No external certification was performed.
 | --- | --- | --- | --- | --- |
 | T01 | Public composable adapter SDK/builder | Not started | [adapter_contract.rs](../../crates/of_adapters/src/adapter_contract.rs), [adapter_factory.rs](../../crates/of_adapters/src/adapter_factory.rs), [lib.rs](../../crates/of_adapters/src/lib.rs) | Add a supported composition/factory surface producing the existing runtime contract; prove a custom venue can reuse transports without changing legacy provider enums. Section 5 names are placeholders. |
 | T02 | Reusable binary TCP/TLS, UDP/multicast and HTTP transport backends | Partial | [websocket.rs](../../crates/of_adapters/src/websocket.rs), [cme_channel.rs](../../crates/of_adapters/src/cme_channel.rs), [itch_soupbintcp.rs](../../crates/of_adapters/src/itch_soupbintcp.rs) | Provide selectable bounded backends and validated endpoint/channel/membership configuration with lifecycle, credential redaction and loopback failure evidence. Existing WebSocket I/O is internal; binary profiles own no sockets. |
-| T03 | Capture-file and timed raw fixture replay workflow | Partial | [datagram_replay.rs](../../crates/of_adapters/src/datagram_replay.rs), [binance.rs](../../crates/of_adapters/src/binance.rs), [capture_public_market_data.py](../../tools/capture_public_market_data.py), [analyze_captured_data.py](../../tools/analyze_captured_data.py) | Define a bounded raw-wire capture format/loader and injected arrival-time playback with truncation/restart evidence. Existing HTTP-to-JSONL trade/book capture and analysis tools are not binary raw-packet playback. Preserve existing in-memory packet and JSON replay contracts. |
-| W04 | Actual Binance REST snapshot/bootstrap and gap recovery | Partial | [rest_snapshot.rs](../../crates/of_adapters/src/rest_snapshot.rs), [binance.rs](../../crates/of_adapters/src/binance.rs) | Fetch/parse/install a snapshot and retain/reconcile live increments under count/byte/time bounds. Current recovery type handles identifiers; Binance gap handling reconnects rather than installing a fetched snapshot. |
-| W05 | Price-keyed Binance depth-book reconciliation | Partial | [binance.rs](../../crates/of_adapters/src/binance.rs) | Maintain sorted price-keyed bid/ask state across sparse depth updates and snapshot boundaries before emitting stable price-level BookUpdate values. Current parser enumerates each message array as levels; range classification alone does not reconstruct a depth book. |
+| T03 | Capture-file and timed raw fixture replay workflow | Partial | [timed_datagram_replay.rs](../../crates/of_adapters/src/timed_datagram_replay.rs), [timed_datagram_replay.rs tests](../../crates/of_adapters/tests/timed_datagram_replay.rs), [datagram_replay.rs](../../crates/of_adapters/src/datagram_replay.rs), [binance.rs](../../crates/of_adapters/src/binance.rs), [capture_public_market_data.py](../../tools/capture_public_market_data.py) | Host-sampled arrival-offset playback is complete in commit 20e9674, including bursts, late calls, atomic errors, rewind and CME fault integration. Still needed: bounded raw-wire capture format/file loader, recorded timestamp validation/mapping and broader stream/WebSocket playback. Existing HTTP-to-JSONL capture is not binary raw-packet playback. |
+| W04 | Actual Binance REST snapshot/bootstrap and gap recovery | Partial | [rest_snapshot.rs](../../crates/of_adapters/src/rest_snapshot.rs), [binance.rs](../../crates/of_adapters/src/binance.rs), [reconciled.rs](../../crates/of_adapters/src/binance/reconciled.rs) | Snapshot JSON validation/installation and price-keyed projection now exist in opt-in W05. Still needed: bounded HTTP fetching, pre-snapshot/live incremental retention, stale snapshot retry, automatic replay and gap recovery scheduling. The supplied-snapshot API does not implement that service. |
 
 ### Open Nasdaq integration
 
@@ -158,7 +184,6 @@ documentation-only reconciliation. No external certification was performed.
 | R11 | Scoped live snapshot/replay recovery orchestration | Partial | [engine_core.rs](../../crates/of_runtime/src/engine_core.rs), [supervisor.rs](../../crates/of_runtime/src/supervisor.rs) | Pause/recover the affected source/partition/symbol, drive adapter recovery and bounded replay, and publish a validated per-scope barrier. begin_recovery/mark_market_data_ready are explicit host calls today. |
 | R12 | Bounded checkpoint-aware graceful shutdown | Partial | [engine_core.rs](../../crates/of_runtime/src/engine_core.rs), [async_supervisor.rs](../../crates/of_runtime/src/async_supervisor.rs) | Add a compatible timeout/cancellation/report API that coordinates adapter drain, final checkpoint/WAL durability and abandoned work. Engine stop remains one best-effort poll; async supervisor shutdown is a separate boundary. |
 | R13 | Runtime checkpoint restoration and state serialization contract | Partial | [checkpoint.rs](../../crates/of_runtime/src/checkpoint.rs), [engine_core.rs](../../crates/of_runtime/src/engine_core.rs); [lib.rs](../../crates/of_persist/src/lib.rs) | Version and restore books, analytics and signal state through a supported contract, then replay from the checkpoint anchor before readiness. Saving caller-supplied checkpoint bytes through a barrier is already R05. |
-| R14 | Reusable engine poll buffers and allocation budget | Partial | [engine_core.rs](../../crates/of_runtime/src/engine_core.rs), [supervisor.rs](../../crates/of_runtime/src/supervisor.rs) | Preserve existing poll signature while reusing engine-owned scratch and enforcing measured growth/overflow policy. Supervisor already reuses scratch; Engine poll_once still creates its event Vec. |
 | R15 | Resource isolation below the adapter boundary | Partial | [supervisor.rs](../../crates/of_runtime/src/supervisor.rs), [engine_core.rs](../../crates/of_runtime/src/engine_core.rs) | Add independent source/partition/symbol budgets and pause/recovery decisions; demonstrate one source or symbol cannot starve or reopen another. Multiple adapter instances alone do not satisfy this. |
 | R16 | Transactional batch subscription plans | Not started | [engine_core.rs](../../crates/of_runtime/src/engine_core.rs), [supervisor.rs](../../crates/of_runtime/src/supervisor.rs) | Add compatible prepare/apply/result semantics with per-symbol failures and explicit rollback/partial-success policy; current subscriptions are individual calls. |
 | R17 | Enforced readiness handoff to signals and OMS/execution | Partial | [engine_types.rs](../../crates/of_runtime/src/engine_types.rs), [engine_core.rs](../../crates/of_runtime/src/engine_core.rs) | Define and test an opt-in enforced consumer gate tied to profile/metadata/scope recovery. A readable readiness enum and quality flags alone do not prove OMS/signal integration. |
@@ -195,7 +220,7 @@ documentation-only reconciliation. No external certification was performed.
 
 | Old checklist entry | Reconciled status | Canonical ledger IDs |
 | --- | --- | --- |
-| WebSocket depth update continuity | Partial: range/gap checks exist; snapshot and price-keyed depth reconstruction do not | W04, W05 |
+| WebSocket depth update continuity | Partial overall: opt-in price-keyed reconstruction is complete, but automatic snapshot/bootstrap/recovery is not | W05 complete; W04 remains |
 | WebSocket fixture replay | Complete for implemented Binance in-memory raw replay | W03; broader file/timing scope is T03 |
 | Parse variable-length ITCH messages safely | Complete for supported bounded frames/payloads | F02, N01 |
 | Maintain order-level state | Complete for bounded displayed orders | N05 |
@@ -211,7 +236,8 @@ documentation-only reconciliation. No external certification was performed.
   sets of bullets to obtain a total. Sections 15/18.8 are acceptance criteria,
   not extra independent features.
 - The old REST-bootstrap completion note described an identifier-range
-  coordinator, not HTTP fetching or a bootstrapped Binance depth book.
+  coordinator, not HTTP fetching. Opt-in supplied-snapshot price-keyed depth
+  reconciliation is now complete (W05); automatic fetching/buffering is W04.
 - The old “canonical event” note described `ItchProjectedEvent`; the projector
   explicitly refuses to invent core `RawEvent` semantics.
 - CME recovery completion meant atomic scalar/book reconciliation of decoded
@@ -258,21 +284,22 @@ requirements, illustrative APIs, or research observations into extra features.
 | 14. Delivery sequence | Completed bounded slices are F/W/N/M/R/E rows; remaining dependencies are the open packages below, not another checklist |
 | 15. Acceptance criteria | T01/T02 for reuse/selection; F01–F09 for bounded contracts; R03/R11/R17 for health/readiness; I01 for discovery; E07/E08/X01/X02 for credible evidence |
 | 16. Final design position | Scope constraint: composable SDK and exact supported venues; no universal compatibility claim |
-| 17. Runtime audit | R01–R10 delivered slices; R11–R19 remaining scopes, with partial foundation versus complete workflow distinguished |
+| 17. Runtime audit | R01–R10 and R14 delivered slices; remaining R11–R19 scopes retain their separate partial/not-started boundaries |
 | 18. Research, plans, cost and go/no-go gates | Foundation/profile components mapped above; cost estimates are historical planning context; evidence gates E07/E08/X01/X02 remain open |
 
-No implementation or external maturity gate is closed by this reconciliation.
-The status changes correct tracking; they do not change code or enlarge the
-runtime's currently supported public contract.
+The original reconciliation corrected tracking without closing implementation
+or external maturity gates. The subsequent W05 implementation adds an
+explicitly enabled implementation; it does not change default parsing or close
+the W04 service workflow or any external maturity gate.
 
 ## Recommended implementation order
 
-1. Finish W05/W04 together in small independently reviewable slices: correct
-   Binance depth state, then bounded snapshot fetch/install/replay.
+1. W05 is complete in the opt-in path (`e3d1514`). Finish W04 next with bounded
+   snapshot fetching, pre-snapshot retention, stale retry and automatic replay.
 2. Finish N13, then N14 and N15; choose explicit control/normalization policies
    instead of adding further observation tables without a readiness consumer.
 3. Finish M10/M09/M11, then M12/M13/M14 with exact schema/fixture evidence.
-4. Integrate runtime R11/R17/R15, then R12/R13/R14/R16/R18/R19 without widening
+4. R14 is complete. Integrate runtime R11/R17/R15, then R12/R13/R16/R18/R19 without widening
    existing configuration layouts or changing legacy defaults.
 5. Expose T01/T02/T03 and I01 as their ownership contracts stabilize; assemble
    E07/E08 before attempting external gates X01/X02.
