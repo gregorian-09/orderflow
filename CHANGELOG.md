@@ -6,6 +6,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added bounded, allocation-free `of_adapters::DatagramFixtureReplay` for raw
+  datagram fixtures, with deterministic rewind and retryable buffer errors that
+  preserve cursor and destination. Covers the datagram fixture-replay slice of
+  the adapter roadmap; see `tests/datagram_fixture_replay.rs` for CME admission
+  integration evidence.
 - Added `release.toml` and release validation tooling to make mixed package
   versions, internal dependency requirements, binding versions, native SDK
   versions, and crates.io publication order explicit and machine-checked.

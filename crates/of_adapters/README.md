@@ -3903,6 +3903,23 @@ impl MarketDataAdapter for DemoAdapter {
 }
 ```
 
+## Datagram fixture replay
+
+`DatagramFixtureReplay` feeds caller-owned raw datagrams into a reusable receive
+buffer in fixture order, without sockets, timing, allocation, or payload decoding.
+Construct a `DatagramBatch` first to enforce packet-count, per-packet byte, and
+total-byte budgets. `next_into` returns the delivered length, distinguishes empty
+packets from end of input, and preserves both cursor and destination on a buffer
+size error. Retry with a larger buffer to receive the same complete packet.
+
+`rewind` restarts the fixture cursor; reset downstream profile state separately
+for an independent replay. Malformed packets, duplicates, and gaps are delivered
+unchanged so the production decoder and admission boundary decide their outcome.
+This Rust-only helper does not load capture files, replay stream chunks or
+WebSocket messages, simulate arrival times, or establish certification readiness.
+See the public type's runnable example and `tests/datagram_fixture_replay.rs` for
+the CME duplicate, malformed-input, gap, and recovery-pending workflow.
+
 ## Adapter Authoring Checklist
 
 - normalize every provider event into `BookUpdate` or `TradePrint`

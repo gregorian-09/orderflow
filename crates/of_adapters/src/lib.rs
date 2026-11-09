@@ -34,6 +34,7 @@ mod config;
 mod contract;
 #[path = "datagram.rs"]
 mod datagram;
+mod datagram_replay;
 #[path = "adapter_discovery.rs"]
 mod discovery;
 #[path = "adapter_factory.rs"]
@@ -109,6 +110,7 @@ pub use cme_recovery_session::*;
 pub use config::*;
 pub use contract::*;
 pub use datagram::*;
+pub use datagram_replay::*;
 pub use discovery::*;
 pub use factory::*;
 pub use framing::*;
