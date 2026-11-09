@@ -2,66 +2,14 @@
 
 use of_adapters::itch::decode_itch5;
 use of_adapters::{
-    ItchOrder, ItchOrderBookRecovery, ItchOrderBookRecoveryDecision, ItchOrderBookRecoveryError,
-    RecoveryError, RecoveryOperation, RecoveryState, SequenceDomain,
+    ItchOrderBookRecoveryDecision, ItchOrderBookRecoveryError, RecoveryError, RecoveryOperation,
+    RecoveryState,
 };
 
-fn add(reference: u64) -> Vec<u8> {
-    let mut wire = vec![0; 11];
-    wire[0] = b'A';
-    wire[2] = 1; // Stock locate 1, big endian.
-    wire.extend_from_slice(&reference.to_be_bytes());
-    wire.push(b'B');
-    wire.extend_from_slice(&100_u32.to_be_bytes());
-    wire.extend_from_slice(b"AAPL    ");
-    wire.extend_from_slice(&100_000_u32.to_be_bytes());
-    wire
+mod support {
+    pub mod itch;
 }
-
-fn cancel(reference: u64) -> Vec<u8> {
-    let mut wire = vec![0; 11];
-    wire[0] = b'X';
-    wire[2] = 1;
-    wire.extend_from_slice(&reference.to_be_bytes());
-    wire.extend_from_slice(&25_u32.to_be_bytes());
-    wire
-}
-
-fn order(reference: u64, shares: u32) -> ItchOrder {
-    ItchOrder {
-        order_reference_number: reference,
-        stock_locate: 1,
-        buy_sell_indicator: b'B',
-        shares,
-        stock: *b"AAPL    ",
-        price: 100_000,
-        attribution: [b' '; 4],
-        has_attribution: false,
-    }
-}
-
-fn coordinator(capacity: usize) -> ItchOrderBookRecovery {
-    ItchOrderBookRecovery::new(SequenceDomain::Channel, 8, capacity).unwrap()
-}
-
-#[derive(Debug, PartialEq, Eq)]
-struct RecoverySnapshot {
-    state: RecoveryState,
-    last_sequence: Option<u64>,
-    next_expected: Option<u64>,
-    pending: usize,
-    orders: Vec<ItchOrder>,
-}
-
-fn state(recovery: &ItchOrderBookRecovery) -> RecoverySnapshot {
-    RecoverySnapshot {
-        state: recovery.state(),
-        last_sequence: recovery.last_sequence(),
-        next_expected: recovery.next_expected(),
-        pending: recovery.buffered_incrementals(),
-        orders: recovery.order_book().iter().copied().collect(),
-    }
-}
+use support::itch::{add, cancel, coordinator, order, state};
 
 #[test]
 fn newer_snapshot_discards_covered_add_and_cancel_without_reapplying_them() {

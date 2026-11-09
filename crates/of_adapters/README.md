@@ -89,6 +89,8 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
   `itch5_message_length`
 - Optional Nasdaq GLIMPSE codec: `NasdaqGlimpse5Codec`, `ItchGlimpseMessage`,
   `ItchGlimpseDecodeError`, `decode_glimpse5`
+- Optional GLIMPSE order snapshot assembly: `ItchGlimpseOrderSnapshot`,
+  `ItchGlimpseSnapshotError`
 - Optional Nasdaq directory: `ItchStockLocateDirectory`, `ItchInstrument`,
   `ItchDirectoryError`
 - Optional Nasdaq order state: `ItchOrderBook`, `ItchOrder`,
@@ -481,6 +483,7 @@ Public types:
 - `ItchMessage`
 - `NasdaqItch5Codec`
 - `ItchGlimpseDecodeError`, `ItchGlimpseMessage`, `NasdaqGlimpse5Codec`
+- `ItchGlimpseOrderSnapshot`, `ItchGlimpseSnapshotError`
 - `ItchSystemEvent`, `ItchStockDirectory`, `ItchStockTradingAction`
 - `ItchRegShoRestriction`, `ItchMarketParticipantPosition`
 - `ItchMwcbDeclineLevel`, `ItchMwcbStatus`
@@ -609,6 +612,8 @@ Public functions and methods:
 - `decode_itch5`
 - `itch5_message_length`
 - `decode_glimpse5`
+- `ItchGlimpseOrderSnapshot::new`, `capacity`, `len`, `is_empty`,
+  `snapshot_sequence`, `push_payload`, `install_into`, `reset`
 - `ItchInstrument::stock`, `ItchInstrument::symbol`,
   `ItchInstrument::issue_sub_type`
 - `ItchStockLocateDirectory::new`, `capacity`, `len`, `is_empty`, `get`,
@@ -1418,6 +1423,27 @@ incrementals. The codec intentionally does not silently apply non-order
 messages to the order table or declare the feed live. Those decisions require
 the venue's complete recovery procedure and remain auditable at the host
 composition boundary.
+
+For the displayed-order portion, [`ItchGlimpseOrderSnapshot`] composes the
+existing decoder, bounded order collector, and [`ItchOrderBookRecovery`].
+`push_payload` accepts complete `A`/`F` payloads and a terminal `G`. Directory
+and administrative payloads must be routed to their separate owners first;
+the collector rejects all other ITCH types. Orders are copied into storage
+reserved at construction, so receive buffers can be reused immediately.
+
+`install_into` rejects candidates lacking a valid `G`. Once sealed, additional
+payloads, including another terminal marker, are rejected until `reset`.
+Installation atomically replaces the destination's order book and sequence
+boundary, leaving it `Replaying`. Apply or discard every retained incremental
+before completing replay. Failed admission or installation preserves existing
+state; a rejected payload does not automatically poison the candidate, so the
+host must reset/restart captures its recovery policy considers invalid.
+
+This is a Rust-only order-collection helper, not a GLIMPSE connection or a
+complete snapshot service. Directory consistency, session provenance,
+transport continuity, bounded live buffering, and publication remain host
+responsibilities. See `tests/itch_glimpse_snapshot.rs` for fragmented SoupBinTCP
+input, attributed orders, post-gap installation, overlap discard, and replay.
 
 ### Message coverage
 

@@ -385,6 +385,17 @@ state atomically after validation, but it does not change the MoldUDP64
 receiver sequence, directory state, or external recovery-controller state.
 The host must coordinate all of those domains itself.
 
+For the `ItchOrderBookRecovery` composition, `ItchGlimpseOrderSnapshot` can
+collect the bounded `A`/`F` order subset and require a valid `G` before
+installing the book and sequence boundary together. Route other snapshot
+metadata separately before passing order payloads to this collector. It leaves
+the destination in `Replaying`; retained entries must still be applied or
+accounted for with `discard_replayed(sequence)` before `complete_replay`.
+The collector rejects input after sealing until reset. Admission errors preserve
+the candidate rather than poisoning it; the host must discard/reset candidates
+invalidated by its capture policy. This helper does not coordinate directory
+state, MoldUDP64 receiver state, or application publication.
+
 Recommended recovery orchestration:
 
 1. Close readiness and choose a recovery generation. Prevent consumers from

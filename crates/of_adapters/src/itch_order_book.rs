@@ -506,6 +506,11 @@ impl ItchOrderBookSnapshot {
         book.install_snapshot(&self.orders)
     }
 
+    /// Borrows collected orders for atomic sequence/book recovery composition.
+    pub(crate) fn as_slice(&self) -> &[ItchOrder] {
+        &self.orders
+    }
+
     /// Clears collected orders while retaining the reserved snapshot capacity.
     pub fn reset(&mut self) {
         self.orders.clear();

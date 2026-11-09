@@ -6,6 +6,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added bounded `ItchGlimpseOrderSnapshot` assembly behind `nasdaq_itch`:
+  copied `A`/`F` orders require a terminal `G` before atomic installation into
+  `ItchOrderBookRecovery`. Sealed input, malformed markers, capacity failures,
+  and rejected installation preserve state. See `tests/itch_glimpse_snapshot.rs`
+  for the fragmented SoupBinTCP-to-recovery integration workflow.
 - Added checked `ItchOrderBookRecovery::discard_replayed(sequence)` so hosts can
   account for retained incrementals already covered by a snapshot or accepted
   replay boundary. Uncovered sequences and invalid lifecycle operations preserve

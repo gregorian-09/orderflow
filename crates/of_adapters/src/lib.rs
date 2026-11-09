@@ -48,6 +48,8 @@ pub mod itch_directory;
 #[cfg(feature = "nasdaq_itch")]
 pub mod itch_glimpse;
 #[cfg(feature = "nasdaq_itch")]
+mod itch_glimpse_snapshot;
+#[cfg(feature = "nasdaq_itch")]
 pub mod itch_moldupd64;
 #[cfg(feature = "nasdaq_itch")]
 pub mod itch_order_book;
@@ -118,6 +120,8 @@ pub use framing::*;
 pub use itch_directory::*;
 #[cfg(feature = "nasdaq_itch")]
 pub use itch_glimpse::*;
+#[cfg(feature = "nasdaq_itch")]
+pub use itch_glimpse_snapshot::*;
 #[cfg(feature = "nasdaq_itch")]
 pub use itch_moldupd64::*;
 #[cfg(feature = "nasdaq_itch")]
