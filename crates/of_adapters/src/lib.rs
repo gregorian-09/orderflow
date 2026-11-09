@@ -54,6 +54,8 @@ mod itch_glimpse_snapshot;
 #[cfg(feature = "nasdaq_itch")]
 pub mod itch_moldupd64;
 #[cfg(feature = "nasdaq_itch")]
+mod itch_mwcb_state;
+#[cfg(feature = "nasdaq_itch")]
 pub mod itch_order_book;
 #[cfg(feature = "nasdaq_itch")]
 pub mod itch_projection;
@@ -133,6 +135,8 @@ pub use itch_glimpse::*;
 pub use itch_glimpse_snapshot::*;
 #[cfg(feature = "nasdaq_itch")]
 pub use itch_moldupd64::*;
+#[cfg(feature = "nasdaq_itch")]
+pub use itch_mwcb_state::*;
 #[cfg(feature = "nasdaq_itch")]
 pub use itch_order_book::*;
 #[cfg(feature = "nasdaq_itch")]

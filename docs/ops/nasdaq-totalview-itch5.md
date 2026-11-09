@@ -536,6 +536,22 @@ trading actions, or readiness. Explicitly reset the tracker when changing
 session/recovery generations. In particular, the `C` application event is not
 a MoldUDP64 end-of-session control packet or a SoupBinTCP transport close.
 
+### Market-wide circuit-breaker observations
+
+`ItchMwcbTracker` retains admitted `V` decline-level and `W` breach-status
+messages under pinned specification section 4.2.5. Both require locate zero.
+Raw prices retain eight implied decimal places; known breach codes are ASCII
+digits and other bytes remain explicit unknowns. This observer does not derive
+prices or infer whether trading is allowed.
+
+Supply sequences from one admitted feed domain across both message kinds.
+Each observation retains its own sequence/header. A later threshold update
+does not clear a prior breach status or establish which thresholds applied to
+it. Missing levels/status remain `None`. Reset both for an explicit new
+generation, and coordinate freshness and metadata recovery with the host's
+book and security-status publication policy. Existing profile control events
+and displayed-order state remain separate.
+
 ### Displayed orders are not the whole market
 
 The bounded ITCH table tracks the supported displayed order lifecycle by

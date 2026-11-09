@@ -102,6 +102,9 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
 - Optional System Event observations: `ItchSystemEventTracker`,
   `ItchSystemEventObservation`, `ItchSystemEventKind`, `ItchSystemEventUpdate`,
   `ItchSystemEventError`
+- Optional circuit-breaker observations: `ItchMwcbTracker`, `ItchMwcbLevel`,
+  `ItchMwcbLevelsObservation`, `ItchMwcbStatusObservation`, `ItchMwcbUpdate`,
+  `ItchMwcbError`
 - Optional Nasdaq order state: `ItchOrderBook`, `ItchOrder`,
   `ItchOrderBookUpdate`, `ItchOrderBookTransition`, `ItchOrderBookError`,
   `ItchOrderBookSnapshot`, and `ItchOrderBookSnapshotError`
@@ -497,6 +500,8 @@ Public types:
   `ItchTradingActionUpdate`, `ItchTradingActionError`
 - `ItchSystemEventTracker`, `ItchSystemEventObservation`, `ItchSystemEventKind`,
   `ItchSystemEventUpdate`, `ItchSystemEventError`
+- `ItchMwcbTracker`, `ItchMwcbLevel`, `ItchMwcbLevelsObservation`,
+  `ItchMwcbStatusObservation`, `ItchMwcbUpdate`, `ItchMwcbError`
 - `ItchBufferedOrderBookRecovery`, `ItchBufferedRecoveryError`,
   `ItchBufferedReplayDecision`
 - `RecoveryDeadline`, `RecoveryDeadlineError`
@@ -635,6 +640,11 @@ Public functions and methods:
 - `ItchSystemEventKind::from_byte`, `as_byte`
 - `ItchSystemEventObservation::header`, `sequence`, `kind`
 - `ItchSystemEventTracker::new`, `last`, `observe_payload`, `observe`, `reset`
+- `ItchMwcbLevel::from_byte`, `as_byte`
+- `ItchMwcbLevelsObservation::header`, `sequence`, `prices`
+- `ItchMwcbStatusObservation::header`, `sequence`, `level`
+- `ItchMwcbTracker::new`, `levels`, `status`, `last_sequence`,
+  `observe_payload`, `observe_message`, `reset`
 - `decode_glimpse5`
 - `ItchGlimpseOrderSnapshot::new`, `capacity`, `len`, `is_empty`,
   `snapshot_sequence`, `push_payload`, `install_into`, `reset`
@@ -1624,6 +1634,29 @@ reset, freshness, metadata recovery, and publication. A System Event `C` does
 not itself clear the profile's displayed orders or end its transport session.
 See `tests/itch_system_event.rs` for owned observations, all raw code values,
 atomic rejection, sequence boundaries, and MoldUDP64 integration.
+
+### Market-wide circuit-breaker observations
+
+`ItchMwcbTracker` copies decline-level (`V`) and breach-status (`W`) observations
+without allocation. The [pinned specification, section 4.2.5](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHSpecification_5.0.pdf)
+defines zero stock locates, eight implied decimal places for the three prices,
+and ASCII `1`/`2`/`3` breach codes. Other raw codes remain `Unknown(raw)`; binary
+bytes 1/2/3 are not silently interpreted as the ASCII codes. Raw prices are
+preserved without economic validation, sorting, or floating-point conversion.
+
+Both message kinds share one admitted application sequence domain. Exact
+repeats of the latest sequence are idempotent. Older observations and repeated
+sequences with different fields or kinds are rejected without mutation. Each
+kind retains its own sequence and header: status may arrive before levels on
+a late join, and newer levels do not clear an earlier breach observation or
+prove which threshold set applied to it. Missing values are `None`, not inferred
+unbreached states. Exchange timestamps do not determine admission ordering.
+
+The tracker does not manage transport continuity, freshness, book state,
+security trading actions, recovery, or permissions. Reset explicitly for a new
+day/session/recovery generation. Hosts decide how metadata completeness and
+observation errors affect publication. See `tests/itch_mwcb_state.rs` for
+sequence/provenance invariants, atomic errors, and fragmented SoupBinTCP input.
 
 ### Day-scoped stock-locate directory
 

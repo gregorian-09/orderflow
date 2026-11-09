@@ -6,6 +6,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added allocation-free `ItchMwcbTracker` observations behind `nasdaq_itch`,
+  preserving raw decline prices and typed/unknown breach codes with independent
+  provenance. `V` and `W` share ordered admission; rejected observations preserve
+  both records and new levels never clear prior status. Integration evidence:
+  `tests/itch_mwcb_state.rs`.
 - Added allocation-free `ItchSystemEventTracker` observations behind
   `nasdaq_itch`, with typed daily event codes, unknown-byte preservation,
   zero-locate validation, and atomic sequence/repeat rejection. Session reset,
