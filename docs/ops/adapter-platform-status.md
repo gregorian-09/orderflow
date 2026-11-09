@@ -1,0 +1,285 @@
+# Adapter platform reconciliation
+
+Audit date: 2026-11-09. Source baseline: `cf87724` on local `main`.
+
+This is the authoritative status ledger for the **adapter-platform design and
+its runtime dependencies**, reconciled against source, test definitions,
+runbooks and local commit history. It supersedes unchecked bullets and earlier
+status prose in the local `new_features_for_adapters.md`. It does not audit the
+separate analytics wish list in `features.md`, nor recertify the completed OMS
+plan in `new_features.md`.
+
+## Counts and counting rules
+
+| Status | Work packages |
+| --- | ---: |
+| Complete within its stated component boundary | 48 |
+| Partial: implemented foundation with named missing work | 22 |
+| Not started in the audited surfaces | 4 |
+| External maturity gates | 2 |
+| Deferred expansion | 6 |
+| **Total inventoried** | **82** |
+
+**26 implementation work packages remain** (22 partial + 4 not started).
+There are also 2 external maturity gates and 6 deferred expansion packages.
+These are planning units with explicit acceptance boundaries, not estimates of
+atomic commits or equal-sized features. No production-readiness percentage is
+implied. Dependencies and repeated mentions count once by stable ID.
+
+“Complete” means implemented for the bounded contract in that row, with source
+and test evidence. It does not mean live-certified, universally reusable, or
+complete for every protocol in the family. “Partial” is counted as remaining.
+“Not started” refers to the named deliverable, even when adjacent helpers exist.
+External and deferred items are excluded from the implementation backlog.
+
+The former nine unmarked entries reconcile to **six completed component/test
+requirements and three partial workflows**. They never represented the full
+backlog. The corrected runtime priority list's ten delivered slices are also
+not the whole runtime recovery/shutdown/restore scope.
+
+## Evidence ledger
+
+Source links resolve from this document. Module tests are `#[cfg(test)]` tests
+in the linked source unless a separate integration test is named. Tests were
+inspected for this audit; implementation test suites were **not rerun** for a
+documentation-only reconciliation. No external certification was performed.
+
+### Shared foundation
+
+| ID | Capability | Status | Source / test evidence | Completion boundary or missing acceptance |
+| --- | --- | --- | --- | --- |
+| F01 | Bounded byte readers and endian decoding | Complete | [binary.rs](../../crates/of_adapters/src/binary.rs); module tests | Within the stated component boundary. |
+| F02 | Incremental framing and checked EOF | Complete | [framing.rs](../../crates/of_adapters/src/framing.rs), [soupbintcp.rs](../../crates/of_adapters/src/soupbintcp.rs); [stream_end_of_input.rs](../../crates/of_adapters/tests/stream_end_of_input.rs) | Within the stated component boundary. |
+| F03 | Bounded datagrams and deterministic in-memory packet replay | Complete | [datagram.rs](../../crates/of_adapters/src/datagram.rs), [datagram_replay.rs](../../crates/of_adapters/src/datagram_replay.rs); [datagram_fixture_replay.rs](../../crates/of_adapters/tests/datagram_fixture_replay.rs) | Within the stated component boundary. |
+| F04 | Message-length, unknown-message, and borrowed-view contracts | Complete | [message_policy.rs](../../crates/of_adapters/src/message_policy.rs); module tests | Within the stated component boundary. |
+| F05 | Explicit sequence domains and duplicate/gap classification | Complete | [sequence.rs](../../crates/of_adapters/src/sequence.rs); module tests | Within the stated component boundary. |
+| F06 | Bounded SBE headers, groups, nested tails, and variable data | Complete | [sbe.rs](../../crates/of_adapters/src/sbe.rs), [sbe_group.rs](../../crates/of_adapters/src/sbe_group.rs), [sbe_variable.rs](../../crates/of_adapters/src/sbe_variable.rs); module tests | Within the stated component boundary. |
+| F07 | Scalar snapshot/incremental and REST update-range coordination | Complete | [recovery.rs](../../crates/of_adapters/src/recovery.rs), [rest_snapshot.rs](../../crates/of_adapters/src/rest_snapshot.rs); module tests | No HTTP requests or owned snapshot/book payloads are implied; see W04. |
+| F08 | Checked fixed-point and timestamp conversions | Complete | [normalization.rs](../../crates/of_adapters/src/normalization.rs); module tests | Generic helpers, not a full venue normalizer; see N15/M14. |
+| F09 | Rust profile discovery and conservative evidence gates | Complete | [profile.rs](../../crates/of_adapters/src/profile.rs), [wire_profile.rs](../../crates/of_adapters/src/wire_profile.rs), [wire_profile_conformance.rs](../../crates/of_adapters/src/wire_profile_conformance.rs); module tests | Exact profiles remain experimental; cross-language exact-profile discovery is I01. |
+
+### Transport and WebSocket
+
+| ID | Capability | Status | Source / test evidence | Completion boundary or missing acceptance |
+| --- | --- | --- | --- | --- |
+| W01 | Shared bounded WebSocket transport for existing providers | Complete | [websocket.rs](../../crates/of_adapters/src/websocket.rs), [transport.rs](../../crates/of_adapters/src/cqg/transport.rs); loopback handshake/frame/overload tests | Internal synchronous text/binary transport; no public interchangeable transport SDK is implied. |
+| W02 | Binance reconnect, resubscribe, control-rate and lifetime policy | Complete | [websocket_policy.rs](../../crates/of_adapters/src/websocket_policy.rs), [binance.rs](../../crates/of_adapters/src/binance.rs); module tests | Implemented provider policy, not every venue-specific session policy. |
+| W03 | Binance raw JSON capture and deterministic parser replay | Complete | [binance.rs](../../crates/of_adapters/src/binance.rs); fixture_replay_uses_live_parser_with_deterministic_receive_time | In-memory messages; file loading and arrival timing belong to T03. |
+
+### Nasdaq components
+
+| ID | Capability | Status | Source / test evidence | Completion boundary or missing acceptance |
+| --- | --- | --- | --- | --- |
+| N01 | Pinned ITCH codec and canonical/legacy H length handling | Complete | [itch.rs](../../crates/of_adapters/src/itch.rs); [itch_trading_action.rs](../../crates/of_adapters/tests/itch_trading_action.rs) | Exact supported payload layouts; no universal ITCH-family compatibility. |
+| N02 | SoupBinTCP framing, sessions, and ITCH profile composition | Complete | [soupbintcp.rs](../../crates/of_adapters/src/soupbintcp.rs), [itch_soupbintcp.rs](../../crates/of_adapters/src/itch_soupbintcp.rs); module tests | Socket I/O and reconnect scheduling are T02/N14. |
+| N03 | MoldUDP64 parsing, sequencing, re-request encoding, and profile | Complete | [moldupd64.rs](../../crates/of_adapters/src/moldupd64.rs), [itch_moldupd64.rs](../../crates/of_adapters/src/itch_moldupd64.rs); module tests | Encoding a request does not send it; service orchestration is N14. |
+| N04 | Owned day-scoped directory and atomic checked admission | Complete | [itch_directory.rs](../../crates/of_adapters/src/itch_directory.rs); [itch_directory_admission.rs](../../crates/of_adapters/tests/itch_directory_admission.rs) | Within the stated component boundary. |
+| N05 | Bounded displayed-order lifecycle and atomic snapshot installation | Complete | [itch_order_book.rs](../../crates/of_adapters/src/itch_order_book.rs); module lifecycle/snapshot tests | Displayed orders only, not a full price-level runtime adapter. |
+| N06 | Wire-semantic event projection and ordered profile callbacks | Complete | [itch_projection.rs](../../crates/of_adapters/src/itch_projection.rs), [itch_soupbintcp.rs](../../crates/of_adapters/src/itch_soupbintcp.rs), [itch_moldupd64.rs](../../crates/of_adapters/src/itch_moldupd64.rs); module tests | Order-level events preserve wire meaning; core RawEvent normalization is N15. |
+| N07 | GLIMPSE decoding and terminal-marker-sealed order assembly | Complete | [itch_glimpse.rs](../../crates/of_adapters/src/itch_glimpse.rs), [itch_glimpse_snapshot.rs](../../crates/of_adapters/src/itch_glimpse_snapshot.rs); [itch_glimpse_snapshot.rs](../../crates/of_adapters/tests/itch_glimpse_snapshot.rs) | A service client, metadata bootstrap, and trusted session workflow are N14/N13. |
+| N08 | Owned bounded recovery, overlap discard, replay and explicit deadlines | Complete | [itch_recovery.rs](../../crates/of_adapters/src/itch_recovery.rs), [itch_buffered_recovery.rs](../../crates/of_adapters/src/itch_buffered_recovery.rs), [recovery_deadline.rs](../../crates/of_adapters/src/recovery_deadline.rs); corresponding public integration tests | Host schedules deadlines and supplies service inputs; no automatic timer or network cancellation. |
+| N09 | Day-scoped trading-action observations | Complete | [itch_trading_action.rs](../../crates/of_adapters/src/itch_trading_action.rs); [itch_trading_action_state.rs](../../crates/of_adapters/tests/itch_trading_action_state.rs) | Within the stated component boundary. |
+| N10 | Session-wide System Event observations | Complete | [itch_system_event.rs](../../crates/of_adapters/src/itch_system_event.rs); [itch_system_event.rs](../../crates/of_adapters/tests/itch_system_event.rs) | Within the stated component boundary. |
+| N11 | MWCB level/status observations with separate provenance | Complete | [itch_mwcb_state.rs](../../crates/of_adapters/src/itch_mwcb_state.rs); [itch_mwcb_state.rs](../../crates/of_adapters/tests/itch_mwcb_state.rs) | Within the stated component boundary. |
+| N12 | Day-scoped Reg SHO observations | Complete | [itch_reg_sho.rs](../../crates/of_adapters/src/itch_reg_sho.rs); [itch_reg_sho.rs](../../crates/of_adapters/tests/itch_reg_sho.rs) | Observation tables do not grant permission or prove freshness; see N13/R17. |
+
+### CME components
+
+| ID | Capability | Status | Source / test evidence | Completion boundary or missing acceptance |
+| --- | --- | --- | --- | --- |
+| M01 | UDP packet/SBE boundaries, redundant A/B arbitration and channel admission | Complete | [cme_mdp.rs](../../crates/of_adapters/src/cme_mdp.rs), [cme_channel.rs](../../crates/of_adapters/src/cme_channel.rs); module and cme_conformance tests | Sockets, retained datagrams and reset-control workflows remain separate. |
+| M02 | Per-instrument RptSeq ordering and recovery boundary | Complete | [cme_instrument_sequence.rs](../../crates/of_adapters/src/cme_instrument_sequence.rs); module tests | Within the stated component boundary. |
+| M03 | Bounded MBP state and New/Change/Delete/Overlay actions | Complete | [cme_mbp.rs](../../crates/of_adapters/src/cme_mbp.rs); module tests | Within the stated component boundary. |
+| M04 | Bounded Security Definition reference-data state | Complete | [cme_instrument_definition.rs](../../crates/of_adapters/src/cme_instrument_definition.rs); module tests | Caller supplies decoded definitions; wire ingestion is M11. |
+| M05 | Pinned channel-310/schema/template identity and block validation | Complete | [cme_mdp_profile.rs](../../crates/of_adapters/src/cme_mdp_profile.rs); module and cme_conformance tests | Bounded validator, not a generated complete schema implementation; deployment supplies exact layout artifacts. |
+| M06 | Borrowed template-46 MBP incremental decoding | Complete | [cme_incremental.rs](../../crates/of_adapters/src/cme_incremental.rs); module tests | Caller-supplied validated schema offsets; raw MatchEventIndicator is exposed, not grouped publication (M12). |
+| M07 | SecurityID/symbol registry and checked clock attribution | Complete | [cme_identity.rs](../../crates/of_adapters/src/cme_identity.rs); module tests | Within the stated component boundary. |
+| M08 | Atomic MBP snapshot/replay state and explicit readiness | Complete | [cme_recovery.rs](../../crates/of_adapters/src/cme_recovery.rs), [cme_recovery_session.rs](../../crates/of_adapters/src/cme_recovery_session.rs); module tests | Accepts decoded snapshots/updates; no packet ownership or provider recovery client. |
+
+### Runtime components
+
+| ID | Capability | Status | Source / test evidence | Completion boundary or missing acceptance |
+| --- | --- | --- | --- | --- |
+| R01 | Drain already-ready adapter events before stopping | Complete | [engine_core.rs](../../crates/of_runtime/src/engine_core.rs), [tests.rs](../../crates/of_runtime/src/tests.rs); stop_drains_adapter_events_before_disabling_runtime | Best-effort existing API; bounded shutdown protocol is R12. |
+| R02 | Explicit legacy versus reject/fail-closed ingress policy | Complete | [engine_types.rs](../../crates/of_runtime/src/engine_types.rs), [engine_core.rs](../../crates/of_runtime/src/engine_core.rs), [tests.rs](../../crates/of_runtime/src/tests.rs); fail_closed_ingress_rejects_over_limit_batch_without_partial_processing | Not all originally suggested pause/recover/drop modes; scoped recovery/isolation are R11/R15. |
+| R03 | Typed readiness and explicit recovery/ready transitions | Complete | [engine_types.rs](../../crates/of_runtime/src/engine_types.rs), [engine_core.rs](../../crates/of_runtime/src/engine_core.rs), [tests.rs](../../crates/of_runtime/src/tests.rs) | Host establishes continuity; automatic downstream enforcement is R17. |
+| R04 | Injected monotonic/replay supervision clocks | Complete | [clock.rs](../../crates/of_runtime/src/clock.rs), [engine_core.rs](../../crates/of_runtime/src/engine_core.rs), [supervisor.rs](../../crates/of_runtime/src/supervisor.rs); clock and runtime tests | Within the stated component boundary. |
+| R05 | Checkpoint save with owned-WAL durability barrier | Complete | [checkpoint.rs](../../crates/of_runtime/src/checkpoint.rs), [engine_core.rs](../../crates/of_runtime/src/engine_core.rs), [tests.rs](../../crates/of_runtime/src/tests.rs); runtime_checkpoint_uses_owned_wal_durability_barrier | Host supplies checkpoint payload; restoring/versioning engine state is R13. |
+| R06 | Multiple adapter supervision and aggregate health | Complete | [supervisor.rs](../../crates/of_runtime/src/supervisor.rs); module tests | Adapter-level supervision is not per-partition/symbol resource isolation (R15). |
+| R07 | Restart budgets, backoff, jitter and half-open probing | Complete | [supervisor.rs](../../crates/of_runtime/src/supervisor.rs); restart policy tests | Within the stated component boundary. |
+| R08 | Optional asynchronous supervisor | Complete | [async_supervisor.rs](../../crates/of_runtime/src/async_supervisor.rs); module tests | Opt-in async boundary; binary codecs do not require Tokio. |
+| R09 | Fixed-bucket processing/poll latency metrics and exporters | Complete | [metrics.rs](../../crates/of_runtime/src/metrics.rs), [engine_core.rs](../../crates/of_runtime/src/engine_core.rs), [tests.rs](../../crates/of_runtime/src/tests.rs) | Existing histogram dimensions only; missing stage/recovery telemetry is R19. |
+| R10 | Deterministic poll faults and canonical state hashes | Complete | [validation.rs](../../crates/of_runtime/src/validation.rs), [engine_core.rs](../../crates/of_runtime/src/engine_core.rs), [tests.rs](../../crates/of_runtime/src/tests.rs) | Not a claim that every proposed network/persistence fault scenario has a fixture; see E08. |
+
+### Evidence components
+
+| ID | Capability | Status | Source / test evidence | Completion boundary or missing acceptance |
+| --- | --- | --- | --- | --- |
+| E01 | Bounded replay transcript fingerprints | Complete | [replay_transcript.rs](../../crates/of_adapters/src/replay_transcript.rs), [cme_conformance.rs](../../crates/of_adapters/src/cme_conformance.rs); module tests | Fingerprints are not payload archives or cryptographic certifications. |
+| E02 | Independent cross-profile deterministic conformance matrix | Complete | [profile_conformance_matrix.rs](../../crates/of_adapters/src/profile_conformance_matrix.rs), [cme_conformance.rs](../../crates/of_adapters/src/cme_conformance.rs); test modules | Component conformance only; integrated service matrices are E08. |
+| E03 | CME profile and Nasdaq codec benchmark modes | Complete | [main.rs](../../examples/perf_harness/src/main.rs) | Microbenchmark tooling; full path measurements are E07. |
+| E04 | Separate allocation-count measurement pass | Complete | [allocation_metrics.rs](../../examples/perf_harness/src/allocation_metrics.rs), [main.rs](../../examples/perf_harness/src/main.rs) | Measurements cover selected harness modes, not the complete production stack. |
+| E05 | Reproducible benchmark JSON bundles and fixture/lock hashes | Complete | [main.rs](../../examples/perf_harness/src/main.rs) | Artifact generation exists; certified deployment measurements are X01/X02. |
+| E06 | Separate Nasdaq and CME operational runbooks | Complete | [nasdaq-totalview-itch5.md](../../docs/ops/nasdaq-totalview-itch5.md), [cme-mdp3-channel310.md](../../docs/ops/cme-mdp3-channel310.md) | Runbooks document host obligations; they do not implement them. |
+
+### Open SDK and WebSocket work
+
+| ID | Capability | Status | Source / test evidence | Completion boundary or missing acceptance |
+| --- | --- | --- | --- | --- |
+| T01 | Public composable adapter SDK/builder | Not started | [adapter_contract.rs](../../crates/of_adapters/src/adapter_contract.rs), [adapter_factory.rs](../../crates/of_adapters/src/adapter_factory.rs), [lib.rs](../../crates/of_adapters/src/lib.rs) | Add a supported composition/factory surface producing the existing runtime contract; prove a custom venue can reuse transports without changing legacy provider enums. Section 5 names are placeholders. |
+| T02 | Reusable binary TCP/TLS, UDP/multicast and HTTP transport backends | Partial | [websocket.rs](../../crates/of_adapters/src/websocket.rs), [cme_channel.rs](../../crates/of_adapters/src/cme_channel.rs), [itch_soupbintcp.rs](../../crates/of_adapters/src/itch_soupbintcp.rs) | Provide selectable bounded backends and validated endpoint/channel/membership configuration with lifecycle, credential redaction and loopback failure evidence. Existing WebSocket I/O is internal; binary profiles own no sockets. |
+| T03 | Capture-file and timed raw fixture replay workflow | Partial | [datagram_replay.rs](../../crates/of_adapters/src/datagram_replay.rs), [binance.rs](../../crates/of_adapters/src/binance.rs), [capture_public_market_data.py](../../tools/capture_public_market_data.py), [analyze_captured_data.py](../../tools/analyze_captured_data.py) | Define a bounded raw-wire capture format/loader and injected arrival-time playback with truncation/restart evidence. Existing HTTP-to-JSONL trade/book capture and analysis tools are not binary raw-packet playback. Preserve existing in-memory packet and JSON replay contracts. |
+| W04 | Actual Binance REST snapshot/bootstrap and gap recovery | Partial | [rest_snapshot.rs](../../crates/of_adapters/src/rest_snapshot.rs), [binance.rs](../../crates/of_adapters/src/binance.rs) | Fetch/parse/install a snapshot and retain/reconcile live increments under count/byte/time bounds. Current recovery type handles identifiers; Binance gap handling reconnects rather than installing a fetched snapshot. |
+| W05 | Price-keyed Binance depth-book reconciliation | Partial | [binance.rs](../../crates/of_adapters/src/binance.rs) | Maintain sorted price-keyed bid/ask state across sparse depth updates and snapshot boundaries before emitting stable price-level BookUpdate values. Current parser enumerates each message array as levels; range classification alone does not reconstruct a depth book. |
+
+### Open Nasdaq integration
+
+| ID | Capability | Status | Source / test evidence | Completion boundary or missing acceptance |
+| --- | --- | --- | --- | --- |
+| N13 | Coordinated metadata generation, freshness and readiness | Partial | [itch_directory.rs](../../crates/of_adapters/src/itch_directory.rs), [itch_trading_action.rs](../../crates/of_adapters/src/itch_trading_action.rs), [itch_system_event.rs](../../crates/of_adapters/src/itch_system_event.rs), [itch_mwcb_state.rs](../../crates/of_adapters/src/itch_mwcb_state.rs), [itch_reg_sho.rs](../../crates/of_adapters/src/itch_reg_sho.rs) | Compose directory and observed controls with explicit generation/reset, missing/stale/unknown policy, snapshot provenance and a metadata-ready barrier; prove discontinuity/rebuild behavior. |
+| N14 | Nasdaq retransmission/GLIMPSE service orchestration | Partial | [moldupd64.rs](../../crates/of_adapters/src/moldupd64.rs), [itch_glimpse_snapshot.rs](../../crates/of_adapters/src/itch_glimpse_snapshot.rs), [itch_buffered_recovery.rs](../../crates/of_adapters/src/itch_buffered_recovery.rs) | Compose configured live/recovery sessions, request transmission, bounded retention, deadline scheduling/cancellation, reconnect and replay into one tested service lifecycle. Owned recovery primitives alone do not finish the client. |
+| N15 | Nasdaq normalization and runtime adapter bridge | Partial | [itch_projection.rs](../../crates/of_adapters/src/itch_projection.rs), [adapter_contract.rs](../../crates/of_adapters/src/adapter_contract.rs) | Aggregate order mutations into price levels, resolve core SymbolId, scale prices/quantities and assign supported trade classification/provenance explicitly; emit BookUpdate/TradePrint through MarketDataAdapter. Do not reinterpret ITCH order side as an inferred aggressor. |
+
+### Open CME integration
+
+| ID | Capability | Status | Source / test evidence | Completion boundary or missing acceptance |
+| --- | --- | --- | --- | --- |
+| M09 | CME snapshot/replay service and wire-snapshot ingestion | Partial | [cme_recovery.rs](../../crates/of_adapters/src/cme_recovery.rs), [cme_recovery_session.rs](../../crates/of_adapters/src/cme_recovery_session.rs); [cme-mdp3-channel310.md](../../docs/ops/cme-mdp3-channel310.md) | Decode the selected recovery wire template and compose configured market-recovery/replay services, snapshot completion, validated boundaries, timeouts and reconnect. Current session accepts caller-decoded levels. |
+| M10 | Owned bounded CME post-gap payload retention | Partial | [cme_channel.rs](../../crates/of_adapters/src/cme_channel.rs), [cme_recovery_session.rs](../../crates/of_adapters/src/cme_recovery_session.rs) | Retain packet bytes plus A/B provenance within count/byte budgets; replay/discard only after accepted application, fail closed on overflow, and coordinate channel/instrument boundaries. Current APIs leave payload storage to the host. |
+| M11 | CME Security Definition wire ingestion | Partial | [cme_instrument_definition.rs](../../crates/of_adapters/src/cme_instrument_definition.rs), [cme_identity.rs](../../crates/of_adapters/src/cme_identity.rs) | Bind exact supported definition templates to the existing reference-data state, validate artifact identity and deletion/update semantics, and gate unresolved instruments. |
+| M12 | CME match-event grouping and atomic publication | Partial | [cme_incremental.rs](../../crates/of_adapters/src/cme_incremental.rs), [cme_mbp.rs](../../crates/of_adapters/src/cme_mbp.rs) | Use MatchEventIndicator and the pinned schema to group updates across messages/packets; publish only complete validated events, with gap/restart/overflow tests. Exposing the raw indicator is not this workflow. |
+| M13 | CME channel-reset control workflow | Partial | [cme_channel.rs](../../crates/of_adapters/src/cme_channel.rs); [cme-mdp3-channel310.md](../../docs/ops/cme-mdp3-channel310.md) | Decode the selected reset indication, invalidate all affected books/reference generations as required, recover, and reopen only at a proven boundary. An explicit sequence reset helper alone is insufficient. |
+| M14 | CME normalization and runtime adapter bridge | Partial | [cme_incremental.rs](../../crates/of_adapters/src/cme_incremental.rs), [cme_identity.rs](../../crates/of_adapters/src/cme_identity.rs), [cme_recovery_session.rs](../../crates/of_adapters/src/cme_recovery_session.rs) | Compose packet, template, instrument, book and recovery owners with integer scaling and provenance into MarketDataAdapter events; verify multi-instrument channel readiness before publication. |
+
+### Open runtime integration
+
+| ID | Capability | Status | Source / test evidence | Completion boundary or missing acceptance |
+| --- | --- | --- | --- | --- |
+| R11 | Scoped live snapshot/replay recovery orchestration | Partial | [engine_core.rs](../../crates/of_runtime/src/engine_core.rs), [supervisor.rs](../../crates/of_runtime/src/supervisor.rs) | Pause/recover the affected source/partition/symbol, drive adapter recovery and bounded replay, and publish a validated per-scope barrier. begin_recovery/mark_market_data_ready are explicit host calls today. |
+| R12 | Bounded checkpoint-aware graceful shutdown | Partial | [engine_core.rs](../../crates/of_runtime/src/engine_core.rs), [async_supervisor.rs](../../crates/of_runtime/src/async_supervisor.rs) | Add a compatible timeout/cancellation/report API that coordinates adapter drain, final checkpoint/WAL durability and abandoned work. Engine stop remains one best-effort poll; async supervisor shutdown is a separate boundary. |
+| R13 | Runtime checkpoint restoration and state serialization contract | Partial | [checkpoint.rs](../../crates/of_runtime/src/checkpoint.rs), [engine_core.rs](../../crates/of_runtime/src/engine_core.rs); [lib.rs](../../crates/of_persist/src/lib.rs) | Version and restore books, analytics and signal state through a supported contract, then replay from the checkpoint anchor before readiness. Saving caller-supplied checkpoint bytes through a barrier is already R05. |
+| R14 | Reusable engine poll buffers and allocation budget | Partial | [engine_core.rs](../../crates/of_runtime/src/engine_core.rs), [supervisor.rs](../../crates/of_runtime/src/supervisor.rs) | Preserve existing poll signature while reusing engine-owned scratch and enforcing measured growth/overflow policy. Supervisor already reuses scratch; Engine poll_once still creates its event Vec. |
+| R15 | Resource isolation below the adapter boundary | Partial | [supervisor.rs](../../crates/of_runtime/src/supervisor.rs), [engine_core.rs](../../crates/of_runtime/src/engine_core.rs) | Add independent source/partition/symbol budgets and pause/recovery decisions; demonstrate one source or symbol cannot starve or reopen another. Multiple adapter instances alone do not satisfy this. |
+| R16 | Transactional batch subscription plans | Not started | [engine_core.rs](../../crates/of_runtime/src/engine_core.rs), [supervisor.rs](../../crates/of_runtime/src/supervisor.rs) | Add compatible prepare/apply/result semantics with per-symbol failures and explicit rollback/partial-success policy; current subscriptions are individual calls. |
+| R17 | Enforced readiness handoff to signals and OMS/execution | Partial | [engine_types.rs](../../crates/of_runtime/src/engine_types.rs), [engine_core.rs](../../crates/of_runtime/src/engine_core.rs) | Define and test an opt-in enforced consumer gate tied to profile/metadata/scope recovery. A readable readiness enum and quality flags alone do not prove OMS/signal integration. |
+| R18 | Configuration hot reload at a control-plane boundary | Not started | [config.rs](../../crates/of_runtime/src/config.rs), [engine_core.rs](../../crates/of_runtime/src/engine_core.rs) | Add validation/staging/atomic apply or explicit failure rollback for reloadable settings; reject incompatible changes without silently restarting a live sequence domain. |
+| R19 | Queue, ingest and recovery latency/health telemetry | Partial | [metrics.rs](../../crates/of_runtime/src/metrics.rs); [adapter_status.rs](../../crates/of_adapters/src/adapter_status.rs) | Add bounded low-cardinality stage/recovery histograms and per-source readiness/occupancy/drop diagnostics. Existing processing/poll histograms and provider counters remain completed R09. |
+
+### Open bindings and evidence
+
+| ID | Capability | Status | Source / test evidence | Completion boundary or missing acceptance |
+| --- | --- | --- | --- | --- |
+| I01 | Exact wire-profile discovery across C/Python/Java | Not started | [wire_profile.rs](../../crates/of_adapters/src/wire_profile.rs); [api_manifest.toml](../../bindings/api_manifest.toml) | Add compatible inventory/query surfaces for the new exact wire-profile registry, with binding parity and ABI/export evidence. Existing legacy provider inventory bindings do not expose this registry; internal protocol handles remain deferred. |
+| E07 | Full adapter/recovery performance evidence | Partial | [main.rs](../../examples/perf_harness/src/main.rs), [performance.md](../../docs/ops/performance.md) | Measure complete decode/state/normalize/replay paths, recovery time, tail latency, allocation/memory bounds and burst/overflow behavior for each exact profile; record environment and agreed budgets. Existing codec/header microbenchmarks do not cover this. |
+| E08 | Complete independent profile certification bundles | Partial | [wire_profile_conformance.rs](../../crates/of_adapters/src/wire_profile_conformance.rs), [profile_conformance_matrix.rs](../../crates/of_adapters/src/profile_conformance_matrix.rs); [provider_certification.md](../../docs/ops/provider_certification.md) | Assemble per-profile supported/unsupported semantics, schema/config/fixture hashes, service recovery/reconnect/overload scenarios, compatibility evidence and known limits. Local component tests and generated benchmark bundles are prerequisites, not external certification. |
+
+### External maturity gates
+
+| ID | Capability | Status | Source / test evidence | Completion boundary or missing acceptance |
+| --- | --- | --- | --- | --- |
+| X01 | Licensed network/sandbox and provider certification evidence | External | [provider_certification.md](../../docs/ops/provider_certification.md), [nasdaq-totalview-itch5.md](../../docs/ops/nasdaq-totalview-itch5.md), [cme-mdp3-channel310.md](../../docs/ops/cme-mdp3-channel310.md) | Operator supplies entitled environments, current artifacts and recorded provider-specific acceptance results; no such claim follows from local tests. |
+| X02 | Deployment-specific production performance/operations evidence | External | [performance.md](../../docs/ops/performance.md), [provider_certification.md](../../docs/ops/provider_certification.md) | Record fixed hardware/NIC/kernel/CPU policy, real loss/burst/recovery behavior and approved production observations before raising maturity. |
+
+### Deferred expansion
+
+| ID | Capability | Status | Source / test evidence | Completion boundary or missing acceptance |
+| --- | --- | --- | --- | --- |
+| D01 | Cboe PITCH venue profile | Deferred | [lib.rs](../../crates/of_adapters/src/lib.rs) | Section 9 is a design example; schedule a separately pinned codec/session/spin-recovery implementation after the current two-profile scope. |
+| D02 | Eurex/T7 EMDI/MDI/RDI/FAST and EOBI profiles | Deferred | [lib.rs](../../crates/of_adapters/src/lib.rs) | Future separately versioned reference-data, partition and redundant-service profiles; not required to finish the selected Nasdaq/CME baseline. |
+| D03 | OUCH and additional execution-protocol adapters | Deferred | [lib.rs](../../crates/of_adapters/src/lib.rs); section 4.4 of the local design | Execution-platform/FIX facilities elsewhere in the repository do not constitute a new OUCH venue adapter; keep execution expansion separate. |
+| D04 | QUIC/HTTP3 transport | Deferred | [lib.rs](../../crates/of_adapters/src/lib.rs) | Explicit future transport option in section 3.1, not a current acceptance gate. |
+| D05 | Additional Nasdaq products, compressed delivery and semantic controls | Deferred | [itch.rs](../../crates/of_adapters/src/itch.rs), [wire_profile.rs](../../crates/of_adapters/src/wire_profile.rs) | Codec views for additional message kinds are not full IPO/NOII/participant-control workflows. Select a concrete product/control requirement before scheduling further observations; do not add endless control tables as a substitute for N13–N15. |
+| D06 | Additional CME channels, schemas and MBO profiles | Deferred | [cme_mdp_profile.rs](../../crates/of_adapters/src/cme_mdp_profile.rs), [wire_profile.rs](../../crates/of_adapters/src/wire_profile.rs) | Template recognition or validation is not an MBO book implementation; keep expansion beyond channel-310 MBP template 46 separately scoped. |
+
+## Reconciliation of the former nine open bullets
+
+| Old checklist entry | Reconciled status | Canonical ledger IDs |
+| --- | --- | --- |
+| WebSocket depth update continuity | Partial: range/gap checks exist; snapshot and price-keyed depth reconstruction do not | W04, W05 |
+| WebSocket fixture replay | Complete for implemented Binance in-memory raw replay | W03; broader file/timing scope is T03 |
+| Parse variable-length ITCH messages safely | Complete for supported bounded frames/payloads | F02, N01 |
+| Maintain order-level state | Complete for bounded displayed orders | N05 |
+| Map stock-locate and symbols | Complete for day-scoped wire directory lookup | N04; canonical runtime SymbolId bridge is N15 |
+| Emit canonical book/trade events | Partial: wire-semantic callbacks exist; core normalized events do not | N06 complete, N15 remaining |
+| Test order/trade/system/directory messages | Complete for implemented codec/book/observation contracts | N01–N12 and their tests |
+| Test duplicate/gap/malformed/unknown/reconnect/recovery paths | Partial: component tests exist; composed live service failure/reconnect matrix is missing | N02/N03/N08/E02 complete; N14/E08 remaining |
+| Keep transport and payload tests separate | Complete in current module/integration organization | N01, N02, N03, W01 |
+
+## Scope and stale-claim corrections
+
+- Sections 9 and 18.6 of the local design repeat capabilities; never add both
+  sets of bullets to obtain a total. Sections 15/18.8 are acceptance criteria,
+  not extra independent features.
+- The old REST-bootstrap completion note described an identifier-range
+  coordinator, not HTTP fetching or a bootstrapped Binance depth book.
+- The old “canonical event” note described `ItchProjectedEvent`; the projector
+  explicitly refuses to invent core `RawEvent` semantics.
+- CME recovery completion meant atomic scalar/book reconciliation of decoded
+  inputs. Packet retention, wire snapshots and services remain M09/M10.
+- “Checkpoint integration” means the save/durability barrier R05; runtime
+  state restoration is R13. Engine shutdown remains R12 despite the fixed
+  drain bug R01 and separate async-supervisor shutdown support R08.
+- The old runtime “not yet present” list was historical: supervisor, aggregate
+  adapter health, readiness, clocks, checkpoint save, restart policy, async
+  supervision, processing/poll metrics and fault/hash helpers exist.
+- Exact-profile discovery is Rust-only. Existing bindings are compatible, but
+  no C/Python/Java exact-profile inventory was found in the audited surfaces.
+- Exact profile descriptors still advertise experimental maturity and do not
+  claim service recovery/replay merely because primitives or fixture tools exist.
+- The examples for PITCH/Eurex/OUCH and optional transports are expansion
+  candidates, not implicit promises that every venue family is in progress.
+- Historical Stage 7 entries say what remained at each commit. Later entries
+  supersede older mentions of missing payload storage/deadlines/control tables.
+- Feature availability follows Cargo/source, not the proposed names in the
+  design: Nasdaq modules use `nasdaq_itch`; the audited CME foundation modules
+  are currently unconditional. The proposed `codec-*`/`transport-*` inventory
+  is not a list of implemented Cargo features.
+
+## Coverage of the design requirements
+
+This crosswalk accounts for the entire adapter design without turning repeated
+requirements, illustrative APIs, or research observations into extra features.
+
+| Local design section | Reconciled ownership |
+| --- | --- |
+| 1. Problem statement | Foundation F01–F09; SDK/transport T01–T03; venue/runtime integration W04/W05, N13–N15, M09–M14, R11–R19 |
+| 2. Research findings | Context supporting exact profile boundaries; no independent implementation count |
+| 3. Layered architecture | F01–F09, W01–W03, T01/T02, N01–N15, M01–M14; optional QUIC is D04 |
+| 4. Protocol families | Current Nasdaq/CME/WebSocket scopes are inventoried; PITCH, Eurex/FAST, additional execution and products are D01–D06 |
+| 5. Composition API | T01/T02; builder/transport type names in examples are illustrative and absent from the current public SDK |
+| 6. Control/data plane | Existing bounded component contracts F01–F09, N01–N12, M01–M08; integrated budgets/ownership T02, M10, R14/R15 and measurement E07 |
+| 7. Capability/discovery | F09 complete in Rust; I01 for exact-profile cross-language discovery; E08/X01/X02 for justified maturity |
+| 8. Recovery states | F07, N08, M08 and R03 complete as components; W04, N13/N14, M09/M10/M13, R11/R17 for composed workflows |
+| 9. Provider examples | Summaries only; map to the same W/N/M/D IDs, never count a second time |
+| 10. Testing/certification | Component tests in F/W/N/M/R rows and E01/E02; integrated scenarios/bundles E08 and external gates X01/X02 |
+| 11. Security/credentials | Existing WebSocket TLS/host credential boundary W01; generalized backend validation/redaction T02 and integrated evidence E08; entitled artifacts remain X01 |
+| 12. Feature-gate strategy | Proposed future SDK packaging applies to T01/T02/I01; existing Cargo availability must stay compatible, not be inferred from the proposal |
+| 13. Compatibility | A constraint on every future package; E08 includes API/binding/ABI evidence, not a separately counted new feature |
+| 14. Delivery sequence | Completed bounded slices are F/W/N/M/R/E rows; remaining dependencies are the open packages below, not another checklist |
+| 15. Acceptance criteria | T01/T02 for reuse/selection; F01–F09 for bounded contracts; R03/R11/R17 for health/readiness; I01 for discovery; E07/E08/X01/X02 for credible evidence |
+| 16. Final design position | Scope constraint: composable SDK and exact supported venues; no universal compatibility claim |
+| 17. Runtime audit | R01–R10 delivered slices; R11–R19 remaining scopes, with partial foundation versus complete workflow distinguished |
+| 18. Research, plans, cost and go/no-go gates | Foundation/profile components mapped above; cost estimates are historical planning context; evidence gates E07/E08/X01/X02 remain open |
+
+No implementation or external maturity gate is closed by this reconciliation.
+The status changes correct tracking; they do not change code or enlarge the
+runtime's currently supported public contract.
+
+## Recommended implementation order
+
+1. Finish W05/W04 together in small independently reviewable slices: correct
+   Binance depth state, then bounded snapshot fetch/install/replay.
+2. Finish N13, then N14 and N15; choose explicit control/normalization policies
+   instead of adding further observation tables without a readiness consumer.
+3. Finish M10/M09/M11, then M12/M13/M14 with exact schema/fixture evidence.
+4. Integrate runtime R11/R17/R15, then R12/R13/R14/R16/R18/R19 without widening
+   existing configuration layouts or changing legacy defaults.
+5. Expose T01/T02/T03 and I01 as their ownership contracts stabilize; assemble
+   E07/E08 before attempting external gates X01/X02.
+
+These dependencies overlap; the order is a planning guide, not another set of
+counted features. Reconcile this ledger whenever a work package reaches its
+acceptance boundary, and record the implementing commit/evidence before
+changing its status. Decompose a row only deliberately, updating counts and
+explaining the new boundary. Do not mark a row complete solely because one
+helper or one happy-path fixture exists.

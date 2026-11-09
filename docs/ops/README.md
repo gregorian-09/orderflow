@@ -2,6 +2,9 @@
 
 Runbooks, deployment settings, and observability dashboards are documented here.
 
+- [Adapter platform status](adapter-platform-status.md): reconciled capability
+  ledger, remaining implementation packages, external maturity gates, and
+  deferred expansion for the adapter SDK and its runtime dependencies.
 - `release-0.5.0.md`: release-candidate notes and upgrade guidance for `0.5.0`.
 - `release-policy.md`: release cadence, compatibility, stabilization, approval,
   publication, and recovery policy.
