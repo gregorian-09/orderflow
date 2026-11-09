@@ -367,6 +367,13 @@ What changes for adapter authors:
 - stream-oriented profiles can use [`LengthPrefixedFramer`] with caller-owned
   scratch storage to reassemble fragmented frames without per-frame heap
   allocation.
+  At transport or fixture EOF, `validate_end_of_input()` checks all buffered
+  frames for a truncated prefix, truncated payload, or invalid length without
+  consuming or modifying input. Complete packets may still be decoded afterward,
+  and additional bytes may complete a truncated frame before retrying. The
+  SoupBinTCP framer exposes the same check. This validates byte boundaries only;
+  protocol payloads, session termination, and missing whole messages require
+  their own validation. Existing incremental reads retain their behavior.
 - packet-oriented profiles can use [`DatagramBatch`] to validate bounded
   packet count and byte budgets while retaining borrowed datagram payloads.
 - binary profiles can use [`MessagePolicy`] to validate per-message payload

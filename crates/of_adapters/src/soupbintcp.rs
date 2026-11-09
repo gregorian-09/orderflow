@@ -414,6 +414,22 @@ impl<'a> SoupBinTcpFramer<'a> {
         self.max_payload_len
     }
 
+    /// Checks that buffered stream input ends at a complete framing boundary.
+    ///
+    /// Complete packets may remain unconsumed. This neither consumes nor closes
+    /// the framer, and additional input may be supplied after a failed check.
+    /// Use [`Self::next_packet`] and the appropriate typed packet/session
+    /// decoders to validate protocol semantics. This check alone does not
+    /// establish a clean SoupBinTCP session end.
+    ///
+    /// # Errors
+    /// Returns [`SoupBinTcpDecodeError::Framing`] for a truncated prefix,
+    /// truncated payload, or invalid length anywhere in the buffered input.
+    /// Both framer state and scratch bytes remain unchanged on every result.
+    pub fn validate_end_of_input(&self) -> Result<(), SoupBinTcpDecodeError> {
+        self.inner.validate_end_of_input().map_err(Into::into)
+    }
+
     /// Returns the number of bytes currently buffered.
     pub const fn buffered_len(&self) -> usize {
         self.inner.buffered_len()

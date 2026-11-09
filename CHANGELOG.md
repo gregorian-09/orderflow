@@ -6,6 +6,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added non-consuming `validate_end_of_input` checks to the length-prefixed and
+  SoupBinTCP framers, with typed truncation errors and relative byte offsets.
+  Stream replays can now reject incomplete final frames without losing buffered
+  packets or preventing retry. See `tests/stream_end_of_input.rs` for boundary
+  and SoupBinTCP integration coverage.
 - Added bounded, allocation-free `of_adapters::DatagramFixtureReplay` for raw
   datagram fixtures, with deterministic rewind and retryable buffer errors that
   preserve cursor and destination. Covers the datagram fixture-replay slice of

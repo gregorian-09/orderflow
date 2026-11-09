@@ -46,6 +46,24 @@ pub enum FramingError {
         /// Total scratch capacity.
         capacity: usize,
     },
+    /// End of input split a length prefix before its payload length was known.
+    TruncatedPrefix {
+        /// Byte offset from the first currently buffered, unconsumed byte.
+        offset: usize,
+        /// Number of prefix bytes available at this offset.
+        available: usize,
+        /// Configured prefix width in bytes.
+        required: usize,
+    },
+    /// End of input split a payload after a valid, complete length prefix.
+    TruncatedPayload {
+        /// Byte offset from the first currently buffered, unconsumed byte.
+        offset: usize,
+        /// Number of payload bytes available, excluding the prefix.
+        available: usize,
+        /// Number of payload bytes declared by the prefix.
+        required: usize,
+    },
 }
 
 impl fmt::Display for FramingError {
@@ -80,6 +98,12 @@ impl fmt::Display for FramingError {
             } => write!(
                 f,
                 "framer buffer cannot accept {incoming} bytes with {buffered} of {capacity} bytes occupied"
+            ),
+            Self::TruncatedPrefix { offset, available, required } => write!(
+                f, "truncated frame prefix at buffered offset {offset}: {available} of {required} bytes available"
+            ),
+            Self::TruncatedPayload { offset, available, required } => write!(
+                f, "truncated frame payload at buffered offset {offset}: {available} of {required} bytes available"
             ),
         }
     }
@@ -202,6 +226,67 @@ impl<'a> LengthPrefixedFramer<'a> {
             .is_some_and(|total| total <= self.buffered_len())
     }
 
+    /// Verifies that buffered input ends on a complete frame boundary.
+    ///
+    /// Call this when a replay file or transport reaches EOF. Empty input and
+    /// complete, unconsumed frames are valid. Every buffered frame is checked,
+    /// including frames after the next one. This performs no allocation and
+    /// takes time proportional to the buffered prefixes. It does not consume,
+    /// compact, reset, or close the framer, on success or failure. Additional
+    /// bytes may be pushed to complete a truncated frame and retry validation.
+    ///
+    /// This checks framing only, not payload semantics, protocol session end
+    /// markers, or missing whole frames. Continue using [`Self::next_frame`]
+    /// and the protocol decoder to process complete packets.
+    ///
+    /// # Errors
+    /// Returns [`FramingError::TruncatedPrefix`] or
+    /// [`FramingError::TruncatedPayload`] at the first incomplete frame.
+    /// Complete prefixes exceeding the configured maximum or target integer
+    /// width return the same length errors as [`Self::next_frame`], even when
+    /// their payload is incomplete. Error offsets are relative to the first
+    /// currently unconsumed byte, not the beginning of the original stream.
+    ///
+    /// # Example
+    /// ```
+    /// use of_adapters::{BinaryByteOrder, FramingError, LengthPrefixedFramer};
+    /// let mut storage = [0; 16];
+    /// let mut framer = LengthPrefixedFramer::new(
+    ///     &mut storage, 2, BinaryByteOrder::BigEndian, 8,
+    /// )?;
+    /// framer.push(&[0, 3, b'A'])?;
+    /// assert!(matches!(framer.validate_end_of_input(),
+    ///     Err(FramingError::TruncatedPayload { available: 1, required: 3, .. })));
+    /// framer.push(b"BC")?;
+    /// framer.validate_end_of_input()?;
+    /// assert_eq!(framer.next_frame()?.unwrap().payload(), b"ABC");
+    /// # Ok::<(), FramingError>(())
+    /// ```
+    pub fn validate_end_of_input(&self) -> Result<(), FramingError> {
+        let mut cursor = self.start;
+        while cursor < self.end {
+            let available = self.end - cursor;
+            let offset = cursor - self.start;
+            if available < self.prefix_width {
+                return Err(FramingError::TruncatedPrefix {
+                    offset,
+                    available,
+                    required: self.prefix_width,
+                });
+            }
+            let frame_len = self.validated_frame_len_at(cursor)?;
+            if available < frame_len {
+                return Err(FramingError::TruncatedPayload {
+                    offset,
+                    available: available - self.prefix_width,
+                    required: frame_len - self.prefix_width,
+                });
+            }
+            cursor += frame_len;
+        }
+        Ok(())
+    }
+
     /// Appends one input chunk, returning the number of bytes accepted.
     ///
     /// The operation is all-or-nothing. If the chunk does not fit after
@@ -232,24 +317,12 @@ impl<'a> LengthPrefixedFramer<'a> {
         if self.buffered_len() < self.prefix_width {
             return Ok(None);
         }
-        let payload_len = self.decode_length()?;
-        if payload_len > self.max_payload_len {
-            return Err(FramingError::FrameTooLarge {
-                length: payload_len,
-                max_payload_len: self.max_payload_len,
-            });
-        }
-        let frame_len =
-            self.prefix_width
-                .checked_add(payload_len)
-                .ok_or(FramingError::LengthOverflow {
-                    length: payload_len as u64,
-                })?;
+        let frame_len = self.validated_frame_len_at(self.start)?;
         if self.buffered_len() < frame_len {
             return Ok(None);
         }
         let payload_start = self.start + self.prefix_width;
-        let payload_end = payload_start + payload_len;
+        let payload_end = self.start + frame_len;
         self.start += frame_len;
         Ok(Some(LengthPrefixedFrame {
             payload: &self.storage[payload_start..payload_end],
@@ -273,7 +346,27 @@ impl<'a> LengthPrefixedFramer<'a> {
     }
 
     fn decode_length(&self) -> Result<usize, FramingError> {
-        let prefix = &self.storage[self.start..self.start + self.prefix_width];
+        self.decode_length_at(self.start)
+    }
+
+    // Call only after proving a complete prefix exists at `offset`.
+    fn validated_frame_len_at(&self, offset: usize) -> Result<usize, FramingError> {
+        let payload_len = self.decode_length_at(offset)?;
+        if payload_len > self.max_payload_len {
+            return Err(FramingError::FrameTooLarge {
+                length: payload_len,
+                max_payload_len: self.max_payload_len,
+            });
+        }
+        self.prefix_width
+            .checked_add(payload_len)
+            .ok_or(FramingError::LengthOverflow {
+                length: payload_len as u64,
+            })
+    }
+
+    fn decode_length_at(&self, offset: usize) -> Result<usize, FramingError> {
+        let prefix = &self.storage[offset..offset + self.prefix_width];
         let length = match self.byte_order {
             BinaryByteOrder::BigEndian => prefix
                 .iter()
