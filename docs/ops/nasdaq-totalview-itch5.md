@@ -486,7 +486,23 @@ retains the historical 26-byte form, ignoring its final extra byte. Use
 length validation; legacy length helpers and error diagnostics still report
 26 for `H`. Hosts requiring canonical-only input must check framed length
 before decoding. The composed profiles continue projecting these messages as
-control events; this fix does not add a trading-state registry or trading gate.
+control events. A separate observation table is available without introducing
+an automatic trading gate.
+
+### Trading-action observations
+
+Hosts may route an admitted decoded `H` message to `ItchTradingActionTable`
+with its application sequence. The table copies fields and orders observations
+per locate, preserving unknown state bytes and rejecting stale/conflicting
+updates or unexpected symbol changes without mutation. `T` is one observed
+state, not a readiness or permission decision. Combine metadata completeness,
+transport continuity, book recovery, and market-wide policy separately.
+
+An unseen locate remains `None`. Sequence gaps across observations may reflect
+interleaved feed messages and are not diagnosed by this table. Reset at day or
+session boundaries and rebuild observations after discontinuities according to
+host recovery policy. Profiles do not automatically own or reset this table,
+and a rejected observation does not roll back a session already advanced.
 
 ### Stock-locate directory
 

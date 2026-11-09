@@ -96,6 +96,9 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
 - Host-owned monotonic recovery budgets: `RecoveryDeadline`, `RecoveryDeadlineError`
 - Optional Nasdaq directory: `ItchStockLocateDirectory`, `ItchInstrument`,
   `ItchDirectoryError`
+- Optional trading-action observations: `ItchTradingActionTable`,
+  `ItchTradingActionObservation`, `ItchTradingActionUpdate`, `ItchTradingState`,
+  `ItchTradingActionError`
 - Optional Nasdaq order state: `ItchOrderBook`, `ItchOrder`,
   `ItchOrderBookUpdate`, `ItchOrderBookTransition`, `ItchOrderBookError`,
   `ItchOrderBookSnapshot`, and `ItchOrderBookSnapshotError`
@@ -487,6 +490,8 @@ Public types:
 - `NasdaqItch5Codec`
 - `ItchGlimpseDecodeError`, `ItchGlimpseMessage`, `NasdaqGlimpse5Codec`
 - `ItchGlimpseOrderSnapshot`, `ItchGlimpseSnapshotError`
+- `ItchTradingActionTable`, `ItchTradingActionObservation`, `ItchTradingState`,
+  `ItchTradingActionUpdate`, `ItchTradingActionError`
 - `ItchBufferedOrderBookRecovery`, `ItchBufferedRecoveryError`,
   `ItchBufferedReplayDecision`
 - `RecoveryDeadline`, `RecoveryDeadlineError`
@@ -618,6 +623,10 @@ Public functions and methods:
 - `decode_itch5`
 - `itch5_message_length`
 - `itch5_wire_message_length`, `ItchMessageType::wire_length`
+- `ItchTradingState::from_byte`, `as_byte`, `is_trading`
+- `ItchTradingActionObservation::header`, `sequence`, `stock`, `state`, `reserved`, `reason`
+- `ItchTradingActionTable::new`, `capacity`, `len`, `is_empty`, `get`,
+  `observe_payload`, `observe`, `reset`
 - `decode_glimpse5`
 - `ItchGlimpseOrderSnapshot::new`, `capacity`, `len`, `is_empty`,
   `snapshot_sequence`, `push_payload`, `install_into`, `reset`
@@ -1373,7 +1382,7 @@ report the canonical length; the existing `expected_length` and
 `itch5_message_length` keep returning 26 for `H`. All other supported types have
 identical canonical and legacy lengths. A host requiring canonical-only input
 should compare the framed payload length with the new wire-length helper before
-decoding. This change does not interpret trading-state flags or establish
+decoding. The decoder does not interpret trading-state flags or establish
 whether a security is safe to trade.
 
 The module intentionally ends at the payload boundary:
@@ -1552,6 +1561,37 @@ read the type byte and needs to validate a bounded message slice. It returns
 `None` for an unknown type and never guesses a length. `ItchMessage::header`
 and `ItchMessage::message_type` expose common metadata without reparsing the
 borrowed payload.
+
+### Day-scoped trading-action observations
+
+`ItchTradingActionTable` retains the latest accepted `H` observation per nonzero
+stock locate. It allocates 65,536 slots at construction; updates and reset do
+not allocate. `observe_payload` uses the existing codec, including canonical
+and legacy `H` lengths. `observe` accepts an already-decoded trading action,
+validating fixed-width fields even if a caller modified the borrowed view.
+Owned observations preserve the symbol, reason, reserved byte, common header,
+and host-supplied feed sequence after receive-buffer reuse.
+
+The [pinned specification, section 4.2.2](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHSpecification_5.0.pdf)
+defines the `H`, `P`, `Q`, and `T` trading-state codes. Other bytes remain
+`Unknown(raw)` and never report trading. An unseen locate returns `None`.
+`is_trading()` reports only an observed `T`; it does not combine feed freshness,
+book recovery, market-wide controls, risk checks, or order-entry permission.
+
+Ordering uses the supplied application sequence per locate, not exchange
+timestamps. An identical repeated sequence returns `Duplicate`. Stale or
+conflicting repeats and symbol changes at an existing locate return errors
+without changing any accepted observation. Larger sequence gaps are allowed
+because unrelated feed messages may interleave; global continuity remains a
+transport/recovery responsibility. Reset on day/session changes before reusing
+locates, and rebuild metadata after a discontinuity as required by host policy.
+
+The observer does not roll back a transport/profile already advanced by the
+host, change its order book, or manage readiness. The host decides how an
+observation error affects publication and recovery. Existing profile control
+events are unchanged. See `tests/itch_trading_action_state.rs` for fragmented
+SoupBinTCP admission, state transitions, unknown bytes, atomic rejections, and
+day/sequence boundary coverage.
 
 ### Day-scoped stock-locate directory
 

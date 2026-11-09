@@ -6,6 +6,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added the optional `ItchTradingActionTable` with copied per-locate state,
+  reasons, symbols, headers, and application sequences. Known states are typed,
+  unknown bytes are preserved, repeats are idempotent, and stale/conflicting
+  updates preserve accepted state. See `tests/itch_trading_action_state.rs` for
+  transport integration and rejection/reset evidence.
 - Added `ItchMessageType::wire_length` and `itch5_wire_message_length` for
   canonical ITCH payload lengths, preserving legacy length-helper results.
 - Added immutable `RecoveryDeadline` and opt-in

@@ -61,6 +61,8 @@ pub mod itch_projection;
 pub mod itch_recovery;
 #[cfg(feature = "nasdaq_itch")]
 pub mod itch_soupbintcp;
+#[cfg(feature = "nasdaq_itch")]
+mod itch_trading_action;
 #[path = "message_policy.rs"]
 mod message_policy;
 #[path = "adapter_mock.rs"]
@@ -137,6 +139,8 @@ pub use itch_projection::*;
 pub use itch_recovery::*;
 #[cfg(feature = "nasdaq_itch")]
 pub use itch_soupbintcp::*;
+#[cfg(feature = "nasdaq_itch")]
+pub use itch_trading_action::*;
 pub use message_policy::*;
 pub use mock::*;
 pub use normalization::*;
