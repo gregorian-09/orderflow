@@ -1691,6 +1691,13 @@ directory messages are not treated as an error: the later record is the
 current authoritative value for that day, which is useful when replaying a
 feed that republishes metadata.
 
+Both update paths check that `stock` contains eight bytes and `issue_sub_type`
+contains two before changing the table. Modified decoded views or custom
+decoders with wrong-length fields return `ItchDirectoryError::InvalidFieldLength`.
+Every rejected update preserves all entries and the populated count. Valid
+updates copy the fields without allocation and retain same-locate replacement
+behavior; field contents remain subject to the host's validation policy.
+
 ```rust,ignore
 use of_adapters::{ItchInstrument, ItchStockLocateDirectory};
 use of_adapters::itch::decode_itch5;

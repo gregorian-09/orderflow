@@ -477,6 +477,16 @@ certificate must not silently disable peer verification.
 
 ## Order Book and Symbol Semantics
 
+### Checked directory admission
+
+`ItchStockLocateDirectory::apply` and `apply_message` validate the eight-byte
+stock and two-byte issue subtype before committing an update. Wrong-length
+borrowed fields return `ItchDirectoryError::InvalidFieldLength`, preserving
+all mappings and the populated count, including on replacement. Valid updates
+still copy their fields and replace the previous record at the same locate.
+This shape check does not establish metadata freshness or recovery readiness;
+the host retains responsibility for field-content and session policy.
+
 ### Trading-action wire length
 
 The pinned [2015-03-06 ITCH specification, section 4.2.2](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHSpecification_5.0.pdf)

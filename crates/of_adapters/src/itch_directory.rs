@@ -64,12 +64,10 @@ impl ItchInstrument {
         &self.issue_sub_type
     }
 
-    fn from_directory(directory: &ItchStockDirectory<'_>) -> Self {
-        let mut stock = [b' '; 8];
-        stock.copy_from_slice(directory.stock);
-        let mut issue_sub_type = [b' '; 2];
-        issue_sub_type.copy_from_slice(directory.issue_sub_type);
-        Self {
+    fn from_directory(directory: &ItchStockDirectory<'_>) -> Result<Self, ItchDirectoryError> {
+        let stock = copy_field(directory.stock, "stock")?;
+        let issue_sub_type = copy_field(directory.issue_sub_type, "issue_sub_type")?;
+        Ok(Self {
             stock_locate: directory.header.stock_locate,
             stock,
             market_category: directory.market_category,
@@ -85,7 +83,7 @@ impl ItchInstrument {
             etp_flag: directory.etp_flag,
             etp_leverage_factor: directory.etp_leverage_factor,
             inverse_indicator: directory.inverse_indicator,
-        }
+        })
     }
 }
 
@@ -103,6 +101,18 @@ pub enum ItchDirectoryError {
         /// Message type received by `apply_message`.
         message_type: ItchMessageType,
     },
+    /// A borrowed fixed-width field has an invalid length.
+    ///
+    /// This can occur when a caller modifies a decoded view or supplies a
+    /// directory record from its own decoder.
+    InvalidFieldLength {
+        /// Name of the invalid fixed-width field.
+        field: &'static str,
+        /// Required number of bytes.
+        expected: usize,
+        /// Number of bytes supplied by the caller.
+        actual: usize,
+    },
 }
 
 impl fmt::Display for ItchDirectoryError {
@@ -114,6 +124,14 @@ impl fmt::Display for ItchDirectoryError {
             Self::UnsupportedMessageType { message_type } => write!(
                 f,
                 "ITCH directory accepts StockDirectory messages, received {message_type}"
+            ),
+            Self::InvalidFieldLength {
+                field,
+                expected,
+                actual,
+            } => write!(
+                f,
+                "ITCH directory field {field} requires {expected} bytes, received {actual}"
             ),
         }
     }
@@ -188,20 +206,36 @@ impl ItchStockLocateDirectory {
     }
 
     /// Applies one decoded Stock Directory message in place.
+    ///
+    /// Both borrowed fixed-width fields are validated and copied before any
+    /// entry or count changes. Successful updates retain existing replacement
+    /// behavior and perform no allocation.
+    ///
+    /// # Errors
+    /// Returns [`ItchDirectoryError::InvalidStockLocate`] for zero locate,
+    /// or [`ItchDirectoryError::InvalidFieldLength`] unless `stock` has eight
+    /// bytes and `issue_sub_type` has two. Every error preserves all entries
+    /// and the populated count, including for manually modified decoded views.
     pub fn apply(&mut self, directory: &ItchStockDirectory<'_>) -> Result<(), ItchDirectoryError> {
         let stock_locate = directory.header.stock_locate;
         if stock_locate == 0 {
             return Err(ItchDirectoryError::InvalidStockLocate { stock_locate });
         }
+        let candidate = ItchInstrument::from_directory(directory)?;
         let slot = &mut self.entries[stock_locate as usize];
         if slot.is_none() {
             self.known_count += 1;
         }
-        *slot = Some(ItchInstrument::from_directory(directory));
+        *slot = Some(candidate);
         Ok(())
     }
 
     /// Applies a decoded message when it is a Stock Directory message.
+    ///
+    /// # Errors
+    /// Returns [`ItchDirectoryError::UnsupportedMessageType`] for another
+    /// variant, or the same validation errors as [`Self::apply`]. Rejection
+    /// preserves every entry and the populated count.
     pub fn apply_message(&mut self, message: &ItchMessage<'_>) -> Result<(), ItchDirectoryError> {
         match message {
             ItchMessage::StockDirectory(directory) => self.apply(directory),
@@ -225,6 +259,21 @@ impl ItchStockLocateDirectory {
         self.entries.fill(None);
         self.known_count = 0;
     }
+}
+
+// Shape checks occur before table mutation; no dynamic field can reach a
+// fixed-size copy that panics after the populated count has advanced.
+fn copy_field<const N: usize>(
+    value: &[u8],
+    field: &'static str,
+) -> Result<[u8; N], ItchDirectoryError> {
+    value
+        .try_into()
+        .map_err(|_| ItchDirectoryError::InvalidFieldLength {
+            field,
+            expected: N,
+            actual: value.len(),
+        })
 }
 
 fn trim_right_spaces(value: &[u8]) -> &[u8] {

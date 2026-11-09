@@ -62,6 +62,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
   evidence collection, and partial-publication recovery in the release policy
   and operational checklist.
 ### Fixed
+- Make ITCH Stock Directory admission atomic for wrong-length borrowed stock
+  and issue-subtype fields. Return `ItchDirectoryError::InvalidFieldLength`
+  before changing any mapping or count instead of panicking during a copy.
+  Existing valid replacements and reserved-locate errors remain unchanged.
+  See `crates/of_adapters/tests/itch_directory_admission.rs` for rejection,
+  ownership, and corrected-retry regression coverage.
 - Decode canonical 25-byte ITCH Stock Trading Action (`H`) messages according
   to the pinned Nasdaq 2015-03-06 specification, section 4.2.2. Continue accepting
   the historical 26-byte form and preserve invalid-length diagnostic values.
