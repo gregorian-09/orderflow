@@ -116,7 +116,11 @@ impl ItchMessageType {
         }
     }
 
-    /// Returns the exact payload length for this ITCH message type.
+    /// Returns the legacy decoder length for this message type.
+    ///
+    /// Stock Trading Action (`H`) retains the historical value 26 for API
+    /// compatibility; the protocol payload is 25 bytes. Use [`Self::wire_length`]
+    /// for canonical wire lengths. The decoder accepts both `H` forms.
     pub const fn expected_length(self) -> usize {
         match self {
             Self::SystemEvent => 12,
@@ -139,6 +143,18 @@ impl ItchMessageType {
             Self::BrokenTrade => 19,
             Self::Noii => 50,
             Self::Rpii => 20,
+        }
+    }
+
+    /// Returns the canonical payload length in the pinned ITCH 5.0 specification.
+    ///
+    /// Stock Trading Action is 25 bytes, including the common header and all
+    /// four reason bytes. This differs from its legacy [`Self::expected_length`]
+    /// result; all other supported message types have the same length in both.
+    pub const fn wire_length(self) -> usize {
+        match self {
+            Self::StockTradingAction => 25,
+            _ => self.expected_length(),
         }
     }
 }
@@ -181,11 +197,12 @@ pub enum ItchDecodeError {
         /// Unrecognized wire identifier.
         message_type: u8,
     },
-    /// The frame length does not match the selected message type exactly.
+    /// The frame length matches neither the canonical length nor a supported
+    /// compatibility length for the selected message type.
     InvalidLength {
         /// Known message type whose length was checked.
         message_type: ItchMessageType,
-        /// Required message length in bytes.
+        /// Legacy expected length in bytes, retained for diagnostic compatibility.
         expected: usize,
         /// Supplied frame length in bytes.
         actual: usize,
@@ -670,7 +687,10 @@ impl NasdaqItch5Codec {
     }
 }
 
-/// Returns the exact length for a known ITCH message-type byte.
+/// Returns the legacy decoder length for a known ITCH message-type byte.
+///
+/// `H` retains the historical value 26. Use [`itch5_wire_message_length`] for
+/// the canonical wire length (25 for `H`). Unknown message types return `None`.
 pub const fn itch5_message_length(message_type: u8) -> Option<usize> {
     match ItchMessageType::from_byte(message_type) {
         Some(message_type) => Some(message_type.expected_length()),
@@ -678,7 +698,29 @@ pub const fn itch5_message_length(message_type: u8) -> Option<usize> {
     }
 }
 
+/// Returns the canonical wire payload length for a supported ITCH type byte.
+///
+/// Lengths exclude transport framing. Unknown message types return `None`.
+///
+/// # Example
+/// ```
+/// use of_adapters::itch::{itch5_message_length, itch5_wire_message_length};
+/// assert_eq!(itch5_wire_message_length(b'H'), Some(25));
+/// assert_eq!(itch5_message_length(b'H'), Some(26)); // Legacy compatibility.
+/// ```
+pub const fn itch5_wire_message_length(message_type: u8) -> Option<usize> {
+    match ItchMessageType::from_byte(message_type) {
+        Some(message_type) => Some(message_type.wire_length()),
+        None => None,
+    }
+}
+
 /// Decodes one complete Nasdaq TotalView-ITCH 5.0 payload message.
+///
+/// Stock Trading Action (`H`) accepts the canonical 25-byte payload and the
+/// legacy 26-byte form. The latter's extra final byte is ignored, preserving
+/// previous behavior. Other known types require their canonical length exactly.
+/// Invalid-length diagnostics retain the legacy expected-length value.
 pub fn decode_itch5<'a>(frame: &'a [u8]) -> Result<ItchMessage<'a>, ItchDecodeError> {
     let mut cursor = ByteCursor::new(frame);
     let raw_type = cursor.peek_u8()?;
@@ -687,7 +729,7 @@ pub fn decode_itch5<'a>(frame: &'a [u8]) -> Result<ItchMessage<'a>, ItchDecodeEr
             message_type: raw_type,
         })?;
     let expected = message_type.expected_length();
-    if frame.len() != expected {
+    if frame.len() != expected && frame.len() != message_type.wire_length() {
         return Err(ItchDecodeError::InvalidLength {
             message_type,
             expected,

@@ -86,7 +86,7 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
   [`AdapterReplayTranscript`],
   [`AdapterReplayTranscriptSummary`]
 - Optional Nasdaq codec: `NasdaqItch5Codec`, `ItchMessage`, `decode_itch5`,
-  `itch5_message_length`
+  `itch5_message_length`, `itch5_wire_message_length`
 - Optional Nasdaq GLIMPSE codec: `NasdaqGlimpse5Codec`, `ItchGlimpseMessage`,
   `ItchGlimpseDecodeError`, `decode_glimpse5`
 - Optional GLIMPSE order snapshot assembly: `ItchGlimpseOrderSnapshot`,
@@ -617,6 +617,7 @@ Public functions and methods:
 - [`describe_adapter_profile`]
 - `decode_itch5`
 - `itch5_message_length`
+- `itch5_wire_message_length`, `ItchMessageType::wire_length`
 - `decode_glimpse5`
 - `ItchGlimpseOrderSnapshot::new`, `capacity`, `len`, `is_empty`,
   `snapshot_sequence`, `push_payload`, `install_into`, `reset`
@@ -1360,9 +1361,20 @@ specification](https://www.nasdaqtrader.com/content/technicalsupport/specificati
 The specification defines a sequence of variable-length binary messages,
 big-endian integer fields, ASCII fields padded with spaces, nanoseconds since
 midnight timestamps, and fixed-point prices. `decode_itch5` checks the first
-message byte, requires the exact message length, reads all numeric values in
+message byte, validates the payload length, reads all numeric values in
 network byte order, and returns borrowed slices for symbols, MPIDs, reasons,
 and attribution fields.
+
+Stock Trading Action (`H`) has a canonical 25-byte payload in the pinned
+specification: its four-byte reason occupies offsets 21 through 24. The codec
+also accepts the historical 26-byte form and ignores its final extra byte for
+compatibility. `ItchMessageType::wire_length` and `itch5_wire_message_length`
+report the canonical length; the existing `expected_length` and
+`itch5_message_length` keep returning 26 for `H`. All other supported types have
+identical canonical and legacy lengths. A host requiring canonical-only input
+should compare the framed payload length with the new wire-length helper before
+decoding. This change does not interpret trading-state flags or establish
+whether a security is safe to trade.
 
 The module intentionally ends at the payload boundary:
 
@@ -1465,7 +1477,7 @@ input, attributed orders, post-gap installation, overlap discard, and replay.
 | --- | --- | --- | ---: |
 | `S` | `SystemEvent` | Feed and market lifecycle event | 12 |
 | `R` | `StockDirectory` | Instrument and listing metadata | 39 |
-| `H` | `StockTradingAction` | Halt, pause, quotation, or trading state | 26 |
+| `H` | `StockTradingAction` | Halt, pause, quotation, or trading state | 25 (legacy 26 accepted) |
 | `Y` | `RegShoRestriction` | Regulation SHO restriction status | 20 |
 | `L` | `MarketParticipantPosition` | MPID status and market-maker attributes | 26 |
 | `V` | `MwcbDeclineLevel` | Market-wide circuit-breaker levels | 35 |
@@ -1526,14 +1538,16 @@ the codec does not convert it to floating point or select a global tick size.
 The caller can use the shared fixed-point primitives after it has selected the
 instrument's normalization policy.
 
-`ItchDecodeError::InvalidLength` is fail-closed and exact. A stream framer
+`ItchDecodeError::InvalidLength` rejects unsupported sizes; its `expected`
+field retains the legacy length, including 26 for `H`. Only the canonical
+25-byte and legacy 26-byte `H` forms are accepted. A stream framer
 should establish one complete payload before calling the codec; a truncated
 stream unit is a framing/incomplete-input event, not an unknown ITCH message.
 `ItchDecodeError::UnknownMessageType` allows the session to apply the profile's
 unknown-message policy. `NonAscii` rejects malformed alpha fields without
 allocating a replacement string.
 
-`itch5_message_length` is useful when a higher-level batch parser has already
+`itch5_wire_message_length` is useful when a higher-level batch parser has already
 read the type byte and needs to validate a bounded message slice. It returns
 `None` for an unknown type and never guesses a length. `ItchMessage::header`
 and `ItchMessage::message_type` expose common metadata without reparsing the

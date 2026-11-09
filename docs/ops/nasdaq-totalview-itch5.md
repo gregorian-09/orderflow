@@ -477,6 +477,17 @@ certificate must not silently disable peer verification.
 
 ## Order Book and Symbol Semantics
 
+### Trading-action wire length
+
+The pinned [2015-03-06 ITCH specification, section 4.2.2](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHSpecification_5.0.pdf)
+defines `H` payloads as 25 bytes. The decoder accepts that canonical form and
+retains the historical 26-byte form, ignoring its final extra byte. Use
+`itch5_wire_message_length` or `ItchMessageType::wire_length` for canonical
+length validation; legacy length helpers and error diagnostics still report
+26 for `H`. Hosts requiring canonical-only input must check framed length
+before decoding. The composed profiles continue projecting these messages as
+control events; this fix does not add a trading-state registry or trading gate.
+
 ### Stock-locate directory
 
 ITCH order messages identify securities using a compact stock-locate value.

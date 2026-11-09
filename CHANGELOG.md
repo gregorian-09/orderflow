@@ -6,6 +6,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added `ItchMessageType::wire_length` and `itch5_wire_message_length` for
+  canonical ITCH payload lengths, preserving legacy length-helper results.
 - Added immutable `RecoveryDeadline` and opt-in
   `ItchBufferedOrderBookRecovery::check_recovery_deadline` for monotonic recovery
   time budgets. Expiry closes readiness while preserving the book, sequence,
@@ -45,6 +47,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
   evidence collection, and partial-publication recovery in the release policy
   and operational checklist.
 ### Fixed
+- Decode canonical 25-byte ITCH Stock Trading Action (`H`) messages according
+  to the pinned Nasdaq 2015-03-06 specification, section 4.2.2. Continue accepting
+  the historical 26-byte form and preserve invalid-length diagnostic values.
+  See `tests/itch_trading_action.rs` for borrowed-field and SoupBinTCP/MoldUDP64
+  rejection/retry evidence.
 - Replaced the Binance/Rithmic handwritten WebSocket handshake and frame
   transport with an optional synchronous Tungstenite client. The shared
   transport now validates the upgrade response, enforces frame, message, and
