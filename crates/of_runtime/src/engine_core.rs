@@ -2,6 +2,9 @@ use super::*;
 use of_core::{BookAction, Side};
 use std::sync::Arc;
 
+#[path = "engine_poll.rs"]
+mod poll;
+
 /// Runtime engine over a market-data adapter and signal module.
 pub struct Engine<A: MarketDataAdapter, S: SignalModule> {
     cfg: EngineConfig,
@@ -24,6 +27,7 @@ pub struct Engine<A: MarketDataAdapter, S: SignalModule> {
     last_health_fingerprint: String,
     last_quality_flags_bits: u32,
     last_events: Vec<RawEvent>,
+    poll_events: poll::PollEventBuffer,
     external: ExternalFeedState,
     max_events_per_poll: Option<usize>,
     ingress_policy: IngressPolicy,
@@ -126,6 +130,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             last_health_fingerprint: String::new(),
             last_quality_flags_bits: 0,
             last_events: Vec::new(),
+            poll_events: poll::PollEventBuffer::default(),
             external: ExternalFeedState::default(),
             max_events_per_poll: max_events_per_poll_from_env(),
             ingress_policy: IngressPolicy::LegacyDrop,
@@ -740,147 +745,6 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         self.process_event(event, effective_quality, true)?;
         self.update_health_state(effective_quality);
         Ok(())
-    }
-
-    /// Polls adapter once and processes all returned events.
-    pub fn poll_once(&mut self, quality_flags: DataQualityFlags) -> Result<usize, RuntimeError> {
-        if !self.started {
-            return Err(RuntimeError::NotStarted);
-        }
-
-        let now_ns = self.clock.now_ns();
-        let faults = self.fault_injection.begin_poll();
-        self.runtime_metrics.record_poll();
-        if self.circuit_breaker.is_open_at(now_ns) {
-            self.runtime_metrics.record_poll_error();
-            self.fault_injection.finish_poll();
-            let effective_quality =
-                combine_quality_flags(quality_flags, DataQualityFlags::ADAPTER_DEGRADED);
-            self.update_health_state(effective_quality);
-            return Err(RuntimeError::Adapter(format!(
-                "circuit_open: cooldown_ms={} consecutive_failures={}",
-                self.circuit_breaker.cooldown_ms, self.circuit_breaker.consecutive_failures
-            )));
-        }
-
-        if faults
-            .iter()
-            .any(|fault| matches!(fault, RuntimeFault::AdapterPollFailure))
-        {
-            self.fault_injection
-                .apply_batch_faults(&faults, &mut Vec::new());
-            self.runtime_metrics.record_poll_error();
-            self.runtime_metrics
-                .record_poll_latency(self.clock.now_ns().saturating_sub(now_ns));
-            self.circuit_breaker.record_failure(now_ns);
-            self.fault_injection.finish_poll();
-            let effective_quality =
-                combine_quality_flags(quality_flags, DataQualityFlags::ADAPTER_DEGRADED);
-            self.update_health_state(effective_quality);
-            return Err(RuntimeError::Adapter(injected_poll_error().to_string()));
-        }
-
-        let mut events = Vec::new();
-        if let Err(err) = self.adapter.poll(&mut events) {
-            self.runtime_metrics.record_poll_error();
-            self.runtime_metrics
-                .record_poll_latency(self.clock.now_ns().saturating_sub(now_ns));
-            self.circuit_breaker.record_failure(now_ns);
-            self.fault_injection.finish_poll();
-            let effective_quality =
-                combine_quality_flags(quality_flags, DataQualityFlags::ADAPTER_DEGRADED);
-            self.update_health_state(effective_quality);
-            return Err(RuntimeError::Adapter(err.to_string()));
-        }
-        self.runtime_metrics
-            .record_poll_latency(self.clock.now_ns().saturating_sub(now_ns));
-        self.circuit_breaker.record_success();
-
-        let injected_quality = self
-            .fault_injection
-            .apply_batch_faults(&faults, &mut events);
-        let drained_events = events.len();
-        let mut effective_quality = combine_quality_flags(quality_flags, injected_quality);
-        let backpressure = self
-            .max_events_per_poll
-            .filter(|max| drained_events > *max)
-            .map(|max| {
-                let dropped = if matches!(self.ingress_policy, IngressPolicy::FailClosed) {
-                    drained_events
-                } else {
-                    drained_events.saturating_sub(max)
-                };
-                self.backpressure_dropped_events = self
-                    .backpressure_dropped_events
-                    .saturating_add(dropped as u64);
-                events.truncate(max);
-                dropped
-            });
-
-        if backpressure.is_some() {
-            effective_quality =
-                combine_quality_flags(effective_quality, DataQualityFlags::ADAPTER_DEGRADED);
-        }
-
-        let fail_closed =
-            backpressure.is_some() && matches!(self.ingress_policy, IngressPolicy::FailClosed);
-        if fail_closed {
-            self.last_events.clear();
-            self.started = false;
-            self.readiness = RuntimeReadiness::FailedClosed;
-        } else {
-            self.last_events = events.clone();
-        }
-
-        if !fail_closed {
-            for event in events {
-                if let Err(error) = self.process_event(event, effective_quality, true) {
-                    self.fault_injection.finish_poll();
-                    return Err(error);
-                }
-            }
-        }
-        self.fault_injection.finish_poll();
-        self.update_health_state(effective_quality);
-
-        if let Some(dropped) = backpressure {
-            self.audit_event(
-                "backpressure",
-                &format!(
-                    "{{\"drained_events\":{},\"processed_events\":{},\"dropped_events\":{},\"max_events_per_poll\":{}}}",
-                    drained_events,
-                    self.last_events.len(),
-                    dropped,
-                    self.max_events_per_poll.unwrap_or(0)
-                ),
-            )?;
-            if fail_closed {
-                self.audit_event(
-                    "runtime_failed_closed",
-                    &format!(
-                        "{{\"reason\":\"backpressure\",\"ingress_policy\":\"{}\"}}",
-                        self.ingress_policy.id()
-                    ),
-                )?;
-            }
-            let message = if fail_closed {
-                format!(
-                    "backpressure: policy={} drained_events={drained_events} processed_events={} dropped_events={dropped} max_events_per_poll={}",
-                    self.ingress_policy.id(),
-                    self.last_events.len(),
-                    self.max_events_per_poll.unwrap_or(0)
-                )
-            } else {
-                format!(
-                    "backpressure: drained_events={drained_events} processed_events={} dropped_events={dropped} max_events_per_poll={}",
-                    self.last_events.len(),
-                    self.max_events_per_poll.unwrap_or(0)
-                )
-            };
-            return Err(RuntimeError::Adapter(message));
-        }
-
-        Ok(self.last_events.len())
     }
 
     /// Returns analytics snapshot for symbol if available.

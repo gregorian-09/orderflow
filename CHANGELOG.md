@@ -12,6 +12,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
   position, destination bytes and the last successful clock sample. Capture
   files and host scheduling remain separate. See
   `crates/of_adapters/tests/timed_datagram_replay.rs`.
+- Added reusable runtime poll input storage with a configurable retained-slot
+  budget (4,096 by default, zero to disable) and capacity diagnostics. Returned
+  success/error paths clear payloads and reuse within-budget storage; oversized
+  allocations are released without changing event admission or `last_events()`
+  behavior. See `crates/of_runtime/tests/poll_buffer.rs` for failure cleanup,
+  backpressure, state-hash equivalence and warm-up allocation-growth evidence.
 - Added opt-in bounded Binance Spot price-keyed depth reconciliation with
   strict snapshot/delta JSON decoding, explicit local readiness, and atomic
   normalized rank batches. Sparse updates preserve other prices; deletion,

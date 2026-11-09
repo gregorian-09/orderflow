@@ -71,6 +71,10 @@ impl ManualRuntimeClock {
     }
 
     /// Advances the virtual clock and returns its new value.
+    #[allow(
+        deprecated,
+        reason = "try_update requires Rust 1.95, above the crate's Rust 1.88 MSRV"
+    )]
     pub fn advance_ns(&self, delta_ns: u64) -> u64 {
         self.now_ns
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {

@@ -189,6 +189,10 @@ Public `Engine<A, S>` methods:
 - [`Engine::ingest_trade`]
 - [`Engine::ingest_book`]
 - [`Engine::poll_once`]
+- [`Engine::with_poll_buffer_retention`]
+- [`Engine::set_poll_buffer_retention`]
+- [`Engine::poll_buffer_retention`]
+- [`Engine::poll_buffer_capacity`]
 - [`Engine::analytics_snapshot`]
 - [`Engine::derived_analytics_snapshot`]
 - [`Engine::session_candle_snapshot`]
@@ -771,6 +775,43 @@ assert!(health.contains("\"started\":true"));
   `quality_flags_detail`, external sequence-cache counts, aggregate adapter
   health, circuit-breaker state, `max_events_per_poll`, and
   `backpressure_dropped_events` for live diagnostics.
+
+## Poll Input Storage
+
+`poll_once` reuses its input event vector across calls. The engine lazily retains
+at most 4,096 empty event slots by default. Set a different retention budget with
+`with_poll_buffer_retention` or `set_poll_buffer_retention`; zero disables reuse.
+`poll_buffer_capacity` reports the currently retained allocation capacity in
+event slots, while `poll_buffer_retention` reports the configured bound.
+
+```rust
+use of_runtime::{Engine, EngineConfig};
+let mut engine = Engine::new(
+    EngineConfig::default(),
+    of_adapters::MockAdapter::default(),
+    of_signals::DeltaMomentumSignal::new(5),
+).with_poll_buffer_retention(256);
+assert_eq!(engine.poll_buffer_retention(), 256);
+assert_eq!(engine.poll_buffer_capacity(), 0); // Allocation is lazy.
+engine.set_poll_buffer_retention(0); // Release idle input storage.
+```
+
+Every returned poll result clears input payloads. Within-budget vector storage
+is reused after success, adapter errors, processing errors and backpressure;
+oversized allocations are released, including an adapter reserving a large
+buffer before failing. Lowering the budget releases oversized idle storage
+immediately without changing the last-event snapshot. Unprocessed input from
+an error is not carried into the next poll. Circuit-open and not-started calls
+leave idle storage alone because they do not call the adapter.
+
+This is a retention budget, not an input-batch or transient-allocation limit:
+the adapter can grow its caller-provided vector during polling. It also does
+not bound payload strings, `last_events()`, analytics or signal allocations.
+Admission limits and fail-closed policy remain separate controls below. Buffer
+reuse preserves event ordering, last-event semantics, fault reports and state
+hashes; it does not make event processing transactional after a processing
+error. `tests/poll_buffer.rs` measures warm-up/growth decisions and verifies
+failure cleanup, burst release, and equivalent behavior with retention disabled.
 
 ## Backpressure Policy
 
