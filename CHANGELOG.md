@@ -6,6 +6,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added allocation-free timed WebSocket application-message replay preserving
+  complete text/binary messages and arrival offsets. Text UTF-8 is validated
+  before replay; the existing bounded datagram scheduler supplies whole-message
+  copying and atomic clock/buffer failures. Empty messages, bursts, late replay,
+  clone/rewind and Binance parser fault integration are covered. WebSocket
+  capture files and control/connection events remain follow-up work.
 - Added a version-1 stream capture container with a distinct transport signature,
   bounded owned file/reader loading and a prevalidated allocation-free writer.
   Captured chunks and elapsed offsets feed timed partial-read replay directly.

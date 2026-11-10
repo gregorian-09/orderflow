@@ -4395,6 +4395,35 @@ envelopes. Hosts keep that context separately and validate downstream framing.
 See `tests/stream_capture.rs` for literal format bytes, rejection boundaries,
 ownership, writer failure guarantees and native file-to-timed-SoupBinTCP replay.
 
+## Timed WebSocket application-message replay
+
+`TimedWebSocketFixtureReplay` replays complete text and binary messages through
+a caller-owned receive buffer. Supply a budget-validated `DatagramBatch`, one
+`WebSocketFixtureMessageKind` tag and one nondecreasing `Duration` offset per
+payload. Shared batch limits apply to message count, per-message bytes and total
+payload bytes. Construction validates tag counts and text UTF-8 before schedule
+validation. Binary payloads stay opaque; malformed JSON is preserved as text for
+parser fault tests.
+
+The existing datagram scheduler supplies whole-message copying, bursts and late
+delivery. Polling returns `Waiting`, `Delivered { length, kind, offset }`, or
+`EndOfInput`; empty text and binary messages remain deliveries. An undersized
+buffer never receives a partial message. Clock and buffer errors preserve the
+entire destination, cursor and prior successful clock sample. Successful waits
+and EOF update only the clock anchor. Full `Duration` offsets are supported.
+Clones retain independent position/time, and `rewind()` permits a fresh origin.
+Construction and replay allocate nothing and perform no I/O or sleeping.
+
+These fixtures represent complete messages after transport reassembly. They do
+not encode wire-frame fragmentation/masking, control frames, close/reconnect
+events or capture files. Hosts dispatch by tag and own downstream parser state;
+delivery cannot be rolled back after a parser error. Scheduled arrival offsets
+are metadata and do not rewrite payload exchange timestamps or parser receive
+time policy. Binance's `replay_raw_messages` keeps its receive timestamps at zero;
+fixtures need explicit exchange timestamps for fully deterministic event output.
+See `tests/websocket_replay.rs` for Unicode/binary/empty messages, prevalidation,
+retry guarantees and punctual/late Binance event and parse-error equivalence.
+
 ## Adapter Authoring Checklist
 
 - normalize every provider event into `BookUpdate` or `TradePrint`

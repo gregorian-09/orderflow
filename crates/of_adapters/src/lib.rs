@@ -108,6 +108,7 @@ mod timed_datagram_replay;
 mod timed_stream_replay;
 #[path = "websocket_policy.rs"]
 mod websocket_policy;
+mod websocket_replay;
 #[path = "wire_profile.rs"]
 mod wire_profile;
 #[path = "wire_profile_conformance.rs"]
@@ -185,6 +186,7 @@ pub(crate) use websocket::{
     BinaryWebSocket, INBOUND_QUEUE_CAPACITY, MAX_OUTBOUND_MESSAGE_BYTES, OUTBOUND_QUEUE_CAPACITY,
 };
 pub use websocket_policy::*;
+pub use websocket_replay::*;
 pub use wire_profile::*;
 pub use wire_profile_conformance::*;
 
