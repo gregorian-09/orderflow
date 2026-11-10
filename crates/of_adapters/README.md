@@ -4397,7 +4397,7 @@ ownership, writer failure guarantees and native file-to-timed-SoupBinTCP replay.
 
 ## Timed WebSocket message replay
 
-`TimedWebSocketFixtureReplay` replays complete data and Ping/Pong messages through
+`TimedWebSocketFixtureReplay` replays complete data and control messages through
 a caller-owned receive buffer. Supply a budget-validated `DatagramBatch`, one
 `WebSocketFixtureMessageKind` tag and one nondecreasing `Duration` offset per
 payload. Shared batch limits apply to message count, per-message bytes and total
@@ -4415,7 +4415,7 @@ Clones retain independent position/time, and `rewind()` permits a fresh origin.
 Construction and replay allocate nothing and perform no I/O or sleeping.
 
 These fixtures represent complete messages after transport reassembly. They do
-not encode wire-frame fragmentation/masking or close/reconnect
+not encode wire-frame fragmentation/masking or transport disconnect/reconnect
 events or capture files. Hosts dispatch by tag and own downstream parser state;
 delivery cannot be rolled back after a parser error. Scheduled arrival offsets
 are metadata and do not rewrite payload exchange timestamps or parser receive
@@ -4450,7 +4450,7 @@ Hosts own deadlines, buffering, flush/sync and atomic publication. The finite
 container EOF check may block on an open live stream.
 
 This format records complete application messages after transport reassembly.
-Direction, connection identity, wall-clock origins and close/reconnect events
+Direction, connection identity, wall-clock origins and transport disconnect/reconnect events
 remain outside this format. Payload syntax and exchange
 timestamps are unchanged; hosts dispatch by kind and apply downstream parser
 policy. See `tests/websocket_capture.rs` for literal bytes, unknown/invalid input,
@@ -4475,8 +4475,34 @@ performs no heartbeat/session policy. The host dispatches by kind and owns
 response correlation and connection state. Clock/buffer errors preserve cursor,
 destination and clock anchor for controls just as for data. See
 `tests/websocket_control.rs` for literal tags, empty/maximum/oversized payloads,
-mixed fault replay and rejected-file/writer guarantees. Close and connection
-events remain separate work.
+mixed fault replay and rejected-file/writer guarantees. Close payloads are
+described below; transport connection events remain separate work.
+
+## WebSocket Close capture and replay
+
+`WebSocketFixtureMessageKind::Close` uses capture tag `5`. Its payload is either
+empty or a two-byte network-order status followed by a UTF-8 reason, within the
+125-byte total control limit. `WebSocketFixtureClose::decode` returns a borrowed
+view with `code()` and `reason()`, without allocating or modifying input.
+Empty payloads return no code and an empty reason. A one-byte payload is invalid.
+
+The decoder follows the payload structure in
+[RFC 6455 §5.5.1](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.5.1).
+Its supported codes are `1000..=1003`, `1007..=1014` and `3000..=4999`, covering
+assigned standard codes and application/private ranges in the
+[IANA registry](https://www.iana.org/assignments/websocket#close-code-number).
+Reserved sentinel values and unassigned standard/extension codes are rejected;
+this decoder does not infer negotiated extensions or endpoint-role policy.
+
+The same decoder validates Close payloads before replay construction, before
+writer output and before loaded capture publication. Invalid size, code and
+reason errors remain typed and retain the message index through replay errors.
+Close payloads are preserved unchanged. A Close delivery does not establish a
+completed handshake, close a socket, generate a response or end replay: later
+fixture records remain available for host fault tests. Only exhaustion returns
+`EndOfInput`. Hosts own session and transport shutdown policy. See
+`tests/websocket_control.rs` for byte-order/code/UTF-8 boundaries, borrowed views,
+literal capture tags, retry guarantees and post-Close record preservation.
 
 ## Adapter Authoring Checklist
 

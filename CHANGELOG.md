@@ -6,6 +6,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added borrowed Close-payload decoding, fixture validation and capture tag `5`.
+  Empty payloads, network-order status codes and UTF-8 reasons are supported
+  within 125 bytes; reserved/unsupported codes and malformed reasons fail before
+  replay or output. Close delivery retains later fault records and leaves
+  handshake/socket shutdown policy to the host.
 - Added Ping/Pong fixture validation, timed replay and version-1 capture tags
   (`3` Ping, `4` Pong). Empty and opaque control payloads up to 125 bytes are
   preserved; oversized controls fail before replay or writer output. Repeated

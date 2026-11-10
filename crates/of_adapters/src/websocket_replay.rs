@@ -4,10 +4,10 @@ use std::{error::Error, fmt, str::Utf8Error, time::Duration};
 
 use crate::{
     DatagramBatch, TimedDatagramFixtureReplay, TimedDatagramReplayDecision,
-    TimedDatagramReplayError,
+    TimedDatagramReplayError, WebSocketClosePayloadError, WebSocketFixtureClose,
 };
 
-/// Maximum Ping/Pong payload bytes accepted by fixture validation (RFC 6455 §5.5).
+/// Maximum control payload bytes accepted by fixture validation (RFC 6455 §5.5).
 pub const WEBSOCKET_FIXTURE_MAX_CONTROL_PAYLOAD_LEN: usize = 125;
 
 /// Type of a complete WebSocket data or control message in a fixture.
@@ -25,9 +25,11 @@ pub enum WebSocketFixtureMessageKind {
     Ping,
     /// An opaque Pong payload, at most 125 bytes, with no correlation filtering.
     Pong,
+    /// A validated Close payload, without automatic handshake or socket shutdown.
+    Close,
 }
 
-/// Outcome of polling a scheduled WebSocket application message.
+/// Outcome of polling a scheduled WebSocket data or control message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TimedWebSocketReplayDecision {
@@ -76,6 +78,13 @@ pub enum WebSocketFixtureReplayError {
         /// Maximum allowed control payload bytes.
         max: usize,
     },
+    /// A Close payload has an unsupported status, invalid reason, length or size.
+    InvalidClose {
+        /// Zero-based index of the rejected Close message.
+        index: usize,
+        /// Structural Close payload validation failure.
+        error: WebSocketClosePayloadError,
+    },
     /// Schedule validation, a regressed sample, or an undersized receive buffer failed.
     Timing(TimedDatagramReplayError),
 }
@@ -99,6 +108,9 @@ impl fmt::Display for WebSocketFixtureReplayError {
                 f,
                 "WebSocket control message {index} contains {length} bytes, maximum is {max}"
             ),
+            Self::InvalidClose { index, error } => {
+                write!(f, "WebSocket Close at index {index} is invalid: {error}")
+            }
             Self::Timing(error) => error.fmt(f),
         }
     }
@@ -108,13 +120,14 @@ impl Error for WebSocketFixtureReplayError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::InvalidText { error, .. } => Some(error),
+            Self::InvalidClose { error, .. } => Some(error),
             Self::Timing(error) => Some(error),
             Self::KindsLength { .. } | Self::ControlPayloadTooLarge { .. } => None,
         }
     }
 }
 
-/// Checks text encoding and control size without interpreting application syntax.
+/// Checks text/control payload structure without interpreting application syntax.
 pub(crate) fn validate_websocket_fixture_payload(
     bytes: &[u8],
     kind: WebSocketFixtureMessageKind,
@@ -123,6 +136,10 @@ pub(crate) fn validate_websocket_fixture_payload(
     if kind == WebSocketFixtureMessageKind::Text {
         std::str::from_utf8(bytes)
             .map_err(|error| WebSocketFixtureReplayError::InvalidText { index, error })?;
+    }
+    if kind == WebSocketFixtureMessageKind::Close {
+        WebSocketFixtureClose::decode(bytes)
+            .map_err(|error| WebSocketFixtureReplayError::InvalidClose { index, error })?;
     }
     if matches!(
         kind,
@@ -138,7 +155,7 @@ pub(crate) fn validate_websocket_fixture_payload(
     Ok(())
 }
 
-/// Replays complete data/Ping/Pong messages using host-supplied elapsed samples.
+/// Replays complete data/control messages using host-supplied elapsed samples.
 ///
 /// The caller owns immutable payloads, type tags, offsets and the clock origin.
 /// [`DatagramBatch`] supplies shared count/per-message/aggregate byte budgets;
@@ -151,8 +168,10 @@ pub(crate) fn validate_websocket_fixture_payload(
 /// not raw frames. Text is validated as UTF-8 before any delivery; malformed JSON
 /// remains valid fixture text for downstream parser fault tests. Binary is opaque.
 /// Ping/Pong payloads are opaque and limited to 125 bytes; replay never generates
-/// responses or filters unsolicited/repeated controls. No wire framing,
-/// reconnects or close events are implied.
+/// responses or filters unsolicited/repeated controls. Close payloads are validated
+/// by [`WebSocketFixtureClose`]; they neither end replay nor close a connection.
+/// Later fixture records are retained for host fault tests. No wire framing,
+/// reconnect policy or handshake state is implied.
 /// The host dispatches delivered bytes by tag and owns downstream parser/session
 /// state. Rewind restarts only this cursor and its clock anchor.
 ///
@@ -188,7 +207,7 @@ impl<'batch, 'data, 'kinds, 'schedule>
     /// offsets are supported; no timestamp arithmetic or conversion is used.
     ///
     /// # Errors
-    /// Checks tag count, then text UTF-8/control size in fixture order, then the
+    /// Checks tag count, then data/control payload validity in fixture order, then the
     /// underlying schedule. Returns typed failures without changing caller-owned input.
     pub fn new(
         batch: DatagramBatch<'batch, 'data>,

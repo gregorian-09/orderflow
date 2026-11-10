@@ -60,22 +60,23 @@ impl Error for WebSocketCaptureError {
     }
 }
 
-/// Owned, validated complete data/Ping/Pong messages and their arrival offsets.
+/// Owned, validated complete data/control messages and their arrival offsets.
 ///
 /// Version 1 begins with [`WEBSOCKET_CAPTURE_MAGIC`], little-endian `u32`
 /// version and `u32` record count. Each record stores little-endian `u64`
 /// elapsed seconds, `u32` nanoseconds, `u32` payload length, one type byte
-/// (`1` text, `2` binary, `3` Ping, `4` Pong), then the unchanged payload.
+/// (`1` text, `2` binary, `3` Ping, `4` Pong, `5` Close), then the unchanged payload.
 /// Length excludes the type byte. Offsets are nondecreasing; nanoseconds must
 /// be below one billion.
 /// Empty messages, equal-offset bursts and empty captures are valid. Unknown
 /// tags/versions, invalid text UTF-8 and trailing bytes are rejected.
 ///
 /// This container describes complete application messages after transport
-/// reassembly, including Ping/Pong payloads of at most 125 bytes. It stores no
-/// wire frames, close/reconnect events, direction, connection identity or
-/// wall-clock origin. Hosts retain that
-/// context separately. Malformed application syntax is preserved for parser
+/// reassembly, including control payloads of at most 125 bytes. Close payloads
+/// include optional network-order status bytes and a UTF-8 reason. It stores no
+/// wire frames, transport disconnect/reconnect events, direction, connection
+/// identity or wall-clock origin. Hosts retain that context separately.
+/// Malformed application syntax is preserved for parser
 /// fault replay. Payload and metadata allocations are bounded by count and
 /// payload budgets in [`DatagramBatchLimits`]; allocator overhead is additional.
 ///
@@ -148,6 +149,7 @@ impl WebSocketCapture {
                 2 => WebSocketFixtureMessageKind::Binary,
                 3 => WebSocketFixtureMessageKind::Ping,
                 4 => WebSocketFixtureMessageKind::Pong,
+                5 => WebSocketFixtureMessageKind::Close,
                 _ => return Err(WebSocketCaptureError::UnknownKind { index, tag }),
             };
             validate_websocket_fixture_payload(payload, kind, index)
@@ -219,6 +221,7 @@ pub fn write_websocket_capture(
             WebSocketFixtureMessageKind::Binary => 2,
             WebSocketFixtureMessageKind::Ping => 3,
             WebSocketFixtureMessageKind::Pong => 4,
+            WebSocketFixtureMessageKind::Close => 5,
         },
     )
     .map_err(WebSocketCaptureError::Container)

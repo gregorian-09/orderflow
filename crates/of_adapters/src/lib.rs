@@ -107,6 +107,7 @@ mod stream_replay;
 mod timed_datagram_replay;
 mod timed_stream_replay;
 mod websocket_capture;
+mod websocket_close;
 #[path = "websocket_policy.rs"]
 mod websocket_policy;
 mod websocket_replay;
@@ -187,6 +188,7 @@ pub(crate) use websocket::{
     BinaryWebSocket, INBOUND_QUEUE_CAPACITY, MAX_OUTBOUND_MESSAGE_BYTES, OUTBOUND_QUEUE_CAPACITY,
 };
 pub use websocket_capture::*;
+pub use websocket_close::*;
 pub use websocket_policy::*;
 pub use websocket_replay::*;
 pub use wire_profile::*;
