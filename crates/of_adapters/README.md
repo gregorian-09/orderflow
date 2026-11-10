@@ -4336,7 +4336,7 @@ Delivered prefixes leave the rest of the receive buffer untouched.
 independently; `rewind()` restarts only the replay cursor. Hosts retain ownership
 of downstream framing/session state and must validate framing completeness at
 EOF. Host-timed delivery is available through `TimedStreamFixtureReplay` below;
-stream capture files are described below. WebSocket capture remains open work.
+stream and typed WebSocket capture files are described below.
 See `tests/stream_replay.rs` for every-split SoupBinTCP reassembly, truncated EOF
 and repair, empty chunks, retry guarantees and independent cursor state.
 
@@ -4423,6 +4423,38 @@ time policy. Binance's `replay_raw_messages` keeps its receive timestamps at zer
 fixtures need explicit exchange timestamps for fully deterministic event output.
 See `tests/websocket_replay.rs` for Unicode/binary/empty messages, prevalidation,
 retry guarantees and punctual/late Binance event and parse-error equivalence.
+
+## WebSocket application-message capture files
+
+`WebSocketCapture::open(path, limits)` and `read_from(reader, limits)` load owned
+complete text/binary messages, validated types and arrival offsets.
+`write_websocket_capture` writes a bounded payload batch, type tags and schedule
+without allocating. Collect `payloads()` references into a `DatagramBatch`, then
+pass it with `kinds()` and `offsets()` to `TimedWebSocketFixtureReplay`.
+
+Version 1 begins with `OFWSCAP\0`, little-endian `u32` version and record count.
+Each record stores little-endian `u64` elapsed seconds, `u32` nanoseconds, `u32`
+payload length, one kind byte (`1` text, `2` binary), then unchanged payload
+bytes. Payload length excludes the kind byte. Unknown types/versions and trailing
+bytes are rejected; text must be UTF-8, while binary stays opaque. Equal offsets,
+empty messages, empty captures and the full `Duration` range are supported.
+Datagram, stream and WebSocket loaders reject each other's signatures.
+
+Shared `DatagramBatchLimits` bound message count, per-message bytes and total
+payload bytes. Container checks precede type/text validation; only a complete
+validated capture is returned. Tags and other metadata consume additional
+count-bounded storage, with allocator overhead beyond logical payload budgets.
+Type/text/schedule/format-width writer validation happens before any output.
+I/O errors can leave a written prefix; consumed input is not rolled back.
+Hosts own deadlines, buffering, flush/sync and atomic publication. The finite
+container EOF check may block on an open live stream.
+
+This format records complete application messages after transport reassembly.
+Direction, connection identity, wall-clock origins, control frames and
+close/reconnect events remain outside this format. Payload syntax and exchange
+timestamps are unchanged; hosts dispatch by kind and apply downstream parser
+policy. See `tests/websocket_capture.rs` for literal bytes, unknown/invalid input,
+truncation, every writer failure boundary and native file-to-timed-Binance replay.
 
 ## Adapter Authoring Checklist
 

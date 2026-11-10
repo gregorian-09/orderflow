@@ -94,6 +94,19 @@ impl Error for WebSocketFixtureReplayError {
     }
 }
 
+/// Checks text encoding without interpreting binary payloads or application syntax.
+pub(crate) fn validate_websocket_fixture_payload(
+    bytes: &[u8],
+    kind: WebSocketFixtureMessageKind,
+    index: usize,
+) -> Result<(), WebSocketFixtureReplayError> {
+    if kind == WebSocketFixtureMessageKind::Text {
+        std::str::from_utf8(bytes)
+            .map_err(|error| WebSocketFixtureReplayError::InvalidText { index, error })?;
+    }
+    Ok(())
+}
+
 /// Replays complete text/binary messages using host-supplied elapsed samples.
 ///
 /// The caller owns immutable payloads, type tags, offsets and the clock origin.
@@ -156,10 +169,7 @@ impl<'batch, 'data, 'kinds, 'schedule>
             });
         }
         for (index, (bytes, kind)) in batch.iter().zip(kinds).enumerate() {
-            if *kind == WebSocketFixtureMessageKind::Text {
-                std::str::from_utf8(bytes)
-                    .map_err(|error| WebSocketFixtureReplayError::InvalidText { index, error })?;
-            }
+            validate_websocket_fixture_payload(bytes, *kind, index)?;
         }
         let replay = TimedDatagramFixtureReplay::new(batch, offsets)
             .map_err(WebSocketFixtureReplayError::Timing)?;

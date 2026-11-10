@@ -6,6 +6,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added version-1 WebSocket application-message capture files with a distinct
+  signature, text/binary tags, elapsed offsets, bounded owned loading and a
+  prevalidated allocation-free writer. Unknown tags and invalid text are rejected
+  before publication; validation errors leave output untouched. Shared codec
+  regression and file-to-timed-Binance replay tests preserve existing formats.
+  Control/connection-event capture remains separate follow-up work.
 - Added allocation-free timed WebSocket application-message replay preserving
   complete text/binary messages and arrival offsets. Text UTF-8 is validated
   before replay; the existing bounded datagram scheduler supplies whole-message
