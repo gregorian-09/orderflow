@@ -4279,6 +4279,45 @@ readiness. See the public type's runnable example and
 `tests/timed_datagram_replay.rs` for punctual/late CME fault replay, burst/empty
 packets, atomic failures, rewind and maximum-duration boundaries.
 
+## Datagram capture files
+
+`DatagramCapture` loads the versioned Orderflow datagram fixture container with
+`open(path, limits)` or `read_from(reader, limits)`. `write_datagram_capture`
+encodes a bounded `DatagramBatch` and its nondecreasing `Duration` offsets.
+`DATAGRAM_CAPTURE_MAGIC` and `DATAGRAM_CAPTURE_VERSION` identify version 1:
+
+| Part | Layout |
+| --- | --- |
+| File header (16 bytes) | Eight bytes `OFDGCAP\0`, little-endian `u32` version 1, little-endian `u32` record count |
+| Record header (16 bytes) | Little-endian `u64` elapsed seconds, `u32` nanoseconds, `u32` payload length |
+| Record body | Exactly the declared number of unchanged packet bytes |
+
+Empty packets and empty captures are valid. Nanoseconds must be below one
+billion and offsets must not decrease; equal offsets preserve bursts. Unknown
+versions, incomplete headers/bodies, and bytes after the declared records are
+rejected. Count, per-packet and aggregate payload limits use the existing
+`DatagramBatchLimits` contract. Payloads grow in read chunks instead of reserving
+a claimed payload length before bytes arrive. Budgets cover logical payload
+bytes and record counts; allocation overhead and fixed I/O scratch are additional.
+
+The loaded object owns its packet storage and validated offsets. Borrow its
+packets with `datagrams()`, collect references into caller-owned storage, and
+construct `DatagramBatch` and `TimedDatagramFixtureReplay` using `limits()` and
+`offsets()`. The public type's executable example demonstrates the complete
+encode/load/timed-replay path. File parsing and allocation occur before replay;
+the existing borrowed replay path remains allocation-free.
+
+Loading returns only a fully validated capture. On failure, source reads are
+not rolled back. Writer validation finishes before output begins; an I/O error
+can still leave a written prefix. Hosts own buffering, deadlines, flush/sync and
+atomic-file publication. The loader expects a finite container and checks EOF,
+so an open live stream may block. Elapsed offsets are supplied by the recorder;
+wall-clock origins, channel/feed provenance, and broader stream/WebSocket
+capture workflows remain host-owned. See `tests/datagram_capture.rs` for golden
+format bytes, hostile/truncated input, short/failing I/O, ownership, and native
+file-to-CME replay evidence. The filesystem case runs natively; eight in-memory
+cases also run under Miri.
+
 ## Adapter Authoring Checklist
 
 - normalize every provider event into `BookUpdate` or `TradePrint`

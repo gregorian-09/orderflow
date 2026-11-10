@@ -10,8 +10,10 @@ baseline above remains historical.
 
 Commit `20e9674` adds host-timed bounded datagram replay for T03, with atomic
 clock/cursor/destination failures and punctual/late CME fault integration.
-Capture-file format/loading and recorded-timestamp ingestion remain open, so
-T03 stays partial and package counts are unchanged by that timing slice.
+The subsequent version-1 datagram capture codec adds bounded file/reader
+loading, a prevalidated writer, owned packet storage and recorded elapsed-offset
+validation. It feeds the same timed replay path. T03 remains partial for broader
+stream/WebSocket capture and playback; package counts are unchanged.
 
 This is the authoritative status ledger for the **adapter-platform design and
 its runtime dependencies**, reconciled against source, test definitions,
@@ -67,6 +69,12 @@ clock behavior is unchanged. R14 passed all-feature/no-default-feature runtime
 suites, formatting, rustdoc warnings denied, strict Clippy, and all six focused
 public-API tests under Miri. Polling was split into a child module without
 changing existing method signatures, last-event behavior, or state-hash schema.
+The 2026-11-10 datagram capture slice passed nine native tests, including file
+I/O, and eight in-memory tests under Miri. The filesystem case is native-only.
+Adapter feature suites, strict Clippy, formatting and rustdoc/doctests also pass.
+Read failures publish no capture; reader consumption and I/O write prefixes are
+explicitly outside rollback guarantees. Format and public API additions require
+no dependency, default-feature, existing-signature or C/binding changes.
 No external certification was performed.
 
 ### Shared foundation
@@ -155,7 +163,7 @@ No external certification was performed.
 | --- | --- | --- | --- | --- |
 | T01 | Public composable adapter SDK/builder | Not started | [adapter_contract.rs](../../crates/of_adapters/src/adapter_contract.rs), [adapter_factory.rs](../../crates/of_adapters/src/adapter_factory.rs), [lib.rs](../../crates/of_adapters/src/lib.rs) | Add a supported composition/factory surface producing the existing runtime contract; prove a custom venue can reuse transports without changing legacy provider enums. Section 5 names are placeholders. |
 | T02 | Reusable binary TCP/TLS, UDP/multicast and HTTP transport backends | Partial | [websocket.rs](../../crates/of_adapters/src/websocket.rs), [cme_channel.rs](../../crates/of_adapters/src/cme_channel.rs), [itch_soupbintcp.rs](../../crates/of_adapters/src/itch_soupbintcp.rs) | Provide selectable bounded backends and validated endpoint/channel/membership configuration with lifecycle, credential redaction and loopback failure evidence. Existing WebSocket I/O is internal; binary profiles own no sockets. |
-| T03 | Capture-file and timed raw fixture replay workflow | Partial | [timed_datagram_replay.rs](../../crates/of_adapters/src/timed_datagram_replay.rs), [timed_datagram_replay.rs tests](../../crates/of_adapters/tests/timed_datagram_replay.rs), [datagram_replay.rs](../../crates/of_adapters/src/datagram_replay.rs), [binance.rs](../../crates/of_adapters/src/binance.rs), [capture_public_market_data.py](../../tools/capture_public_market_data.py) | Host-sampled arrival-offset playback is complete in commit 20e9674, including bursts, late calls, atomic errors, rewind and CME fault integration. Still needed: bounded raw-wire capture format/file loader, recorded timestamp validation/mapping and broader stream/WebSocket playback. Existing HTTP-to-JSONL capture is not binary raw-packet playback. |
+| T03 | Capture-file and timed raw fixture replay workflow | Partial | [datagram_capture.rs](../../crates/of_adapters/src/datagram_capture.rs), [capture tests](../../crates/of_adapters/tests/datagram_capture.rs), [timed_datagram_replay.rs](../../crates/of_adapters/src/timed_datagram_replay.rs), [timed replay tests](../../crates/of_adapters/tests/timed_datagram_replay.rs), [binance.rs](../../crates/of_adapters/src/binance.rs) | Host-sampled arrival-offset playback is complete in commit 20e9674. Version-1 Orderflow datagram capture read/write and file loading now validate budgets, record boundaries, elapsed timestamps and EOF before publishing owned data. Golden/truncated/hostile/short-I/O and native file-to-CME replay cases are covered. Broader stream/WebSocket capture/playback remains open. |
 | W04 | Actual Binance REST snapshot/bootstrap and gap recovery | Partial | [rest_snapshot.rs](../../crates/of_adapters/src/rest_snapshot.rs), [binance.rs](../../crates/of_adapters/src/binance.rs), [reconciled.rs](../../crates/of_adapters/src/binance/reconciled.rs) | Snapshot JSON validation/installation and price-keyed projection now exist in opt-in W05. Still needed: bounded HTTP fetching, pre-snapshot/live incremental retention, stale snapshot retry, automatic replay and gap recovery scheduling. The supplied-snapshot API does not implement that service. |
 
 ### Open Nasdaq integration

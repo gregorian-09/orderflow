@@ -6,6 +6,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added a version-1 Orderflow datagram capture container with bounded owned
+  loading, file access, and a prevalidated streaming writer. Captures preserve
+  packet boundaries and elapsed offsets for timed replay; invalid identity,
+  timestamps, budgets, truncation and trailing data fail before publication.
+  Writer validation leaves output untouched; I/O failures retain ordinary
+  reader/writer prefix semantics. See `crates/of_adapters/tests/datagram_capture.rs`.
 - Added allocation-free `TimedDatagramFixtureReplay` with caller-supplied
   elapsed-time scheduling, equal-offset bursts, explicit waits/delivery/EOF,
   and independent rewind/clone state. Clock or buffer errors preserve packet
