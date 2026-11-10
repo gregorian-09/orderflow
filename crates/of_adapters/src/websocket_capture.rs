@@ -16,6 +16,29 @@ use crate::{
     WebSocketFixtureMessageKind, WebSocketFixtureReplayError,
 };
 
+/// Decodes the stable message tags shared by message-only and session containers.
+pub(crate) fn decode_message_kind(tag: u8) -> Option<WebSocketFixtureMessageKind> {
+    match tag {
+        1 => Some(WebSocketFixtureMessageKind::Text),
+        2 => Some(WebSocketFixtureMessageKind::Binary),
+        3 => Some(WebSocketFixtureMessageKind::Ping),
+        4 => Some(WebSocketFixtureMessageKind::Pong),
+        5 => Some(WebSocketFixtureMessageKind::Close),
+        _ => None,
+    }
+}
+
+/// Encodes existing message tags without depending on enum representation.
+pub(crate) fn encode_message_kind(kind: WebSocketFixtureMessageKind) -> u8 {
+    match kind {
+        WebSocketFixtureMessageKind::Text => 1,
+        WebSocketFixtureMessageKind::Binary => 2,
+        WebSocketFixtureMessageKind::Ping => 3,
+        WebSocketFixtureMessageKind::Pong => 4,
+        WebSocketFixtureMessageKind::Close => 5,
+    }
+}
+
 /// Signature identifying the Orderflow WebSocket application-message container.
 pub const WEBSOCKET_CAPTURE_MAGIC: [u8; 8] = *b"OFWSCAP\0";
 /// Supported version of the WebSocket application-message capture container.
@@ -144,14 +167,8 @@ impl WebSocketCapture {
             WebSocketCaptureError::Container(CaptureContainerError::Allocation(error))
         })?;
         for (index, (tag, payload)) in tags.into_iter().zip(&records.payloads).enumerate() {
-            let kind = match tag {
-                1 => WebSocketFixtureMessageKind::Text,
-                2 => WebSocketFixtureMessageKind::Binary,
-                3 => WebSocketFixtureMessageKind::Ping,
-                4 => WebSocketFixtureMessageKind::Pong,
-                5 => WebSocketFixtureMessageKind::Close,
-                _ => return Err(WebSocketCaptureError::UnknownKind { index, tag }),
-            };
+            let kind = decode_message_kind(tag)
+                .ok_or(WebSocketCaptureError::UnknownKind { index, tag })?;
             validate_websocket_fixture_payload(payload, kind, index)
                 .map_err(WebSocketCaptureError::Replay)?;
             kinds.push(kind);
@@ -216,13 +233,7 @@ pub fn write_websocket_capture(
         batch,
         offsets,
         WEBSOCKET_CAPTURE_MAGIC,
-        |index| match kinds[index] {
-            WebSocketFixtureMessageKind::Text => 1,
-            WebSocketFixtureMessageKind::Binary => 2,
-            WebSocketFixtureMessageKind::Ping => 3,
-            WebSocketFixtureMessageKind::Pong => 4,
-            WebSocketFixtureMessageKind::Close => 5,
-        },
+        |index| encode_message_kind(kinds[index]),
     )
     .map_err(WebSocketCaptureError::Container)
 }

@@ -8,24 +8,15 @@ committed in `3354181`. Existing default Binance parsing is retained for
 compatibility; its reconciled path must be explicitly configured. The audit
 baseline above remains historical.
 
-Commit `20e9674` adds host-timed bounded datagram replay for T03, with atomic
-clock/cursor/destination failures and punctual/late CME fault integration.
-The subsequent version-1 datagram capture codec adds bounded file/reader
-loading, a prevalidated writer, owned packet storage and recorded elapsed-offset
-validation. It feeds the same timed replay path. Bounded stream replay now also
-supports host-supplied timing across partial reads, bursts and late delivery,
-with atomic clock/cursor/destination failures. T03 remains partial for broader
-transport connection-event coverage; package counts are unchanged. Ping/Pong
-and validated Close payload capture/replay are complete within their decoded
-message boundary, without automatic heartbeat responses or handshake policy.
-WebSocket application-message capture now has bounded file/reader loading, validated
-text/binary tags and offsets, and a prevalidated writer feeding timed replay. Timed
-text/binary application-message playback now validates text UTF-8 and preserves
-message tags with atomic clock/buffer failures. Binance punctual/late parser
-equivalence covers malformed JSON while retaining the existing timestamp policy.
-Stream capture now has a distinct version-1 signature, bounded owned file/reader
-loading and a prevalidated writer feeding timed replay. The shared codec retains
-datagram format bytes and error contracts; native file-to-SoupBinTCP replay is covered.
+T03 now provides bounded versioned datagram, stream and decoded WebSocket
+message/session capture files with injected elapsed-time replay. Session-event
+replay is committed in `cb24512`; session capture adds finite-container loading,
+prevalidated writing and native file-to-reconnect-policy evidence. Truncation,
+reopen/restart, repeated replay, clock/buffer rollback and existing format/API
+regressions are covered. T03 is complete within this bounded fixture workflow.
+Host recording hooks, connection identity/direction, wall-clock mapping, live
+transport ownership, retry policy and deployment certification remain separate
+responsibilities (T01/T02, E07/E08 and X01/X02 as applicable).
 
 This is the authoritative status ledger for the **adapter-platform design and
 its runtime dependencies**, reconciled against source, test definitions,
@@ -38,14 +29,14 @@ plan in `new_features.md`.
 
 | Status | Work packages |
 | --- | ---: |
-| Complete within its stated component boundary | 50 |
-| Partial: implemented foundation with named missing work | 20 |
+| Complete within its stated component boundary | 51 |
+| Partial: implemented foundation with named missing work | 19 |
 | Not started in the audited surfaces | 4 |
 | External maturity gates | 2 |
 | Deferred expansion | 6 |
 | **Total inventoried** | **82** |
 
-**24 implementation work packages remain** (20 partial + 4 not started).
+**23 implementation work packages remain** (19 partial + 4 not started).
 There are also 2 external maturity gates and 6 deferred expansion packages.
 These are planning units with explicit acceptance boundaries, not estimates of
 atomic commits or equal-sized features. No production-readiness percentage is
@@ -168,6 +159,7 @@ No external certification was performed.
 | E04 | Separate allocation-count measurement pass | Complete | [allocation_metrics.rs](../../examples/perf_harness/src/allocation_metrics.rs), [main.rs](../../examples/perf_harness/src/main.rs) | Measurements cover selected harness modes, not the complete production stack. |
 | E05 | Reproducible benchmark JSON bundles and fixture/lock hashes | Complete | [main.rs](../../examples/perf_harness/src/main.rs) | Artifact generation exists; certified deployment measurements are X01/X02. |
 | E06 | Separate Nasdaq and CME operational runbooks | Complete | [nasdaq-totalview-itch5.md](../../docs/ops/nasdaq-totalview-itch5.md), [cme-mdp3-channel310.md](../../docs/ops/cme-mdp3-channel310.md) | Runbooks document host obligations; they do not implement them. |
+| T03 | Capture-file and timed raw fixture replay workflow | Complete | [datagram capture/tests](../../crates/of_adapters/tests/datagram_capture.rs), [stream capture/tests](../../crates/of_adapters/tests/stream_capture.rs), [session replay](../../crates/of_adapters/src/websocket_session_replay.rs), [session capture](../../crates/of_adapters/src/websocket_session_capture.rs), [session capture tests](../../crates/of_adapters/tests/websocket_session_capture.rs), [control tests](../../crates/of_adapters/tests/websocket_control.rs) | Bounded versioned raw datagram/stream and decoded WebSocket message/session fixtures preserve payloads, types and injected elapsed offsets. Truncated/hostile containers fail before publication; writer validation precedes output, with explicit I/O-prefix limits. Native file-to-CME/SoupBinTCP/reconnect-policy and Binance dispatch, truncation/reopen/rewind, late/burst/retry and format regression evidence are present. Host recording hooks, provenance, live transport/retry integration and deployment evidence remain outside this fixture boundary. |
 
 ### Open SDK and WebSocket work
 
@@ -175,7 +167,6 @@ No external certification was performed.
 | --- | --- | --- | --- | --- |
 | T01 | Public composable adapter SDK/builder | Not started | [adapter_contract.rs](../../crates/of_adapters/src/adapter_contract.rs), [adapter_factory.rs](../../crates/of_adapters/src/adapter_factory.rs), [lib.rs](../../crates/of_adapters/src/lib.rs) | Add a supported composition/factory surface producing the existing runtime contract; prove a custom venue can reuse transports without changing legacy provider enums. Section 5 names are placeholders. |
 | T02 | Reusable binary TCP/TLS, UDP/multicast and HTTP transport backends | Partial | [websocket.rs](../../crates/of_adapters/src/websocket.rs), [cme_channel.rs](../../crates/of_adapters/src/cme_channel.rs), [itch_soupbintcp.rs](../../crates/of_adapters/src/itch_soupbintcp.rs) | Provide selectable bounded backends and validated endpoint/channel/membership configuration with lifecycle, credential redaction and loopback failure evidence. Existing WebSocket I/O is internal; binary profiles own no sockets. |
-| T03 | Capture-file and timed raw fixture replay workflow | Partial | [session replay](../../crates/of_adapters/src/websocket_session_replay.rs), [session replay tests](../../crates/of_adapters/tests/websocket_session_replay.rs), [websocket_capture.rs](../../crates/of_adapters/src/websocket_capture.rs), [WebSocket capture tests](../../crates/of_adapters/tests/websocket_capture.rs), [control tests](../../crates/of_adapters/tests/websocket_control.rs), [websocket_replay.rs](../../crates/of_adapters/src/websocket_replay.rs), [WebSocket replay tests](../../crates/of_adapters/tests/websocket_replay.rs), [stream_capture.rs](../../crates/of_adapters/src/stream_capture.rs), [stream capture tests](../../crates/of_adapters/tests/stream_capture.rs), [timed_stream_replay.rs](../../crates/of_adapters/src/timed_stream_replay.rs), [timed stream tests](../../crates/of_adapters/tests/timed_stream_replay.rs), [stream_replay.rs](../../crates/of_adapters/src/stream_replay.rs), [stream replay tests](../../crates/of_adapters/tests/stream_replay.rs), [datagram_capture.rs](../../crates/of_adapters/src/datagram_capture.rs), [capture tests](../../crates/of_adapters/tests/datagram_capture.rs), [timed_datagram_replay.rs](../../crates/of_adapters/src/timed_datagram_replay.rs), [timed replay tests](../../crates/of_adapters/tests/timed_datagram_replay.rs), [binance.rs](../../crates/of_adapters/src/binance.rs) | Host-sampled arrival-offset playback is complete in commit 20e9674. Version-1 Orderflow datagram capture read/write and file loading now validate budgets, record boundaries, elapsed timestamps and EOF before publishing owned data. Golden/truncated/hostile/short-I/O and native file-to-CME replay cases are covered. Bounded in-memory stream replay now preserves partial reads, empty chunks and explicit EOF, with every-split SoupBinTCP framing and truncation/repair evidence. Host-timed stream playback preserves per-chunk offsets across partial reads, supports bursts/late delivery and validates clock samples atomically; punctual/late SoupBinTCP reassembly is covered. Stream capture files now load/write bounded owned chunks and elapsed offsets with a distinct signature over the shared codec; native file-to-timed-SoupBinTCP replay is covered. Timed complete text/binary WebSocket replay now validates UTF-8 before admission and preserves type tags/offsets through the existing atomic whole-message scheduler; punctual/late Binance parser output and malformed-JSON counters are covered. WebSocket application-message capture now loads/writes typed, bounded, versioned records with native file-to-timed-Binance parser evidence and shared format regressions. Ping/Pong control capture/replay now preserves opaque payloads through tags 3/4 with a validated 125-byte maximum, unchanged atomic failures, and no generated responses/filtering. Close capture/replay now validates borrowed network-order status/UTF-8 payloads and the 125-byte limit through tag 5, with atomic rejection and preserved post-Close fault records. Timed transport lifecycle replay now preserves Connected/Disconnected/ConnectFailed events alongside existing message kinds, with bounded diagnostics and host-policy reconnect fault evidence. Session-event capture files remain open. |
 | W04 | Actual Binance REST snapshot/bootstrap and gap recovery | Partial | [rest_snapshot.rs](../../crates/of_adapters/src/rest_snapshot.rs), [binance.rs](../../crates/of_adapters/src/binance.rs), [reconciled.rs](../../crates/of_adapters/src/binance/reconciled.rs) | Snapshot JSON validation/installation and price-keyed projection now exist in opt-in W05. Still needed: bounded HTTP fetching, pre-snapshot/live incremental retention, stale snapshot retry, automatic replay and gap recovery scheduling. The supplied-snapshot API does not implement that service. |
 
 ### Open Nasdaq integration
@@ -241,7 +232,7 @@ No external certification was performed.
 | Old checklist entry | Reconciled status | Canonical ledger IDs |
 | --- | --- | --- |
 | WebSocket depth update continuity | Partial overall: opt-in price-keyed reconstruction is complete, but automatic snapshot/bootstrap/recovery is not | W05 complete; W04 remains |
-| WebSocket fixture replay | Complete for implemented Binance in-memory raw replay | W03; broader file/timing scope is T03 |
+| WebSocket fixture replay | Complete within bounded message/session fixture workflows | W03 and T03; live recording hooks and transport/retry policy remain host-owned |
 | Parse variable-length ITCH messages safely | Complete for supported bounded frames/payloads | F02, N01 |
 | Maintain order-level state | Complete for bounded displayed orders | N05 |
 | Map stock-locate and symbols | Complete for day-scoped wire directory lookup | N04; canonical runtime SymbolId bridge is N15 |

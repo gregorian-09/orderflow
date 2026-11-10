@@ -4527,7 +4527,39 @@ waits and EOF update only the clock sample. Cloning retains independent position
 and time; rewind restarts only the trace and its clock origin. No connection ID,
 direction or wall-clock mapping is inferred. See `tests/websocket_session_replay.rs`
 for validation/retry boundaries and punctual/late reconnect traces dispatched to
-the real `WebSocketPolicyState`. Session-event capture files remain separate work.
+the real `WebSocketPolicyState`. Session-event capture files are described below.
+
+## WebSocket session-event capture files
+
+`WebSocketSessionCapture::open(path, limits)` and `read_from(reader, limits)`
+load owned message/lifecycle payloads, kinds and elapsed offsets.
+`write_websocket_session_capture` validates all inputs before allocation-free
+output. Collect `payloads()` references into a bounded `DatagramBatch`, then
+pass it with `kinds()` and `offsets()` to `TimedWebSocketSessionReplay`.
+
+Version 1 uses the distinct `OFWSEVT\0` signature and the existing tagged record
+layout: little-endian `u32` version/count, then records with `u64` seconds, `u32`
+nanoseconds, `u32` payload length, one kind byte and unchanged payload. All
+container integers are little-endian. Message tags `1..=5` retain their existing
+mapping; `16` means Connected, `17` Disconnected and `18` ConnectFailed. Payload
+length excludes the tag. Message-only and session loaders reject each other's
+signatures. Unknown versions/tags, trailing bytes and invalid event payloads fail
+before publication; only complete validated captures are returned.
+
+Shared count/per-event/total payload budgets bound loading, including diagnostics;
+count-bounded metadata and allocator overhead are additional. Writer validation
+leaves output untouched; I/O failures may leave a prefix. Failed reads do not
+rewind input. Hosts own deadlines, buffering, flush/sync and atomic publication;
+the finite-container EOF check may block on a live stream. Reopen from the origin
+after a failed load. Rewind resets a replay cursor and clock, while the host must
+independently reset downstream policy when restarting a trace.
+
+See `tests/websocket_session_capture.rs` for literal lifecycle and message tags,
+ownership, every truncated prefix, reopening valid input, repeated replay,
+identity/validation/budget failures and native file-to-punctual/late reconnect
+policy evidence. Session traces remain single host-defined event sequences;
+connection identity, direction, wall-clock mapping and live recording hooks are
+external context. Capture/replay does not implement transport or retry policy.
 
 ## Adapter Authoring Checklist
 

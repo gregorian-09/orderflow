@@ -6,6 +6,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added bounded WebSocket session-event capture files feeding timed lifecycle
+  replay. A distinct `OFWSEVT` signature separates session traces from message-only
+  captures; lifecycle tags 16/17/18 complement unchanged data/control tags 1–5.
+  Truncation/reopen/rewind, validation-before-output, short-I/O failures and native
+  file-to-reconnect-policy traces cover the complete bounded T03 fixture workflow.
 - Added allocation-free timed WebSocket session-event replay, preserving existing
   message kinds alongside Connected, Disconnected and ConnectFailed observations.
   Connected payloads must be empty; diagnostics are bounded UTF-8. Repeated and

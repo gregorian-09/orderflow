@@ -111,6 +111,7 @@ mod websocket_close;
 #[path = "websocket_policy.rs"]
 mod websocket_policy;
 mod websocket_replay;
+mod websocket_session_capture;
 mod websocket_session_replay;
 #[path = "wire_profile.rs"]
 mod wire_profile;
@@ -192,6 +193,7 @@ pub use websocket_capture::*;
 pub use websocket_close::*;
 pub use websocket_policy::*;
 pub use websocket_replay::*;
+pub use websocket_session_capture::*;
 pub use websocket_session_replay::*;
 pub use wire_profile::*;
 pub use wire_profile_conformance::*;
