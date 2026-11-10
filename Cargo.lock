@@ -715,6 +715,7 @@ dependencies = [
  "of_persist",
  "of_runtime",
  "of_signals",
+ "serde_json",
 ]
 
 [[package]]

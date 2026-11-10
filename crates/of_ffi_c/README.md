@@ -566,3 +566,19 @@ int main(void) {
 - Snapshot functions write the required byte length back through `inout_len`; if the caller buffer is too small, retry with the returned size.
 - `BOOK_SNAPSHOT` callbacks emit the same JSON shape as `of_get_book_snapshot(...)`, but only when book state changes for the subscribed symbol.
 - `DERIVED_ANALYTICS` callbacks emit the same JSON shape as `of_get_derived_analytics_snapshot(...)`, but only when trade-driven analytics change for the subscribed symbol.
+# Exact wire-profile discovery
+
+`of_get_wire_profile_inventory_json` returns every exact protocol/transport
+profile, including disabled entries. `of_get_wire_profile_json(profile_id, ...)`
+returns an exact-ID descriptor or a successful `profile: null` JSON envelope
+when unknown. Both outputs use schema version 1 and include conservative
+capabilities, evidence, limitations and current build availability.
+
+These queries require no engine or connection. Output strings are allocated by
+the library, lengths exclude NUL, and callers release them with `of_string_free`.
+Null output slots and null/empty/non-UTF-8 lookup IDs return `OF_ERR_INVALID_ARG`
+without changing output slots. See `include/orderflow.h` for pointer contracts.
+The additive `nasdaq_itch` feature enables the Nasdaq profile code in this build;
+disabled profiles remain discoverable with `compiled: false`. The legacy provider
+inventory, existing function signatures/struct layouts and C ABI version remain
+unchanged.

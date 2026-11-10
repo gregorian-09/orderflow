@@ -2,6 +2,9 @@
 
 mod config;
 mod engine;
+mod wire_discovery;
+
+pub use wire_discovery::{wire_profile_inventory_json, wire_profile_json};
 
 pub use config::{
     load_engine_config_from_path, load_engine_config_report_from_path, validate_startup_config,

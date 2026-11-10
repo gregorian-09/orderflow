@@ -23,6 +23,7 @@ cqg = ["of_adapters/cqg"]
 cqg_proto = ["of_adapters/cqg_proto"]
 binance = ["of_adapters/binance"]
 tickbar = ["of_core/tickbar", "of_runtime/tickbar"]
+nasdaq_itch = ["of_adapters/nasdaq_itch"]
 
 [package.metadata.docs.rs]
 all-features = true
@@ -36,3 +37,6 @@ of_execution_core = { path = "../of_execution_core", version = "0.2.0" }
 of_execution_algos = { path = "../of_execution_algos", version = "0.1.0" }
 of_adapters = { path = "../of_adapters", version = "0.5.0" }
 of_signals = { path = "../of_signals", version = "0.5.0" }
+
+[dev-dependencies]
+serde_json = { workspace = true }

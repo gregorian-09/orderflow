@@ -676,6 +676,19 @@ def _bind_symbols(lib: Any, namespace: dict[str, Any]) -> None:
     ]
     lib.of_get_active_adapter_status_json.restype = ctypes.c_int32
 
+    lib.of_get_wire_profile_inventory_json.argtypes = [
+        ctypes.POINTER(ctypes.c_char_p),
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    lib.of_get_wire_profile_inventory_json.restype = ctypes.c_int32
+
+    lib.of_get_wire_profile_json.argtypes = [
+        ctypes.c_char_p,
+        ctypes.POINTER(ctypes.c_char_p),
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    lib.of_get_wire_profile_json.restype = ctypes.c_int32
+
     lib.of_get_signal_descriptors_json.argtypes = [
         ctypes.POINTER(ctypes.c_char_p),
         ctypes.POINTER(ctypes.c_uint32),

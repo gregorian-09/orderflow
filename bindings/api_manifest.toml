@@ -203,6 +203,17 @@ functions = [
 ]
 
 [[function_groups]]
+family = "adapters"
+returns = "int32_t"
+ownership = "library_allocated_string"
+introduced = "0.5.0"
+binding_exposure = "JsonFacade"
+functions = [
+  "of_get_wire_profile_inventory_json",
+  "of_get_wire_profile_json",
+]
+
+[[function_groups]]
 family = "signals"
 returns = "int32_t"
 ownership = "library_allocated_string"

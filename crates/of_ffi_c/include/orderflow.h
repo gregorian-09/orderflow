@@ -884,6 +884,24 @@ int32_t of_get_metrics_json(of_engine_t* engine, const char** out_json, uint32_t
 int32_t of_get_market_data_persistence_health_json(of_engine_t* engine, const char** out_json, uint32_t* out_len);
 /** Returns adapter inventory JSON allocated by the library. */
 int32_t of_get_adapter_inventory_json(const char** out_json, uint32_t* out_len);
+/**
+ * Returns schema-version-1 exact wire-profile inventory JSON, including disabled profiles.
+ * Includes compiled/feature status, exact specifications, evidence and limitations.
+ * No engine, credentials or connection is required; legacy provider inventory is unchanged.
+ * Output slots must be writable, aligned and nonoverlapping. Null slots return
+ * OF_ERR_INVALID_ARG. Errors leave outputs unchanged. On success, *out_len excludes
+ * the NUL terminator and *out_json must be released with of_string_free.
+ */
+int32_t of_get_wire_profile_inventory_json(const char** out_json, uint32_t* out_len);
+/**
+ * Returns schema-version-1 exact-ID lookup JSON; unknown IDs return profile: null.
+ * Known disabled profiles retain their descriptor with compiled: false. IDs are
+ * case-sensitive and not trimmed. profile_id must be readable and NUL-terminated;
+ * null, empty or non-UTF-8 IDs return OF_ERR_INVALID_ARG. Output slots follow the
+ * inventory function's contract: errors leave them unchanged; success allocates a
+ * NUL-terminated string, with byte length excluding NUL, freed by of_string_free.
+ */
+int32_t of_get_wire_profile_json(const char* profile_id, const char** out_json, uint32_t* out_len);
 /** Returns active adapter status JSON allocated by the library. */
 int32_t of_get_active_adapter_status_json(of_engine_t* engine, const char** out_json, uint32_t* out_len);
 /** Returns built-in signal descriptor inventory JSON allocated by the library. */

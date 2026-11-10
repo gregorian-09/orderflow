@@ -6,6 +6,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added schema-version-1 exact wire-profile JSON inventory and lookup in Rust and
+  the C ABI, with generated ctypes/JNA declarations. Queries include disabled
+  profiles, specifications, evidence, limitations and conservative capabilities;
+  unknown exact IDs return `profile: null`. C outputs use `of_string_free` and
+  invalid arguments preserve output slots. Added optional C-build `nasdaq_itch`
+  feature propagation without changing existing APIs or legacy provider inventory.
 - Added bounded WebSocket session-event capture files feeding timed lifecycle
   replay. A distinct `OFWSEVT` signature separates session traces from message-only
   captures; lifecycle tags 16/17/18 complement unchanged data/control tags 1–5.

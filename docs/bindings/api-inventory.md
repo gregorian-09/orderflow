@@ -9,7 +9,7 @@ wrappers remain documented in their binding-specific README files.
 
 ## Summary
 
-- Exported symbols: `101`
+- Exported symbols: `103`
 - Families: `6`
 
 ## Binding Compatibility Matrix
@@ -116,6 +116,8 @@ interface declaration.
 | `of_get_market_data_persistence_health_json` | `runtime` | yes | yes | yes | `JsonFacade` |
 | `of_get_adapter_inventory_json` | `adapters` | yes | yes | yes | `JsonFacade` |
 | `of_get_active_adapter_status_json` | `adapters` | yes | yes | yes | `JsonFacade` |
+| `of_get_wire_profile_inventory_json` | `adapters` | yes | yes | yes | `JsonFacade` |
+| `of_get_wire_profile_json` | `adapters` | yes | yes | yes | `JsonFacade` |
 | `of_get_signal_descriptors_json` | `signals` | yes | yes | yes | `JsonFacade` |
 | `of_get_signal_explanation_json` | `signals` | yes | yes | yes | `JsonFacade` |
 | `of_get_signal_metrics_json` | `signals` | yes | yes | yes | `JsonFacade` |
@@ -125,12 +127,14 @@ interface declaration.
 
 ## Adapters
 
-Symbols: `2`
+Symbols: `4`
 
 | Function | Return | Ownership | Introduced | Binding Exposure |
 | --- | --- | --- | --- | --- |
 | `of_get_adapter_inventory_json` | `int32_t` | `library_allocated_string` | `0.4.0` | `JsonFacade` |
 | `of_get_active_adapter_status_json` | `int32_t` | `library_allocated_string` | `0.4.0` | `JsonFacade` |
+| `of_get_wire_profile_inventory_json` | `int32_t` | `library_allocated_string` | `0.5.0` | `JsonFacade` |
+| `of_get_wire_profile_json` | `int32_t` | `library_allocated_string` | `0.5.0` | `JsonFacade` |
 
 ## Analytics
 

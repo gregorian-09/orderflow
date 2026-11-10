@@ -965,3 +965,18 @@ A practical runtime-backed strategy flow is:
 4. use `signal_snapshot` as the strategy-facing decision surface
 5. block action whenever `current_quality_flags_bits()` or `signal_snapshot.quality_flags` indicates degradation
 6. persist the session so the same sequence can be replayed later
+# Exact wire-profile discovery
+
+`wire_profile_inventory_json()` returns schema-version-1 metadata for all exact
+wire profiles, including feature-disabled entries. `wire_profile_json(id)` returns
+the same descriptor under `profile`, or `profile: null` for an unknown exact ID.
+IDs are case-sensitive and are not trimmed. Inventory envelopes contain
+`profiles`, `total_count` and `compiled_count`.
+
+Descriptor JSON preserves registry field names, including specifications,
+supported message types, sequence/timestamp/precision metadata, build availability,
+evidence, limitations and conservative capability flags. Optional fields are
+null, and enums use lowercase identifiers. `compiled` describes build availability;
+it does not assert a live transport, factory support or certification. Discovery
+is independent of engine lifecycle and performs no I/O. Existing provider
+inventory and `ProviderKind` remain unchanged.

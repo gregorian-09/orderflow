@@ -10,6 +10,7 @@ mod runtime;
 mod signals;
 mod support;
 mod types;
+mod wire_profiles;
 
 use std::ffi::{c_char, c_void, CString};
 use std::sync::{
@@ -80,6 +81,7 @@ pub use runtime::*;
 pub(crate) use signals::allocate_json_string;
 pub use signals::*;
 pub use types::*;
+pub use wire_profiles::*;
 
 #[cfg(test)]
 include!("tests.rs");
