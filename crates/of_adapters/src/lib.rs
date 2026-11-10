@@ -8,6 +8,7 @@ pub(crate) use std::{env, path::Path};
 
 #[path = "binary.rs"]
 mod binary;
+mod capture_container;
 #[path = "cme_channel.rs"]
 mod cme_channel;
 #[path = "cme_identity.rs"]
@@ -101,6 +102,7 @@ mod sequence;
 pub mod soupbintcp;
 #[path = "adapter_status.rs"]
 mod status;
+mod stream_capture;
 mod stream_replay;
 mod timed_datagram_replay;
 mod timed_stream_replay;
@@ -114,6 +116,7 @@ mod wire_profile_conformance;
 #[cfg(any(feature = "binance", feature = "cqg", feature = "rithmic"))]
 mod websocket;
 pub use binary::*;
+pub use capture_container::CaptureContainerError;
 pub use cme_channel::*;
 pub use cme_identity::*;
 pub use cme_incremental::*;
@@ -171,6 +174,7 @@ pub use sbe_group::*;
 pub use sbe_variable::*;
 pub use sequence::*;
 pub use status::*;
+pub use stream_capture::*;
 pub use stream_replay::*;
 pub use timed_datagram_replay::*;
 pub use timed_stream_replay::*;

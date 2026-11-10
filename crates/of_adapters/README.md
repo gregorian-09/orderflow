@@ -4336,7 +4336,7 @@ Delivered prefixes leave the rest of the receive buffer untouched.
 independently; `rewind()` restarts only the replay cursor. Hosts retain ownership
 of downstream framing/session state and must validate framing completeness at
 EOF. Host-timed delivery is available through `TimedStreamFixtureReplay` below;
-stream/WebSocket capture containers remain open work.
+stream capture files are described below. WebSocket capture remains open work.
 See `tests/stream_replay.rs` for every-split SoupBinTCP reassembly, truncated EOF
 and repair, empty chunks, retry guarantees and independent cursor state.
 
@@ -4362,7 +4362,38 @@ The full `Duration` range is supported without timestamp arithmetic. Remaining
 chunk/byte counts and the next offset expose backlog independently of due times.
 See `tests/timed_stream_replay.rs` for retry guarantees, boundary times and
 punctual/late SoupBinTCP reassembly with partial and empty chunks. Hosts still
-own capture containers, replay clocks and downstream EOF/session validation.
+own replay clocks and downstream EOF/session validation.
+
+## Stream capture files
+
+`StreamCapture::open(path, limits)` and `read_from(reader, limits)` load owned
+chunks and arrival offsets for `TimedStreamFixtureReplay`. `write_stream_capture`
+writes validated borrowed chunks and schedules without allocating. Stream and
+datagram containers share a bounded record codec but use distinct signatures;
+each loader rejects the other transport's format.
+
+Version 1 begins with `OFSTCAP\0`, little-endian `u32` version and record count.
+Each record stores little-endian `u64` elapsed seconds, `u32` nanoseconds, `u32`
+chunk length and the unchanged chunk bytes. Offsets must be nondecreasing and
+nanoseconds below one billion. Empty chunks, equal-offset bursts, maximum
+`Duration` offsets and empty captures are valid; unknown versions and trailing
+bytes are rejected. Chunks may split or coalesce protocol frames.
+
+`DatagramBatchLimits` supplies count, per-chunk and aggregate payload budgets.
+Metadata is reserved only after count validation; payloads grow after bounded
+successful reads rather than immediately reserving a declared hostile length.
+`StreamCaptureError::Container` exposes typed format/I/O errors through
+`CaptureContainerError`; shared limit errors retain the datagram batch names.
+The loader returns only complete validated data, independently owned from input.
+
+Writer validation leaves output untouched. I/O failures can leave a written
+prefix, and failed reads do not roll back consumed bytes. Hosts own deadlines,
+buffering, flush/sync and atomic-file publication. The finite-container EOF check
+may block on an open live stream. The format records delivery chunks and elapsed
+offsets, without direction, connection identity, wall-clock origin or WebSocket
+envelopes. Hosts keep that context separately and validate downstream framing.
+See `tests/stream_capture.rs` for literal format bytes, rejection boundaries,
+ownership, writer failure guarantees and native file-to-timed-SoupBinTCP replay.
 
 ## Adapter Authoring Checklist
 

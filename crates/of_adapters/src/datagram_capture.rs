@@ -18,7 +18,7 @@ use crate::{
 /// Eight-byte signature of the Orderflow datagram fixture container.
 pub const DATAGRAM_CAPTURE_MAGIC: [u8; 8] = *b"OFDGCAP\0";
 /// Supported version of the Orderflow datagram fixture container.
-pub const DATAGRAM_CAPTURE_VERSION: u32 = 1;
+pub const DATAGRAM_CAPTURE_VERSION: u32 = crate::capture_container::VERSION;
 
 /// Failure loading or writing an Orderflow datagram fixture container.
 #[derive(Debug)]
@@ -187,82 +187,14 @@ impl DatagramCapture {
         reader: &mut impl Read,
         limits: DatagramBatchLimits,
     ) -> Result<Self, DatagramCaptureError> {
-        let mut header = [0; 16];
-        read_exact(reader, &mut header, "file header", None)?;
-        if header[..8] != DATAGRAM_CAPTURE_MAGIC {
-            return Err(DatagramCaptureError::InvalidMagic);
-        }
-        let version = u32_at(&header[8..12]);
-        if version != DATAGRAM_CAPTURE_VERSION {
-            return Err(DatagramCaptureError::UnsupportedVersion { version });
-        }
-        let count = usize::try_from(u32_at(&header[12..16]))
-            .map_err(|_| DatagramCaptureError::LengthOverflow)?;
-        if count > limits.max_datagrams() {
-            return Err(DatagramCaptureError::Limit(
-                DatagramBatchError::TooManyDatagrams {
-                    count,
-                    max: limits.max_datagrams(),
-                },
-            ));
-        }
-        let mut packets = Vec::new();
-        let mut offsets = Vec::new();
-        packets
-            .try_reserve_exact(count)
-            .map_err(DatagramCaptureError::Allocation)?;
-        offsets
-            .try_reserve_exact(count)
-            .map_err(DatagramCaptureError::Allocation)?;
-        let mut total_bytes = 0usize;
-        for index in 0..count {
-            let mut record = [0; 16];
-            read_exact(reader, &mut record, "record header", Some(index))?;
-            let nanoseconds = u32_at(&record[8..12]);
-            if nanoseconds >= 1_000_000_000 {
-                return Err(DatagramCaptureError::InvalidNanoseconds {
-                    record: index,
-                    nanoseconds,
-                });
-            }
-            let seconds = u64::from_le_bytes(record[..8].try_into().expect("fixed header width"));
-            let offset = Duration::new(seconds, nanoseconds);
-            if offsets.last().is_some_and(|previous| offset < *previous) {
-                return Err(DatagramCaptureError::ReversedOffset { record: index });
-            }
-            let length = usize::try_from(u32_at(&record[12..16]))
-                .map_err(|_| DatagramCaptureError::LengthOverflow)?;
-            if length > limits.max_datagram_len() {
-                return Err(DatagramCaptureError::Limit(
-                    DatagramBatchError::DatagramTooLarge {
-                        index,
-                        length,
-                        max: limits.max_datagram_len(),
-                    },
-                ));
-            }
-            total_bytes = total_bytes
-                .checked_add(length)
-                .ok_or(DatagramCaptureError::Limit(
-                    DatagramBatchError::TotalBytesOverflow,
-                ))?;
-            if total_bytes > limits.max_total_bytes() {
-                return Err(DatagramCaptureError::Limit(
-                    DatagramBatchError::TotalBytesTooLarge {
-                        total: total_bytes,
-                        max: limits.max_total_bytes(),
-                    },
-                ));
-            }
-            packets.push(read_payload(reader, length, index)?);
-            offsets.push(offset);
-        }
-        require_eof(reader)?;
+        let records =
+            crate::capture_container::read_container(reader, limits, DATAGRAM_CAPTURE_MAGIC)
+                .map_err(DatagramCaptureError::from)?;
         Ok(Self {
-            packets,
-            offsets,
+            packets: records.payloads,
+            offsets: records.offsets,
             limits,
-            total_bytes,
+            total_bytes: records.total_bytes,
         })
     }
 
@@ -310,80 +242,30 @@ pub fn write_datagram_capture(
     offsets: &[Duration],
 ) -> Result<(), DatagramCaptureError> {
     TimedDatagramFixtureReplay::new(batch, offsets).map_err(DatagramCaptureError::Schedule)?;
-    let count = u32::try_from(batch.len()).map_err(|_| DatagramCaptureError::LengthOverflow)?;
-    for packet in batch.iter() {
-        u32::try_from(packet.len()).map_err(|_| DatagramCaptureError::LengthOverflow)?;
-    }
-    let mut header = [0; 16];
-    header[..8].copy_from_slice(&DATAGRAM_CAPTURE_MAGIC);
-    header[8..12].copy_from_slice(&DATAGRAM_CAPTURE_VERSION.to_le_bytes());
-    header[12..].copy_from_slice(&count.to_le_bytes());
-    writer
-        .write_all(&header)
-        .map_err(DatagramCaptureError::Io)?;
-    for (packet, offset) in batch.iter().zip(offsets) {
-        let mut header = [0; 16];
-        header[..8].copy_from_slice(&offset.as_secs().to_le_bytes());
-        header[8..12].copy_from_slice(&offset.subsec_nanos().to_le_bytes());
-        header[12..].copy_from_slice(
-            &u32::try_from(packet.len())
-                .expect("prevalidated payload length")
-                .to_le_bytes(),
-        );
-        writer
-            .write_all(&header)
-            .map_err(DatagramCaptureError::Io)?;
-        writer.write_all(packet).map_err(DatagramCaptureError::Io)?;
-    }
-    Ok(())
+    crate::capture_container::write_container(writer, batch, offsets, DATAGRAM_CAPTURE_MAGIC)
+        .map_err(DatagramCaptureError::from)
 }
 
-fn u32_at(field: &[u8]) -> u32 {
-    u32::from_le_bytes(field.try_into().expect("fixed header width"))
-}
-
-fn read_exact(
-    reader: &mut impl Read,
-    out: &mut [u8],
-    field: &'static str,
-    record: Option<usize>,
-) -> Result<(), DatagramCaptureError> {
-    reader.read_exact(out).map_err(|error| {
-        if error.kind() == io::ErrorKind::UnexpectedEof {
-            DatagramCaptureError::Truncated { field, record }
-        } else {
-            DatagramCaptureError::Io(error)
-        }
-    })
-}
-
-fn read_payload(
-    reader: &mut impl Read,
-    length: usize,
-    index: usize,
-) -> Result<Vec<u8>, DatagramCaptureError> {
-    let mut payload = Vec::new();
-    let mut scratch = [0; 8192];
-    let mut remaining = length;
-    while remaining > 0 {
-        let count = remaining.min(scratch.len());
-        read_exact(reader, &mut scratch[..count], "payload", Some(index))?;
-        payload
-            .try_reserve_exact(count)
-            .map_err(DatagramCaptureError::Allocation)?;
-        payload.extend_from_slice(&scratch[..count]);
-        remaining -= count;
-    }
-    Ok(payload)
-}
-
-fn require_eof(reader: &mut impl Read) -> Result<(), DatagramCaptureError> {
-    loop {
-        match reader.read(&mut [0]) {
-            Ok(0) => return Ok(()),
-            Ok(_) => return Err(DatagramCaptureError::TrailingData),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(DatagramCaptureError::Io(error)),
+impl From<crate::CaptureContainerError> for DatagramCaptureError {
+    fn from(error: crate::CaptureContainerError) -> Self {
+        use crate::CaptureContainerError as E;
+        match error {
+            E::Io(e) => Self::Io(e),
+            E::Allocation(e) => Self::Allocation(e),
+            E::InvalidMagic => Self::InvalidMagic,
+            E::UnsupportedVersion { version } => Self::UnsupportedVersion { version },
+            E::Truncated { field, record } => Self::Truncated { field, record },
+            E::LengthOverflow => Self::LengthOverflow,
+            E::Limit(e) => Self::Limit(e),
+            E::InvalidNanoseconds {
+                record,
+                nanoseconds,
+            } => Self::InvalidNanoseconds {
+                record,
+                nanoseconds,
+            },
+            E::ReversedOffset { record } => Self::ReversedOffset { record },
+            E::TrailingData => Self::TrailingData,
         }
     }
 }

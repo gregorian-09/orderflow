@@ -6,6 +6,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added a version-1 stream capture container with a distinct transport signature,
+  bounded owned file/reader loading and a prevalidated allocation-free writer.
+  Captured chunks and elapsed offsets feed timed partial-read replay directly.
+  A shared record codec preserves existing datagram file bytes and error contracts.
+  Golden, hostile/truncated, I/O-prefix and file-to-SoupBinTCP replay tests cover
+  the workflow. WebSocket envelopes and connection provenance remain host-owned.
 - Added allocation-free `TimedStreamFixtureReplay` with host-supplied elapsed
   samples, per-chunk arrival offsets, partial-read scheduling, bursts and explicit
   waits/delivery/EOF. Clock and buffer errors preserve destination, byte cursor
