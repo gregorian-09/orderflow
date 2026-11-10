@@ -1952,7 +1952,7 @@ fn decode_hex_digest(value: &str) -> Result<[u8; 32], ExecutionAuditBundleError>
         ));
     }
     let mut output = [0_u8; 32];
-    for (index, pair) in value.as_bytes().chunks_exact(2).enumerate() {
+    for (index, pair) in value.as_bytes().as_chunks::<2>().0.iter().enumerate() {
         let high = hex_value(pair[0])?;
         let low = hex_value(pair[1])?;
         output[index] = (high << 4) | low;

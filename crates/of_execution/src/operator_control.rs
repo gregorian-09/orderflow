@@ -951,7 +951,7 @@ impl ExecutionOperatorController {
         }
         let mut controller = Self::with_capacity(max_receipts)?;
         let mut expected_sequence = 1_u64;
-        for pair in records.chunks_exact(2) {
+        for pair in records.as_chunks::<2>().0 {
             let requested = pair[0];
             let completed = pair[1];
             if requested.sequence != expected_sequence
