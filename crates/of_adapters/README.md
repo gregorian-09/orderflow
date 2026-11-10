@@ -4318,6 +4318,27 @@ format bytes, hostile/truncated input, short/failing I/O, ownership, and native
 file-to-CME replay evidence. The filesystem case runs natively; eight in-memory
 cases also run under Miri.
 
+## Byte-stream fixture replay
+
+`StreamFixtureReplay` replays borrowed byte-stream chunks through a reusable
+receive buffer without allocating or performing I/O. Construct a `DatagramBatch`
+first to apply the shared count, per-chunk size and total-byte budgets; this
+cursor interprets each entry as an arbitrary recorded stream chunk.
+
+Each call delivers at most one chunk or its next fitting prefix. Smaller receive
+buffers split chunks without losing bytes, and adjacent chunks are never
+coalesced. `Some(0)` consumes a recorded empty chunk; only `None` denotes EOF.
+An empty receive buffer fails on nonempty input without advancing the cursor.
+Delivered prefixes leave the rest of the receive buffer untouched.
+
+`remaining_chunks()` includes partially consumed and empty chunks;
+`remaining_bytes()` counts undelivered bytes. Cloning copies the current position
+independently; `rewind()` restarts only the replay cursor. Hosts retain ownership
+of downstream framing/session state and must validate framing completeness at
+EOF. Stream timing and stream/WebSocket capture containers remain open work.
+See `tests/stream_replay.rs` for every-split SoupBinTCP reassembly, truncated EOF
+and repair, empty chunks, retry guarantees and independent cursor state.
+
 ## Adapter Authoring Checklist
 
 - normalize every provider event into `BookUpdate` or `TradePrint`

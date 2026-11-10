@@ -6,6 +6,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added allocation-free `StreamFixtureReplay` over budget-validated borrowed
+  chunks, with partial reads, explicit empty-chunk/EOF distinction, independent
+  clone/rewind state and remaining-byte/chunk diagnostics. Empty-buffer errors
+  preserve cursor state; smaller buffers retain every byte. SoupBinTCP framing
+  tests cover every split, coalesced frames and truncated EOF repair. Stream
+  timing and capture containers remain separate follow-up work.
 - Added a version-1 Orderflow datagram capture container with bounded owned
   loading, file access, and a prevalidated streaming writer. Captures preserve
   packet boundaries and elapsed offsets for timed replay; invalid identity,

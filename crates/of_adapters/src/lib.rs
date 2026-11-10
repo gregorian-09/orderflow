@@ -101,6 +101,7 @@ mod sequence;
 pub mod soupbintcp;
 #[path = "adapter_status.rs"]
 mod status;
+mod stream_replay;
 mod timed_datagram_replay;
 #[path = "websocket_policy.rs"]
 mod websocket_policy;
@@ -169,6 +170,7 @@ pub use sbe_group::*;
 pub use sbe_variable::*;
 pub use sequence::*;
 pub use status::*;
+pub use stream_replay::*;
 pub use timed_datagram_replay::*;
 #[cfg(any(feature = "binance", feature = "rithmic"))]
 pub(crate) use websocket::TextWebSocket;
