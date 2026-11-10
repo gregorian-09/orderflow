@@ -122,7 +122,7 @@ fn transport_signatures_versions_and_type_tags_are_never_guessed() {
             ContainerError::UnsupportedVersion { version: 2 }
         ))
     ));
-    for tag in [0, 3, 255] {
+    for tag in [0, 6, 255] {
         let mut bytes = GOLDEN.to_vec();
         bytes[32] = tag;
         assert!(

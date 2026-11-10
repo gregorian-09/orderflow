@@ -6,6 +6,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added Ping/Pong fixture validation, timed replay and version-1 capture tags
+  (`3` Ping, `4` Pong). Empty and opaque control payloads up to 125 bytes are
+  preserved; oversized controls fail before replay or writer output. Repeated
+  Ping and unsolicited Pong are retained without automatic responses. Existing
+  text/binary file bytes and replay guarantees are preserved.
 - Added version-1 WebSocket application-message capture files with a distinct
   signature, text/binary tags, elapsed offsets, bounded owned loading and a
   prevalidated allocation-free writer. Unknown tags and invalid text are rejected

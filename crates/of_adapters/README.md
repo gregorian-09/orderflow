@@ -4395,9 +4395,9 @@ envelopes. Hosts keep that context separately and validate downstream framing.
 See `tests/stream_capture.rs` for literal format bytes, rejection boundaries,
 ownership, writer failure guarantees and native file-to-timed-SoupBinTCP replay.
 
-## Timed WebSocket application-message replay
+## Timed WebSocket message replay
 
-`TimedWebSocketFixtureReplay` replays complete text and binary messages through
+`TimedWebSocketFixtureReplay` replays complete data and Ping/Pong messages through
 a caller-owned receive buffer. Supply a budget-validated `DatagramBatch`, one
 `WebSocketFixtureMessageKind` tag and one nondecreasing `Duration` offset per
 payload. Shared batch limits apply to message count, per-message bytes and total
@@ -4415,7 +4415,7 @@ Clones retain independent position/time, and `rewind()` permits a fresh origin.
 Construction and replay allocate nothing and perform no I/O or sleeping.
 
 These fixtures represent complete messages after transport reassembly. They do
-not encode wire-frame fragmentation/masking, control frames, close/reconnect
+not encode wire-frame fragmentation/masking or close/reconnect
 events or capture files. Hosts dispatch by tag and own downstream parser state;
 delivery cannot be rolled back after a parser error. Scheduled arrival offsets
 are metadata and do not rewrite payload exchange timestamps or parser receive
@@ -4424,7 +4424,7 @@ fixtures need explicit exchange timestamps for fully deterministic event output.
 See `tests/websocket_replay.rs` for Unicode/binary/empty messages, prevalidation,
 retry guarantees and punctual/late Binance event and parse-error equivalence.
 
-## WebSocket application-message capture files
+## WebSocket message capture files
 
 `WebSocketCapture::open(path, limits)` and `read_from(reader, limits)` load owned
 complete text/binary messages, validated types and arrival offsets.
@@ -4450,11 +4450,33 @@ Hosts own deadlines, buffering, flush/sync and atomic publication. The finite
 container EOF check may block on an open live stream.
 
 This format records complete application messages after transport reassembly.
-Direction, connection identity, wall-clock origins, control frames and
-close/reconnect events remain outside this format. Payload syntax and exchange
+Direction, connection identity, wall-clock origins and close/reconnect events
+remain outside this format. Payload syntax and exchange
 timestamps are unchanged; hosts dispatch by kind and apply downstream parser
 policy. See `tests/websocket_capture.rs` for literal bytes, unknown/invalid input,
 truncation, every writer failure boundary and native file-to-timed-Binance replay.
+
+## WebSocket Ping/Pong capture and replay
+
+`WebSocketFixtureMessageKind::Ping` and `Pong` retain complete opaque control
+payloads through the existing capture and timed replay APIs. Version-1 capture
+tags are `3` for Ping and `4` for Pong; existing text/binary records retain their
+bytes and tags. Unknown tags still fail closed. Older readers reject new tags.
+
+Payloads may be empty or contain arbitrary bytes, up to the 125-byte control
+limit in [RFC 6455 §5.5](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.5).
+The shared fixture validator checks that limit before creating a replay or
+calling a writer, and before publishing a loaded capture. Data messages retain
+their configured byte budgets independently of the control limit.
+
+Replay preserves unsolicited Pong, repeated Ping and interleaved data/control
+messages in fixture order. It generates no responses, filters no controls and
+performs no heartbeat/session policy. The host dispatches by kind and owns
+response correlation and connection state. Clock/buffer errors preserve cursor,
+destination and clock anchor for controls just as for data. See
+`tests/websocket_control.rs` for literal tags, empty/maximum/oversized payloads,
+mixed fault replay and rejected-file/writer guarantees. Close and connection
+events remain separate work.
 
 ## Adapter Authoring Checklist
 
