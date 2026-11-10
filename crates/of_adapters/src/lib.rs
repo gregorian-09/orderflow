@@ -103,6 +103,7 @@ pub mod soupbintcp;
 mod status;
 mod stream_replay;
 mod timed_datagram_replay;
+mod timed_stream_replay;
 #[path = "websocket_policy.rs"]
 mod websocket_policy;
 #[path = "wire_profile.rs"]
@@ -172,6 +173,7 @@ pub use sequence::*;
 pub use status::*;
 pub use stream_replay::*;
 pub use timed_datagram_replay::*;
+pub use timed_stream_replay::*;
 #[cfg(any(feature = "binance", feature = "rithmic"))]
 pub(crate) use websocket::TextWebSocket;
 #[cfg(feature = "cqg")]

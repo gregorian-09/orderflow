@@ -4335,9 +4335,34 @@ Delivered prefixes leave the rest of the receive buffer untouched.
 `remaining_bytes()` counts undelivered bytes. Cloning copies the current position
 independently; `rewind()` restarts only the replay cursor. Hosts retain ownership
 of downstream framing/session state and must validate framing completeness at
-EOF. Stream timing and stream/WebSocket capture containers remain open work.
+EOF. Host-timed delivery is available through `TimedStreamFixtureReplay` below;
+stream/WebSocket capture containers remain open work.
 See `tests/stream_replay.rs` for every-split SoupBinTCP reassembly, truncated EOF
 and repair, empty chunks, retry guarantees and independent cursor state.
+
+## Host-timed byte-stream replay
+
+`TimedStreamFixtureReplay` composes the stream cursor with one nondecreasing
+`Duration` offset per recorded chunk. The host supplies elapsed samples relative
+to its replay origin. Polling returns `Waiting`, `Delivered`, or `EndOfInput`
+without sleeping, performing I/O, or allocating. Equal offsets allow bursts;
+late chunks retain their recorded offsets and are delivered in fixture order.
+
+Partial reads retain the current chunk's offset until its final byte is consumed.
+Repeat polls at the same elapsed sample to drain due prefixes and bursts. Each
+poll touches at most one chunk, including recorded empty chunks, and leaves the
+receive buffer's unused tail unchanged. Empty buffers can wait, consume empty
+chunks or observe EOF; a due nonempty chunk requires a nonempty buffer.
+
+Clock regressions and buffer errors preserve the entire destination, byte cursor
+and previous successful clock sample. Successful waits and EOF advance only the
+clock anchor. `rewind()` clears that anchor and restarts all chunks without
+resetting downstream state. Clones independently retain byte position and clock.
+The full `Duration` range is supported without timestamp arithmetic. Remaining
+chunk/byte counts and the next offset expose backlog independently of due times.
+See `tests/timed_stream_replay.rs` for retry guarantees, boundary times and
+punctual/late SoupBinTCP reassembly with partial and empty chunks. Hosts still
+own capture containers, replay clocks and downstream EOF/session validation.
 
 ## Adapter Authoring Checklist
 

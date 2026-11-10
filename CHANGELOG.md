@@ -6,6 +6,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added allocation-free `TimedStreamFixtureReplay` with host-supplied elapsed
+  samples, per-chunk arrival offsets, partial-read scheduling, bursts and explicit
+  waits/delivery/EOF. Clock and buffer errors preserve destination, byte cursor
+  and clock anchor. Rewind permits a new clock origin; independent clones retain
+  partial position and time. Boundary and SoupBinTCP punctual/late replay tests
+  exercise the public API; stream capture containers remain follow-up work.
 - Added allocation-free `StreamFixtureReplay` over budget-validated borrowed
   chunks, with partial reads, explicit empty-chunk/EOF distinction, independent
   clone/rewind state and remaining-byte/chunk diagnostics. Empty-buffer errors
