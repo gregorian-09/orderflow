@@ -4504,6 +4504,31 @@ fixture records remain available for host fault tests. Only exhaustion returns
 `tests/websocket_control.rs` for byte-order/code/UTF-8 boundaries, borrowed views,
 literal capture tags, retry guarantees and post-Close record preservation.
 
+## Timed WebSocket session-event replay
+
+`TimedWebSocketSessionReplay` combines existing data/control messages with
+`WebSocketSessionEventKind::{Connected, Disconnected, ConnectFailed}` observations.
+Supply a bounded `DatagramBatch`, event kinds and nondecreasing elapsed offsets.
+`Connected` requires an empty payload. Disconnection and failed-connect payloads
+are optional UTF-8 diagnostics under the same per-event/aggregate byte budgets.
+Message payloads reuse the existing text, binary, Ping/Pong and Close validators.
+
+Polling returns `WebSocketSessionReplayDecision::{Waiting, Delivered, EndOfInput}`.
+Complete payloads and kinds are preserved, including empty markers, duplicate
+observations and messages recorded outside a connected interval. A disconnection
+or Close message does not end replay. No lifecycle order is enforced or repaired;
+the host dispatches observations and owns connection/heartbeat/retry/parser policy.
+Failed-connect events do not imply an earlier established connection.
+
+The existing whole-record scheduler supplies bursts, late delivery and the full
+`Duration` range without allocation, I/O or sleeping. Clock/buffer errors preserve
+the entire destination, event position and previous clock anchor. Successful
+waits and EOF update only the clock sample. Cloning retains independent position
+and time; rewind restarts only the trace and its clock origin. No connection ID,
+direction or wall-clock mapping is inferred. See `tests/websocket_session_replay.rs`
+for validation/retry boundaries and punctual/late reconnect traces dispatched to
+the real `WebSocketPolicyState`. Session-event capture files remain separate work.
+
 ## Adapter Authoring Checklist
 
 - normalize every provider event into `BookUpdate` or `TradePrint`

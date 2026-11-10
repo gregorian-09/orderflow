@@ -6,6 +6,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added allocation-free timed WebSocket session-event replay, preserving existing
+  message kinds alongside Connected, Disconnected and ConnectFailed observations.
+  Connected payloads must be empty; diagnostics are bounded UTF-8. Repeated and
+  out-of-order events remain available for host fault policy. Reconnect traces
+  exercise the existing WebSocket policy state without adding automatic retries.
 - Added borrowed Close-payload decoding, fixture validation and capture tag `5`.
   Empty payloads, network-order status codes and UTF-8 reasons are supported
   within 125 bytes; reserved/unsupported codes and malformed reasons fail before
