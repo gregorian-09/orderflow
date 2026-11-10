@@ -89,6 +89,52 @@ public final class OrderflowEngine implements AutoCloseable {
     }
 
     /**
+     * Returns schema-version-1 exact wire-profile inventory, including disabled entries.
+     * No engine or connection is created. Compiled availability does not imply live
+     * transport support or certification. Native output is released after decoding.
+     *
+     * @param nativePath library path, or null/blank for default lookup
+     * @return JSON with profiles, total_count and compiled_count
+     * @throws OrderflowException if the native query fails
+     * @throws UnsatisfiedLinkError if the library cannot be loaded
+     */
+    public static String wireProfileInventory(String nativePath) {
+        String libPath = nativePath == null || nativePath.isBlank() ? defaultLibraryPath() : nativePath;
+        OrderflowNative nativeLib = OrderflowNative.loadUtf8(libPath);
+        PointerByReference out = new PointerByReference();
+        IntByReference length = new IntByReference(0);
+        check(nativeLib.of_get_wire_profile_inventory_json(out, length),
+            "of_get_wire_profile_inventory_json");
+        return takeAllocatedJson(nativeLib, out);
+    }
+
+    /**
+     * Returns an exact-ID profile lookup envelope, including disabled profiles.
+     * Matching is case-sensitive without trimming. Unknown IDs return profile: null.
+     * Validation precedes library loading; scalar arguments use explicit UTF-8.
+     * Native output is released after decoding, and no engine is required.
+     *
+     * @param profileId nonempty Unicode ID with no NUL or unpaired surrogate
+     * @param nativePath library path, or null/blank for default lookup
+     * @return schema-version-1 JSON containing profile or null
+     * @throws IllegalArgumentException if profileId is null, empty or invalid
+     * @throws OrderflowException if the native query fails
+     * @throws UnsatisfiedLinkError if the library cannot be loaded
+     */
+    public static String wireProfile(String profileId, String nativePath) {
+        if (profileId == null || profileId.isEmpty() || profileId.indexOf('\0') >= 0
+                || !StandardCharsets.UTF_8.newEncoder().canEncode(profileId)) {
+            throw new IllegalArgumentException("profileId must be nonempty valid Unicode without NUL");
+        }
+        String libPath = nativePath == null || nativePath.isBlank() ? defaultLibraryPath() : nativePath;
+        OrderflowNative nativeLib = OrderflowNative.loadUtf8(libPath);
+        PointerByReference out = new PointerByReference();
+        IntByReference length = new IntByReference(0);
+        check(nativeLib.of_get_wire_profile_json(profileId, out, length), "of_get_wire_profile_json");
+        return takeAllocatedJson(nativeLib, out);
+    }
+
+    /**
      * Returns built-in signal descriptor inventory JSON for the native build.
      *
      * @param nativePath library path, or null/blank for default lookup

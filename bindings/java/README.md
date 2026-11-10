@@ -787,3 +787,27 @@ mvn -q -f bindings/java/pom.xml exec:java -Dexec.mainClass=com.orderflow.example
 - Binding guide: https://github.com/gregorian-09/orderflow/tree/main/docs/bindings/java.md
 - Handbook: https://github.com/gregorian-09/orderflow/tree/main/docs/handbook
 - Changelog: https://github.com/gregorian-09/orderflow/blob/main/CHANGELOG.md
+# Exact wire profiles
+
+```java
+String inventory = OrderflowEngine.wireProfileInventory(nativeLibraryPath);
+String profile = OrderflowEngine.wireProfile(
+    "cme-mdp3-channel310-mbp-template46", nativeLibraryPath);
+```
+
+These static queries return schema-version-1 JSON without creating an engine.
+Inventory contains `profiles`, `total_count` and `compiled_count`; lookup contains
+`profile`, which is `null` when the exact ID is unknown. Disabled profiles retain
+their descriptor and `compiled:false`. Matching is case-sensitive without
+trimming. Null/empty IDs, embedded NUL and unpaired surrogates raise
+`IllegalArgumentException` before loading a library. The new queries load scalar
+string arguments explicitly as UTF-8, and native allocations are released after
+decoding. Existing default library loading is unchanged.
+
+Metadata includes specifications, supported messages, sequence/timestamp/precision
+fields, evidence, limitations and conservative capabilities. Compiled availability
+describes protocol components; legacy engine construction still uses provider
+configuration. The native `nasdaq_itch` feature controls Nasdaq availability.
+Discovery adds no profile handles or live connection/credential operations and
+leaves existing adapter inventory unchanged. Run `WireProfileDiscoveryExample`
+with a native library path and optional expected Nasdaq boolean to check a build.

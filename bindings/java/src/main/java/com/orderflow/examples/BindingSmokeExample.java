@@ -31,6 +31,7 @@ public final class BindingSmokeExample {
         AtomicInteger callbackCount = new AtomicInteger();
         EngineConfig cfg = EngineConfig.defaults();
         String nativePath = resolveNativeLibraryPath();
+        WireProfileDiscoveryExample.verify(nativePath, null);
 
         try (OrderflowEngine engine = new OrderflowEngine(nativePath, cfg)) {
             engine.start();

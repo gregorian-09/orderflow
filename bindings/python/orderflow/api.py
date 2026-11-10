@@ -225,6 +225,47 @@ def available_adapters(library_path: Optional[str] = None) -> list[Dict[str, Any
     return adapters if isinstance(adapters, list) else []
 
 
+def wire_profile_inventory(library_path: Optional[str] = None) -> Dict[str, Any]:
+    """Returns schema-version-1 exact wire profiles, including disabled entries.
+
+    Requires no engine or connection. Build availability, evidence and explicit
+    limitations are metadata, not a live transport or certification claim.
+    Native output is released after decoding, including on JSON decode errors.
+    Uses library_path or normal native-library lookup. Loading failures propagate
+    as OSError; native return-code failures use the existing OrderflowError types.
+    """
+    ffi = OrderflowLib(library_path=library_path)
+    return _allocated_json_call(
+        ffi, "of_get_wire_profile_inventory_json",
+        ffi.lib.of_get_wire_profile_inventory_json,
+    )
+
+
+def wire_profile(
+    profile_id: str, library_path: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Returns an exact wire-profile descriptor, or None for an unknown ID.
+
+    Known disabled profiles retain ``compiled: False``. Matching is case-sensitive
+    without trimming. Raises TypeError for non-string IDs, or ValueError for an
+    empty ID, embedded NUL or invalid Unicode. Validation precedes library loading.
+    No engine is created, and native output is freed after decoding.
+    Uses library_path or normal native-library lookup. Loading failures propagate
+    as OSError; native return-code failures use the existing OrderflowError types.
+    """
+    if not isinstance(profile_id, str):
+        raise TypeError("profile_id must be a string")
+    if not profile_id or "\0" in profile_id:
+        raise ValueError("profile_id must be nonempty and contain no NUL")
+    encoded = profile_id.encode("utf-8")
+    ffi = OrderflowLib(library_path=library_path)
+    result = _allocated_json_call(
+        ffi, "of_get_wire_profile_json",
+        lambda out, out_len: ffi.lib.of_get_wire_profile_json(encoded, out, out_len),
+    )
+    return result["profile"]
+
+
 def signal_descriptors(library_path: Optional[str] = None) -> Dict[str, Any]:
     """Returns built-in signal descriptor metadata from the native build."""
     ffi = OrderflowLib(library_path=library_path)

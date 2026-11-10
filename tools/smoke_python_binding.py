@@ -54,6 +54,8 @@ def require(condition: bool, message: str) -> None:
 def main() -> int:
     lib_path = shared_library_path()
     require(lib_path.exists(), f"native library missing: {lib_path}")
+    from smoke_wire_profiles import verify as verify_wire_profiles
+    verify_wire_profiles(str(lib_path))
 
     symbol = Symbol("CME", "ESM6", depth_levels=10)
     callbacks: list[dict[str, object]] = []

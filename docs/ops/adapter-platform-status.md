@@ -18,6 +18,13 @@ Host recording hooks, connection identity/direction, wall-clock mapping, live
 transport ownership, retry policy and deployment certification remain separate
 responsibilities (T01/T02, E07/E08 and X01/X02 as applicable).
 
+I01 exact wire-profile discovery is now complete across Rust, C, Python and Java.
+Native discovery is committed in `921efa5`; high-level facades and real-library
+parity checks preserve the legacy provider inventory. Enabled/disabled Nasdaq
+builds, unknown exact IDs, conservative metadata, C allocation/free contracts and
+malformed-input rollback are covered. This is discovery metadata, without new
+protocol ownership handles or live adapter factory selection.
+
 This is the authoritative status ledger for the **adapter-platform design and
 its runtime dependencies**, reconciled against source, test definitions,
 runbooks and local commit history. It supersedes unchecked bullets and earlier
@@ -29,14 +36,14 @@ plan in `new_features.md`.
 
 | Status | Work packages |
 | --- | ---: |
-| Complete within its stated component boundary | 51 |
+| Complete within its stated component boundary | 52 |
 | Partial: implemented foundation with named missing work | 19 |
-| Not started in the audited surfaces | 4 |
+| Not started in the audited surfaces | 3 |
 | External maturity gates | 2 |
 | Deferred expansion | 6 |
 | **Total inventoried** | **82** |
 
-**23 implementation work packages remain** (19 partial + 4 not started).
+**22 implementation work packages remain** (19 partial + 3 not started).
 There are also 2 external maturity gates and 6 deferred expansion packages.
 These are planning units with explicit acceptance boundaries, not estimates of
 atomic commits or equal-sized features. No production-readiness percentage is
@@ -160,6 +167,7 @@ No external certification was performed.
 | E05 | Reproducible benchmark JSON bundles and fixture/lock hashes | Complete | [main.rs](../../examples/perf_harness/src/main.rs) | Artifact generation exists; certified deployment measurements are X01/X02. |
 | E06 | Separate Nasdaq and CME operational runbooks | Complete | [nasdaq-totalview-itch5.md](../../docs/ops/nasdaq-totalview-itch5.md), [cme-mdp3-channel310.md](../../docs/ops/cme-mdp3-channel310.md) | Runbooks document host obligations; they do not implement them. |
 | T03 | Capture-file and timed raw fixture replay workflow | Complete | [datagram capture/tests](../../crates/of_adapters/tests/datagram_capture.rs), [stream capture/tests](../../crates/of_adapters/tests/stream_capture.rs), [session replay](../../crates/of_adapters/src/websocket_session_replay.rs), [session capture](../../crates/of_adapters/src/websocket_session_capture.rs), [session capture tests](../../crates/of_adapters/tests/websocket_session_capture.rs), [control tests](../../crates/of_adapters/tests/websocket_control.rs) | Bounded versioned raw datagram/stream and decoded WebSocket message/session fixtures preserve payloads, types and injected elapsed offsets. Truncated/hostile containers fail before publication; writer validation precedes output, with explicit I/O-prefix limits. Native file-to-CME/SoupBinTCP/reconnect-policy and Binance dispatch, truncation/reopen/rewind, late/burst/retry and format regression evidence are present. Host recording hooks, provenance, live transport/retry integration and deployment evidence remain outside this fixture boundary. |
+| I01 | Exact wire-profile discovery across C/Python/Java | Complete | [runtime JSON](../../crates/of_runtime/src/wire_discovery.rs), [C ABI](../../crates/of_ffi_c/src/wire_profiles.rs), [manifest](../../bindings/api_manifest.toml), [Python facade](../../bindings/python/orderflow/api.py), [Java facade](../../bindings/java/src/main/java/com/orderflow/bindings/OrderflowEngine.java), [C smoke](../../tools/smoke_wire_profiles.c), [Python/parity smoke](../../tools/smoke_wire_profiles.py), [Java smoke](../../bindings/java/src/main/java/com/orderflow/examples/WireProfileDiscoveryExample.java) | Versioned inventory/exact-ID query includes feature-disabled entries, compiled flags, specifications, supported messages, evidence and limitations. Unknown IDs return a null profile; malformed C inputs preserve outputs, and both language facades free native allocations. Generated signatures/header/exports and native C/Python/Java feature-matrix parity are verified. Legacy provider inventory, ABI version/signatures/layouts remain compatible; protocol ownership handles and live factory selection are separate scopes. |
 
 ### Open SDK and WebSocket work
 
@@ -205,7 +213,6 @@ No external certification was performed.
 
 | ID | Capability | Status | Source / test evidence | Completion boundary or missing acceptance |
 | --- | --- | --- | --- | --- |
-| I01 | Exact wire-profile discovery across C/Python/Java | Not started | [wire_profile.rs](../../crates/of_adapters/src/wire_profile.rs); [api_manifest.toml](../../bindings/api_manifest.toml) | Add compatible inventory/query surfaces for the new exact wire-profile registry, with binding parity and ABI/export evidence. Existing legacy provider inventory bindings do not expose this registry; internal protocol handles remain deferred. |
 | E07 | Full adapter/recovery performance evidence | Partial | [main.rs](../../examples/perf_harness/src/main.rs), [performance.md](../../docs/ops/performance.md) | Measure complete decode/state/normalize/replay paths, recovery time, tail latency, allocation/memory bounds and burst/overflow behavior for each exact profile; record environment and agreed budgets. Existing codec/header microbenchmarks do not cover this. |
 | E08 | Complete independent profile certification bundles | Partial | [wire_profile_conformance.rs](../../crates/of_adapters/src/wire_profile_conformance.rs), [profile_conformance_matrix.rs](../../crates/of_adapters/src/profile_conformance_matrix.rs); [provider_certification.md](../../docs/ops/provider_certification.md) | Assemble per-profile supported/unsupported semantics, schema/config/fixture hashes, service recovery/reconnect/overload scenarios, compatibility evidence and known limits. Local component tests and generated benchmark bundles are prerequisites, not external certification. |
 

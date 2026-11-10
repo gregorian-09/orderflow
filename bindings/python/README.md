@@ -502,6 +502,8 @@ adapter ownership, reconnect/recovery policy, and monitoring around this shape.
 | Signature | Description |
 |---|---|
 | `adapter_inventory(library_path=None)` | Returns native build adapter descriptor inventory |
+| `wire_profile_inventory(library_path=None)` | Returns exact wire-profile inventory, including feature-disabled profiles |
+| `wire_profile(profile_id, library_path=None)` | Returns an exact profile descriptor, or `None` when unknown |
 | `available_adapters(library_path=None)` | Returns the inventory `adapters` list |
 | `engine.adapter_inventory()` | Returns adapter inventory with this engine's active provider marked |
 | `engine.adapter_status()` | Returns configured adapter descriptor plus current health |
@@ -808,3 +810,28 @@ with Engine(EngineConfig(instance_id="external-ingest")) as eng:
 - Binding guide: https://github.com/gregorian-09/orderflow/tree/main/docs/bindings/python.md
 - Handbook: https://github.com/gregorian-09/orderflow/tree/main/docs/handbook
 - Changelog: https://github.com/gregorian-09/orderflow/blob/main/CHANGELOG.md
+# Exact wire profiles
+
+```python
+from orderflow import wire_profile_inventory, wire_profile
+
+inventory = wire_profile_inventory(library_path="target/debug/libof_ffi_c.so")
+profile = wire_profile("cme-mdp3-channel310-mbp-template46",
+                       library_path="target/debug/libof_ffi_c.so")
+assert inventory["schema_version"] == 1
+assert profile["provider_id"] == "cme"
+```
+
+Inventory envelopes contain `profiles`, `total_count` and `compiled_count`.
+Descriptors preserve exact IDs, specifications, supported messages, enum labels,
+nullable precision/sequence metadata, evidence and limitations. Disabled profiles
+remain present with `compiled=False`; unknown exact IDs return `None`. Matching
+is case-sensitive without trimming. Non-string IDs raise `TypeError`; empty IDs,
+embedded NUL and invalid Unicode raise `ValueError` before library loading.
+
+These queries require no engine or connection and release native output even if
+JSON decoding fails. Compiled availability describes protocol components; legacy
+engine construction continues to use provider configuration. The native
+`nasdaq_itch` feature determines Nasdaq availability. No profile handle, live
+transport selection or credential access is introduced. The existing adapter
+inventory is unchanged.

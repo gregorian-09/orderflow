@@ -6,6 +6,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added engine-independent Python `wire_profile_inventory` / `wire_profile` and
+  Java `OrderflowEngine.wireProfileInventory` / `wireProfile` facades, completing
+  I01 exact-profile discovery across Rust/C/Python/Java. Invalid IDs are rejected
+  before native loading, outputs are freed after decoding, and Java queries use
+  explicit UTF-8 without changing default loading. Native-library smoke tests
+  verify cross-language JSON parity and enabled/disabled Nasdaq builds.
 - Added schema-version-1 exact wire-profile JSON inventory and lookup in Rust and
   the C ABI, with generated ctypes/JNA declarations. Queries include disabled
   profiles, specifications, evidence, limitations and conservative capabilities;

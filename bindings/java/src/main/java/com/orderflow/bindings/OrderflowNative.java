@@ -20,6 +20,12 @@ public interface OrderflowNative extends Library {
         return Native.load(path, OrderflowNative.class);
     }
 
+    /** Loads scalar string arguments as UTF-8 without changing default loading. */
+    static OrderflowNative loadUtf8(String path) {
+        return Native.load(path, OrderflowNative.class, java.util.Map.of(
+            Library.OPTION_STRING_ENCODING, "UTF-8"));
+    }
+
     /** Returns ABI version number. */
     int of_api_version();
 

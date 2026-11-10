@@ -124,12 +124,19 @@ jobs:
 
   java-binding:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - features: ""
+            nasdaq_compiled: false
+          - features: nasdaq_itch
+            nasdaq_compiled: true
     steps:
       - uses: actions/checkout@v4
       - name: Install Rust
         uses: ./.github/actions/setup-rust
       - name: Build C ABI library
-        run: cargo build -q -p of_ffi_c
+        run: cargo build -q -p of_ffi_c --features "${{ matrix.features }}"
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -141,3 +148,11 @@ jobs:
         run: mvn -q -f bindings/java/pom.xml -DskipTests dependency:copy-dependencies -DincludeScope=runtime
       - name: Smoke Java binding
         run: java -cp bindings/java/target/classes:bindings/java/target/dependency/* com.orderflow.examples.BindingSmokeExample
+      - name: Verify exact wire-profile feature and language parity
+        run: |
+          java -cp bindings/java/target/classes:bindings/java/target/dependency/* com.orderflow.examples.WireProfileDiscoveryExample "$PWD/target/debug/libof_ffi_c.so" "${{ matrix.nasdaq_compiled }}" > /tmp/orderflow-wire-profiles-java.json
+          python3 tools/smoke_wire_profiles.py --library "$PWD/target/debug/libof_ffi_c.so" --nasdaq-compiled "${{ matrix.nasdaq_compiled }}" --java-inventory /tmp/orderflow-wire-profiles-java.json
+      - name: Verify C discovery ownership with sanitizers
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -I crates/of_ffi_c/include tools/smoke_wire_profiles.c -L target/debug -lof_ffi_c "-Wl,-rpath,$PWD/target/debug" -o /tmp/orderflow-wire-profiles-c-smoke
+          /tmp/orderflow-wire-profiles-c-smoke
