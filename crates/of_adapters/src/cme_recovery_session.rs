@@ -176,6 +176,22 @@ impl<const CAPACITY: usize> CmeMdpMbpRecoverySession<CAPACITY> {
         self.recovery.mark_recovery_required().map_err(Into::into)
     }
 
+    /// Records validated channel progress without changing this instrument's book,
+    /// `RptSeq`, event time or readiness. Quiet instruments can thereby reach a
+    /// snapshot's channel boundary even when only other instruments updated.
+    ///
+    /// # Errors
+    /// Uninitialized/failed recovery or regressing channel progress preserves
+    /// both the recovery coordinator and book. The caller owns packet admission.
+    pub fn observe_channel_progress(
+        &mut self,
+        packet_sequence: u32,
+    ) -> Result<(), CmeMdpMbpRecoverySessionError> {
+        self.recovery
+            .observe_channel_progress(packet_sequence)
+            .map_err(Into::into)
+    }
+
     /// Observes and, when live, applies one incremental update atomically.
     ///
     /// A non-live update is classified by the coordinator but never applied

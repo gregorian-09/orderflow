@@ -47,6 +47,8 @@ pub enum CmeMdpMbpRecoveryOperation {
     CompleteSnapshotInstallation,
     /// Confirm that the caller replayed every retained incremental.
     CompleteRecovery,
+    /// Advance a validated channel boundary without inventing an instrument update.
+    ObserveChannelProgress,
 }
 
 /// Failure returned by [`CmeMdpMbpRecoveryCoordinator`].
@@ -236,6 +238,7 @@ pub struct CmeMdpMbpRecoveryCoordinator {
     security_id: i32,
     state: CmeMdpMbpRecoveryState,
     last_packet_sequence: Option<u32>,
+    last_channel_sequence: Option<u32>,
     last_rpt_seq: Option<u32>,
     last_transact_time_ns: Option<u64>,
     snapshot: Option<CmeMdpMbpRecoverySnapshot>,
@@ -248,6 +251,7 @@ impl CmeMdpMbpRecoveryCoordinator {
             security_id,
             state: CmeMdpMbpRecoveryState::AwaitingLiveBoundary,
             last_packet_sequence: None,
+            last_channel_sequence: None,
             last_rpt_seq: None,
             last_transact_time_ns: None,
             snapshot: None,
@@ -264,9 +268,52 @@ impl CmeMdpMbpRecoveryCoordinator {
         self.state
     }
 
-    /// Returns the most recent admitted incremental packet sequence.
+    /// Returns the last instrument-update or explicitly installed/completed
+    /// recovery boundary. Channel-only progress never changes this evidence.
     pub const fn last_packet_sequence(&self) -> Option<u32> {
         self.last_packet_sequence
+    }
+
+    /// Returns the latest admitted channel boundary, including packets without
+    /// an update for this instrument. Instrument evidence remains available
+    /// separately through [`Self::last_packet_sequence`], `last_rpt_seq` and
+    /// `last_transact_time_ns`.
+    pub const fn last_channel_sequence(&self) -> Option<u32> {
+        self.last_channel_sequence
+    }
+
+    /// Advances channel progress without changing instrument `RptSeq` or event time.
+    ///
+    /// Call only after the channel owner validated/admitted the whole packet.
+    /// This allows quiet instruments to reach a snapshot's channel-scoped tag
+    /// 369 boundary without fabricating an incremental update or timestamp.
+    /// Equal boundaries are idempotent. This does not mark recovery complete,
+    /// clear a snapshot, update a book or establish transport continuity itself.
+    ///
+    /// # Errors
+    /// Uninitialized/failed recovery or a regressing channel boundary rejects
+    /// without changing any state. Subsequent live instrument observations must
+    /// respect this admitted channel boundary; replay has its separate API.
+    pub fn observe_channel_progress(
+        &mut self,
+        packet_sequence: u32,
+    ) -> Result<(), CmeMdpMbpRecoveryError> {
+        if matches!(
+            self.state,
+            CmeMdpMbpRecoveryState::AwaitingLiveBoundary | CmeMdpMbpRecoveryState::Failed
+        ) {
+            return Err(self.invalid(CmeMdpMbpRecoveryOperation::ObserveChannelProgress));
+        }
+        if let Some(last) = self.last_channel_sequence {
+            if packet_sequence < last {
+                return Err(CmeMdpMbpRecoveryError::PacketRegression {
+                    last,
+                    received: packet_sequence,
+                });
+            }
+        }
+        self.last_channel_sequence = Some(packet_sequence);
+        Ok(())
     }
 
     /// Returns the most recent instrument `RptSeq` supplied by the profile.
@@ -295,6 +342,7 @@ impl CmeMdpMbpRecoveryCoordinator {
             return Err(self.invalid(CmeMdpMbpRecoveryOperation::MarkLive));
         }
         self.last_packet_sequence = Some(packet_sequence);
+        self.last_channel_sequence = Some(packet_sequence);
         self.last_rpt_seq = Some(rpt_seq);
         self.last_transact_time_ns = Some(transact_time_ns);
         self.state = CmeMdpMbpRecoveryState::Live;
@@ -335,7 +383,7 @@ impl CmeMdpMbpRecoveryCoordinator {
         ) {
             return Err(self.invalid(CmeMdpMbpRecoveryOperation::ObserveIncremental));
         }
-        if let Some(last) = self.last_packet_sequence {
+        if let Some(last) = self.last_channel_sequence {
             if packet_sequence < last {
                 return Err(CmeMdpMbpRecoveryError::PacketRegression {
                     last,
@@ -344,6 +392,7 @@ impl CmeMdpMbpRecoveryCoordinator {
             }
         }
         self.last_packet_sequence = Some(packet_sequence);
+        self.last_channel_sequence = Some(packet_sequence);
         self.last_rpt_seq = Some(rpt_seq);
         self.last_transact_time_ns = Some(transact_time_ns);
 
@@ -454,7 +503,7 @@ impl CmeMdpMbpRecoveryCoordinator {
         ) {
             return Err(self.invalid(CmeMdpMbpRecoveryOperation::ObserveSnapshot));
         }
-        let Some(latest_sequence) = self.last_packet_sequence else {
+        let Some(latest_sequence) = self.last_channel_sequence else {
             self.state = CmeMdpMbpRecoveryState::Synchronizing;
             return Ok(CmeMdpMbpRecoveryDecision::SnapshotPending {
                 snapshot_sequence: snapshot.last_msg_seq_num_processed,
@@ -468,7 +517,10 @@ impl CmeMdpMbpRecoveryCoordinator {
                 latest_sequence,
             });
         }
-        if snapshot.last_msg_seq_num_processed == latest_sequence {
+        // Channel-only progress cannot invent matching instrument event-time
+        // evidence. Retain the exact instrument boundary for this comparison,
+        // including when the channel has subsequently progressed further.
+        if Some(snapshot.last_msg_seq_num_processed) == self.last_packet_sequence {
             if let Some(incremental_time_ns) = self.last_transact_time_ns {
                 if incremental_time_ns != snapshot.transact_time_ns {
                     self.state = CmeMdpMbpRecoveryState::RecoveryRequired;
@@ -497,7 +549,7 @@ impl CmeMdpMbpRecoveryCoordinator {
             .snapshot
             .ok_or(CmeMdpMbpRecoveryError::SnapshotMissing)?;
         let latest_sequence = self
-            .last_packet_sequence
+            .last_channel_sequence
             .ok_or(CmeMdpMbpRecoveryError::SnapshotMissing)?;
         if snapshot.last_msg_seq_num_processed > latest_sequence {
             return Err(CmeMdpMbpRecoveryError::SnapshotAhead {
@@ -523,7 +575,7 @@ impl CmeMdpMbpRecoveryCoordinator {
             .snapshot
             .ok_or(CmeMdpMbpRecoveryError::SnapshotMissing)?;
         let expected = self
-            .last_packet_sequence
+            .last_channel_sequence
             .unwrap_or(snapshot.last_msg_seq_num_processed);
         if replayed_through_packet < expected
             || replayed_through_packet < snapshot.last_msg_seq_num_processed
@@ -534,6 +586,7 @@ impl CmeMdpMbpRecoveryCoordinator {
             });
         }
         self.last_packet_sequence = Some(replayed_through_packet);
+        self.last_channel_sequence = Some(replayed_through_packet);
         self.last_rpt_seq = Some(rpt_seq);
         self.last_transact_time_ns = Some(transact_time_ns);
         self.snapshot = None;
@@ -545,6 +598,7 @@ impl CmeMdpMbpRecoveryCoordinator {
     pub const fn reset(&mut self) {
         self.state = CmeMdpMbpRecoveryState::AwaitingLiveBoundary;
         self.last_packet_sequence = None;
+        self.last_channel_sequence = None;
         self.last_rpt_seq = None;
         self.last_transact_time_ns = None;
         self.snapshot = None;

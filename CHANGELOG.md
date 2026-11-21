@@ -6,6 +6,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added independent admitted-channel progress to CME MBP recovery coordinators
+  and sessions. Quiet instruments can reach channel-scoped snapshot/replay
+  boundaries without fabricated `RptSeq`, event time or book changes. Existing
+  instrument evidence still governs same-packet timestamp validation. This is
+  a prerequisite for M10 multi-instrument packet retention, which remains open.
 - Added coordinated generation-scoped Nasdaq metadata state (N13), composing
   directory, trading-action, Reg SHO, System Event and MWCB observations with
   receive-time provenance, required/optional and unknown policies, and checked

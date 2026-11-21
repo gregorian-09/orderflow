@@ -224,6 +224,15 @@ protocol. The host must supply those pieces and keep all queues bounded.
 10. Publish the books as live only when every required instrument and the
     shared channel sequencer agree on a continuous boundary.
 
+For quiet instruments, `CmeMdpMbpRecoveryCoordinator::observe_channel_progress`
+and the session facade record a packet boundary already admitted by the channel
+owner without changing instrument `RptSeq`, event time, book or readiness.
+Snapshot availability and replay completion use `last_channel_sequence`, while
+same-packet time comparisons retain the actual instrument observation boundary.
+Do not fabricate an incremental update merely to advance a quiet instrument.
+New channel progress during replay requires completion through the newer boundary;
+the method itself neither verifies transport continuity nor reopens readiness.
+
 ```mermaid
 stateDiagram-v2
     [*] --> NotReady

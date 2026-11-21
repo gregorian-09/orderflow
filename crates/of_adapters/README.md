@@ -759,13 +759,13 @@ Public functions and methods:
 - [`CmeMdpMbpRecoverySnapshot::new`], `security_id`,
   `last_msg_seq_num_processed`, `rpt_seq`, `transact_time_ns`
 - [`CmeMdpMbpRecoveryCoordinator::new`], `security_id`, `state`,
-  `last_packet_sequence`, `last_rpt_seq`, `last_transact_time_ns`, `snapshot`,
+  `last_packet_sequence`, `last_channel_sequence`, `last_rpt_seq`, `last_transact_time_ns`, `snapshot`,
   `mark_live`, `mark_recovery_required`, `observe_incremental`,
-  `observe_replay_incremental`, `observe_snapshot`,
+  `observe_channel_progress`, `observe_replay_incremental`, `observe_snapshot`,
   `complete_snapshot_installation`, `complete_recovery`, `reset`
 - [`CmeMdpMbpRecoverySession::new`], `security_id`, `depth`, `state`,
   `is_ready`, `book`, `recovery`, `mark_live`, `mark_recovery_required`,
-  `observe_incremental`, `observe_replay_incremental`, `observe_snapshot`,
+  `observe_incremental`, `observe_channel_progress`, `observe_replay_incremental`, `observe_snapshot`,
   `complete_snapshot_installation`, `complete_recovery`, `reset`
 - [`CmeMdpMbpRecoverySessionDecision::is_applied`], `book_apply`,
   `recovery_decision`
@@ -1275,6 +1275,17 @@ coordinator does not treat a generic SBE message as a CME snapshot and does
 not retain the message bytes or price levels.
 
 ### Recovery states and barriers
+
+`observe_channel_progress(packet_sequence)` records an already-admitted channel
+packet without inventing an update for a quiet instrument. It changes neither
+the book, instrument `RptSeq`, event timestamp nor readiness. The coordinator's
+`last_channel_sequence()` tracks this boundary separately from
+`last_packet_sequence()`. Snapshot availability and replay completion use the
+channel boundary; same-packet timestamp checks still use actual instrument
+evidence. Thus packets for other instruments can advance a recovery snapshot's
+tag 369 boundary without supplying fictitious tag 60 values. Regression rejects
+without mutation; equal progress is idempotent. The caller still owns packet
+validation/arbitration and must finish replay through the latest channel boundary.
 
 The state is intentionally explicit:
 
