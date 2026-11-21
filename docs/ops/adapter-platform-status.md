@@ -44,14 +44,14 @@ plan in `new_features.md`.
 
 | Status | Work packages |
 | --- | ---: |
-| Complete within its stated component boundary | 54 |
-| Partial: implemented foundation with named missing work | 19 |
+| Complete within its stated component boundary | 55 |
+| Partial: implemented foundation with named missing work | 18 |
 | Not started in the audited surfaces | 1 |
 | External maturity gates | 2 |
 | Deferred expansion | 6 |
 | **Total inventoried** | **82** |
 
-**20 implementation work packages remain** (19 partial + 1 not started).
+**19 implementation work packages remain** (18 partial + 1 not started).
 There are also 2 external maturity gates and 6 deferred expansion packages.
 These are planning units with explicit acceptance boundaries, not estimates of
 atomic commits or equal-sized features. No production-readiness percentage is
@@ -134,6 +134,7 @@ No external certification was performed.
 | N10 | Session-wide System Event observations | Complete | [itch_system_event.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch_system_event.rs); [itch_system_event.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/tests/itch_system_event.rs) | Within the stated component boundary. |
 | N11 | MWCB level/status observations with separate provenance | Complete | [itch_mwcb_state.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch_mwcb_state.rs); [itch_mwcb_state.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/tests/itch_mwcb_state.rs) | Within the stated component boundary. |
 | N12 | Day-scoped Reg SHO observations | Complete | [itch_reg_sho.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch_reg_sho.rs); [itch_reg_sho.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/tests/itch_reg_sho.rs) | Observation tables do not grant permission or prove freshness; see N13/R17. |
+| N13 | Coordinated metadata generation, freshness and readiness | Complete | [coordinator](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch_metadata.rs), [contracts](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch_metadata/contracts.rs), [snapshots/barriers](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch_metadata/readiness.rs), [wire journeys](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/tests/itch_metadata.rs) | One anchored application-stream owner composes directory/H/Y/S/V/W state with coordinated monotonic generations/reset, explicit missing/unknown/receive-age policies, copied component provenance and owner/generation/revision-bound per-locate barriers. Valid gaps/conflicts/remaps/lifecycle discontinuities close readiness until rebuild; returned input errors preserve every owner. Wire-to-barrier, malformed rollback, independent symbols/provenance, duplicate freshness, session expiry, generation rebuild, legacy H compatibility and exhaustion are tested. Metadata completeness does not assert trading permission, normalized-book readiness or live recovery service ownership (N14/N15/R17). |
 
 ### CME components
 
@@ -191,7 +192,6 @@ No external certification was performed.
 
 | ID | Capability | Status | Source / test evidence | Completion boundary or missing acceptance |
 | --- | --- | --- | --- | --- |
-| N13 | Coordinated metadata generation, freshness and readiness | Partial | [itch_directory.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch_directory.rs), [itch_trading_action.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch_trading_action.rs), [itch_system_event.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch_system_event.rs), [itch_mwcb_state.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch_mwcb_state.rs), [itch_reg_sho.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch_reg_sho.rs) | Compose directory and observed controls with explicit generation/reset, missing/stale/unknown policy, snapshot provenance and a metadata-ready barrier; prove discontinuity/rebuild behavior. |
 | N14 | Nasdaq retransmission/GLIMPSE service orchestration | Partial | [moldupd64.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/moldupd64.rs), [itch_glimpse_snapshot.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch_glimpse_snapshot.rs), [itch_buffered_recovery.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch_buffered_recovery.rs) | Compose configured live/recovery sessions, request transmission, bounded retention, deadline scheduling/cancellation, reconnect and replay into one tested service lifecycle. Owned recovery primitives alone do not finish the client. |
 | N15 | Nasdaq normalization and runtime adapter bridge | Partial | [itch_projection.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/itch_projection.rs), [adapter_contract.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/adapter_contract.rs) | Aggregate order mutations into price levels, resolve core SymbolId, scale prices/quantities and assign supported trade classification/provenance explicitly; emit BookUpdate/TradePrint through MarketDataAdapter. Do not reinterpret ITCH order side as an inferred aggressor. |
 
@@ -322,7 +322,7 @@ the W04 service workflow or any external maturity gate.
 
 1. W05 is complete in the opt-in path (`e3d1514`). Finish W04 next with bounded
    snapshot fetching, pre-snapshot retention, stale retry and automatic replay.
-2. Finish N13, then N14 and N15; choose explicit control/normalization policies
+2. N13 is complete. Finish N14 and N15; choose explicit control/normalization policies
    instead of adding further observation tables without a readiness consumer.
 3. Finish M10/M09/M11, then M12/M13/M14 with exact schema/fixture evidence.
 4. R14/R16/R18 are complete. Integrate runtime R11/R17/R15, then R12/R13/R19 without widening

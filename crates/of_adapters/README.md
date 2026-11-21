@@ -4561,6 +4561,67 @@ policy evidence. Session traces remain single host-defined event sequences;
 connection identity, direction, wall-clock mapping and live recording hooks are
 external context. Capture/replay does not implement transport or retry policy.
 
+## Coordinated Nasdaq metadata
+
+With `nasdaq_itch`, `ItchMetadataState` composes Stock Directory, Trading Action,
+Reg SHO, System Event and MWCB observations under one explicit generation.
+Construction preallocates locate/provenance tables; admission and copied queries
+allocate nothing. Generation IDs strictly increase. Rebuild resets all metadata,
+receive-time evidence and barriers together, retaining the existing standalone
+codec/table APIs. The coordinator accepts both canonical 25-byte and compatible
+legacy 26-byte `H` payloads through the existing decoder.
+
+```rust
+# #[cfg(feature = "nasdaq_itch")]
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+use of_adapters::{ItchMetadataComponent, ItchMetadataGeneration, ItchMetadataOrigin,
+    ItchMetadataPolicy, ItchMetadataState, ItchMetadataUnknownPolicy};
+let policy = ItchMetadataPolicy::new(
+    &[ItchMetadataComponent::TradingAction, ItchMetadataComponent::SystemEvent],
+    None, ItchMetadataUnknownPolicy::BlockObserved);
+let mut metadata = ItchMetadataState::new(policy);
+metadata.begin_generation(ItchMetadataGeneration::new(
+    1, *b"SESSION001", 1, ItchMetadataOrigin::Live)?, 0)?;
+// Feed every sequenced application payload through admit_payload, including
+// nonmetadata messages, then check snapshot/ready_barrier for each locate.
+assert!(metadata.ready_barrier(1, 0).is_err());
+# Ok(())
+# }
+# #[cfg(not(feature = "nasdaq_itch"))]
+# fn main() {}
+```
+
+Directory is always required. `ItchMetadataPolicy::default()` requires all six
+components; hosts explicitly select optional controls, particularly MWCB status
+which may be absent. A missing status never becomes a synthetic no-breach value.
+Unknown required control bytes always block readiness. Optional unknowns follow
+`BlockObserved` or `AllowOptional`. Raw directory attributes/control codes remain
+available; this policy interprets unknown states only in `H`/`Y`/`S`/`W` enums.
+
+Optional maximum age applies to each required observation's monotonic receive
+time, inclusively at the limit. Static metadata need not be retransmitted
+periodically: choose TTLs for the actual source/recovery contract. Duplicates and
+unrelated messages never refresh metadata evidence. Copied snapshots preserve
+common generation/session/origin, per-component sequence/time and the exact
+policy used. Exchange timestamps since midnight are retained as raw observations.
+
+Gaps, conflicting repeats, intraday directory remaps, sequence exhaustion, late
+start-of-messages and end-of-messages close the generation until explicit rebuild.
+Host-observed disconnects can call `invalidate()`. Malformed/stale/time-regressing
+input returns an error without mutation; callers can then invalidate and recover.
+Exact immediate duplicates are idempotent. Input after invalidation cannot reopen
+readiness. See the [Nasdaq specification](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHSpecification.pdf)
+for the source lifecycle and day-scoped locate rules.
+
+`ready_barrier` proves metadata requirements for one locate, owner and generation.
+Consumers call `validate_barrier` immediately before handoff and inspect its
+policy against their own requirements. New metadata conservatively obsoletes all
+older barriers; unrelated payloads advance continuity without obsoleting them.
+Validation rechecks freshness and invalidation. Known halts, restrictions and
+breaches remain observed facts even when metadata is complete: this barrier
+asserts neither trading permission nor normalized-book readiness. Live service
+recovery, normalization and runtime/OMS consumer enforcement are separate owners.
+
 ## Adapter Authoring Checklist
 
 - normalize every provider event into `BookUpdate` or `TradePrint`

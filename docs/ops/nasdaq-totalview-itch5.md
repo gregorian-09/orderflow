@@ -127,6 +127,7 @@ feed to the sequence following the snapshot marker.
 | MoldUDP64 | Datagram parsing, bounded message views, session/sequence classification, request encoding | UDP/multicast I/O, redundant channel arbitration policy, re-request send/receive, request pacing and packet retention |
 | SoupBinTCP | Length framing, packet classification, login request construction, session state | TCP/TLS connection, secret loading, writes, read loop, reconnect policy, heartbeat scheduler and session supervision |
 | Directory | Preallocated stock-locate state updated by valid `R` messages | Day/session lifecycle, canonical symbol mapping, market/venue identity, reference-data validation |
+| Coordinated metadata | `ItchMetadataState` resets directory/H/Y/S/V/W state together, retains generation/sequence/receive provenance, evaluates required/optional/unknown/age policies and issues checked per-locate barriers | Supply every sequenced payload and explicit generation/source identity; choose policy, invalidate on external discontinuity and drive recovery; enforce separate book/trading permissions |
 | Order state | Fixed-capacity add/execute/cancel/delete/replace state and copied transition evidence | Capacity selection, price-level aggregation, publication, persistence, and readiness policy |
 | GLIMPSE | Borrowed ITCH-or-snapshot-end payload decoding and sequence value parsing | Snapshot connection, full collection, sequence-boundary coordination, buffering live incrementals, atomic publication |
 | Recovery | Reusable sequence/book decision primitives and snapshot installation checks | Recovery requests, bounded holding queues, retries, deadlines, failover, operator alerts, and recapture/rebuild policy |
@@ -251,6 +252,40 @@ resident memory and cache pressure. Avoid selecting a capacity from a single
 quiet-market capture.
 
 ## Startup and Readiness
+
+### Coordinated metadata boundary
+
+Opt into `ItchMetadataState` for one ordered application stream. Install a
+validated `ItchMetadataGeneration` with a strictly increasing ID, host-reported
+session/origin and expected first sequence. Feed every supported application
+payload into `admit_payload`, including nonmetadata records. The owner composes
+the existing directory, Trading Action, Reg SHO, System Event and MWCB trackers;
+its generation reset clears all of them and their receive-time evidence together.
+
+Choose `ItchMetadataPolicy` explicitly. Directory is always required; the
+conservative default requires every component, including a reported MWCB status.
+Optional missing controls stay absent, and unknown raw controls remain visible.
+Age limits apply independently to required observations' last accepted receive
+times; choose them for actual static metadata/recovery behavior. Duplicates and
+unrelated feed activity never refresh evidence. Query snapshots carry the policy,
+common generation/session/origin and individual application sequence/receive time.
+
+`ready_barrier(locate, now)` only succeeds when the chosen metadata requirements
+are met. Consumers must inspect that policy and call `validate_barrier` before
+handoff. Tokens bind the owner, generation, locate and current metadata revision;
+new metadata conservatively obsoletes all existing tokens, and validation rechecks
+freshness. Known halts, restrictions and breaches remain observed facts even when
+metadata is complete: this token is not trading permission or book-ready evidence.
+
+Gaps, conflicting immediate repeats, intraday directory remaps, exhausted sequence
+domains, late Start of Messages and End of Messages close admission/readiness
+until explicit rebuild. `invalidate()` handles host-observed discontinuity.
+Invalidation outcomes preserve inspectable historical records; malformed, stale
+or receive-clock-regressing input returns an error without any state mutation.
+Hosts choose when such errors require invalidation and recovery. Network service
+orchestration and normalized book/trade publication remain separate boundaries.
+
+### Full book readiness
 
 Readiness is an application-level promise that a book represents a complete,
 ordered state at a known sequence boundary. It is not synonymous with “socket

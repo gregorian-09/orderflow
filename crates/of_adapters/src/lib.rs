@@ -54,6 +54,8 @@ pub mod itch_glimpse;
 #[cfg(feature = "nasdaq_itch")]
 mod itch_glimpse_snapshot;
 #[cfg(feature = "nasdaq_itch")]
+mod itch_metadata;
+#[cfg(feature = "nasdaq_itch")]
 pub mod itch_moldupd64;
 #[cfg(feature = "nasdaq_itch")]
 mod itch_mwcb_state;
@@ -148,6 +150,8 @@ pub use itch_directory::*;
 pub use itch_glimpse::*;
 #[cfg(feature = "nasdaq_itch")]
 pub use itch_glimpse_snapshot::*;
+#[cfg(feature = "nasdaq_itch")]
+pub use itch_metadata::*;
 #[cfg(feature = "nasdaq_itch")]
 pub use itch_moldupd64::*;
 #[cfg(feature = "nasdaq_itch")]

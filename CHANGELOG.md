@@ -6,6 +6,13 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added coordinated generation-scoped Nasdaq metadata state (N13), composing
+  directory, trading-action, Reg SHO, System Event and MWCB observations with
+  receive-time provenance, required/optional and unknown policies, and checked
+  per-locate metadata-ready barriers. Gaps, conflicting repeats, lifecycle
+  boundaries and directory remaps require coordinated rebuild. Malformed/stale
+  input preserves state; duplicates never refresh freshness. Existing codecs,
+  standalone tables and default feature behavior remain compatible.
 - Added bounded staged subscription batches for Rust hosts (R16), with explicit
   stop/continue policies and one ordered outcome per command. Validation and
   audit admission precede adapter calls; stale/foreign plans fail before effects.
