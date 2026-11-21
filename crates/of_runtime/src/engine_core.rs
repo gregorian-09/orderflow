@@ -2,12 +2,17 @@ use super::*;
 use of_core::{BookAction, Side};
 use std::sync::Arc;
 
+#[path = "config_reload.rs"]
+mod config_reload;
 #[path = "engine_poll.rs"]
 mod poll;
+pub use config_reload::*;
 
 /// Runtime engine over a market-data adapter and signal module.
 pub struct Engine<A: MarketDataAdapter, S: SignalModule> {
     cfg: EngineConfig,
+    reload_context: Arc<()>,
+    reload_revision: u64,
     adapter: A,
     signal_module: S,
     started: bool,
@@ -111,6 +116,8 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
     pub fn new(cfg: EngineConfig, adapter: A, signal_module: S) -> Self {
         Self {
             cfg,
+            reload_context: Arc::new(()),
+            reload_revision: 0,
             adapter,
             signal_module,
             started: false,
@@ -210,7 +217,10 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
     }
 
     /// Injects optional persistence backend.
+    ///
+    /// Replacing backend ownership invalidates previously prepared reload plans.
     pub fn with_persistence(mut self, persistence: Option<RollingStore>) -> Self {
+        self.reload_context = Arc::new(());
         self.persistence = persistence;
         self
     }
@@ -446,6 +456,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
     }
 
     fn with_audit(mut self, audit: Option<AuditLog>) -> Self {
+        self.reload_context = Arc::new(());
         self.audit = audit;
         self
     }

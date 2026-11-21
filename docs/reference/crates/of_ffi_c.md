@@ -19,6 +19,7 @@ multiline declarations, and implementation-specific detail.
 - `cqg_proto`: `of_adapters/cqg_proto`
 - `binance`: `of_adapters/binance`
 - `tickbar`: `of_core/tickbar`, `of_runtime/tickbar`
+- `nasdaq_itch`: `of_adapters/nasdaq_itch`
 
 ## Local Dependencies
 

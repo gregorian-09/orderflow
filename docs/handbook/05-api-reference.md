@@ -436,6 +436,11 @@ Public constructor/build/config functions:
 
 Public runtime methods:
 
+- `Engine::configuration()` — Borrows the currently committed engine configuration.
+- `Engine::config_reload_revision()` — Returns the committed hot-reload revision, initially zero.
+- `Engine::prepare_config_reload(EngineConfig)` — Validates and stages a complete candidate without changing live state.
+- `Engine::apply_config_reload(ConfigReloadPlan)` — Applies a prepared candidate at an exclusive control-plane boundary.
+
 - `with_persistence(Option<RollingStore>)` — Injects optional persistence backend.
 - `start()` — Starts an asynchronous supervisor on the currently entered Tokio runtime.
 - `stop()` — Drains ready adapter events, then stops runtime state and emits a health transition.
@@ -447,7 +452,7 @@ Public runtime methods:
 - `external_health_tick()` — Re-evaluates health for external-feed stale policy without ingesting data.
 - `ingest_trade(TradePrint, DataQualityFlags)` — Ingests a single external trade event.
 - `ingest_book(BookUpdate, DataQualityFlags)` — Ingests a single external book event.
-- `poll_once(DataQualityFlags)` — Polls adapter once and processes all returned events.
+- `poll_once(DataQualityFlags)` — Polls the adapter once and processes the returned events in their original order.
 - `analytics_snapshot(&SymbolId)` — Returns analytics snapshot for symbol if available.
 - `derived_analytics_snapshot(&SymbolId)` — Returns additive derived analytics snapshot for symbol if available.
 - `session_candle_snapshot(&SymbolId)` — Returns session candle snapshot for symbol if available.

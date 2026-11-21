@@ -68,6 +68,22 @@ Startup validation covers instance identity, signal thresholds, audit limits,
 persistence roots and retention, provider endpoints, and credential references.
 Validation must complete before live processing begins.
 
+Rust hosts can stage and apply a complete candidate with
+`Engine::prepare_config_reload` and `Engine::apply_config_reload`. Live reload
+supports audit rotation/redaction and JSONL byte/age retention. Identity, paths,
+adapter configuration, signal threshold and persistence enablement require
+restart. A plan owns validated settings and is bound to one engine/backend
+context and revision; stale or foreign plans fail before writes.
+
+Apply writes an intent under the current audit policy before assigning settings.
+Audit failure preserves all in-memory configuration, backend policies and market
+state; audit filesystem prefixes/rotations cannot be rolled back. New policies
+take effect on subsequent audit writes or JSONL appends, preserving books,
+sequences, signals and readiness. This host-controlled Rust boundary works while
+running or stopped; its commit is in memory and adds no watcher or durable
+configuration store. See the [runtime guide](../reference/crates/of_runtime.md)
+and the `ConfigReloadPlan`/`ConfigReloadError` Rustdoc contracts.
+
 ## External Feed Bridge
 
 The external bridge is for hosts that own provider connectivity. It must call

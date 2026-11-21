@@ -67,6 +67,7 @@ Version policy:
 ## Main Types
 
 - [`EngineConfig`] - runtime, adapter, audit, and retention config.
+- [`ConfigReloadPlan`] / [`ConfigReloadReport`] - staged live audit/JSONL policy changes.
 - [`Engine<A, S>`] - generic runtime over adapter and signal module.
 - [`DefaultEngine`] - boxed adapter + default delta signal.
 - [`RuntimeError`] - lifecycle/config/adapter/io errors.
@@ -980,3 +981,44 @@ null, and enums use lowercase identifiers. `compiled` describes build availabili
 it does not assert a live transport, factory support or certification. Discovery
 is independent of engine lifecycle and performs no I/O. Existing provider
 inventory and `ProviderKind` remain unchanged.
+
+## Staged configuration hot reload
+
+Rust hosts can reload audit size/file limits/redaction tokens and JSONL byte/age
+retention through `Engine::prepare_config_reload` followed by
+`Engine::apply_config_reload`. Both started and stopped engines support this
+exclusive control-plane boundary. It preserves books, sequences, analytics,
+signal state and readiness. No automatic watcher or restart is installed.
+
+```rust,no_run
+use of_runtime::{build_default_engine, EngineConfig};
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+let mut engine = build_default_engine(EngineConfig::default())?;
+let mut candidate = engine.configuration().clone();
+candidate.audit_max_files = 10;
+let plan = engine.prepare_config_reload(candidate)?;
+// Inspect plan.changes() before committing at the host's control-plane boundary.
+let report = engine.apply_config_reload(plan)?;
+assert_eq!(report.revision(), 1);
+# Ok(())
+# }
+```
+
+To reload a file, pass the existing `load_engine_config_report_from_path` result's
+`config` into preparation and inspect its compatibility mode. Preparation owns
+the candidate, validates it without I/O, and rejects changes to identity, paths,
+persistence enablement, adapter configuration or signal threshold as
+`ConfigReloadError::RestartRequired`. Changed policies need their backend attached.
+Revision-bound plans reject stale, foreign or replaced-backend contexts before
+writing. No-op plans perform no I/O or revision increment, even at revision exhaustion.
+
+Apply first writes `runtime_config_reload_intent` using the current audit policy,
+with field names and revisions only. An audit error preserves all in-memory
+configuration and policies; audit filesystem prefixes/rotations cannot be rolled
+back. Following successful admission, assignment is infallible. Subsequent audit
+writes use the new policy; subsequent JSONL appends enforce retention. Applying
+does not immediately prune JSONL files or change normalized WAL settings. Without
+an audit backend, JSONL-only reload is permitted and reports `audit_recorded = false`.
+Configuration commits are in memory; the audit intent does not promise durable
+configuration after restart. Existing constructors, config schema and bindings
+remain unchanged; this opt-in boundary is exposed to Rust hosts.

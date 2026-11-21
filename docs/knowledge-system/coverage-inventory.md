@@ -38,11 +38,11 @@ Coverage states are:
 
 | Surface | Authority | Baseline |
 | --- | --- | ---: |
-| Rust declaration candidates | Cargo package `src/` trees | `5048` |
-| C ABI symbol references | `bindings/api_manifest.toml` | `101` |
+| Rust declaration candidates | Cargo package `src/` trees | `5311` |
+| C ABI symbol references | `bindings/api_manifest.toml` | `103` |
 | Python public classes | `bindings/python/orderflow/` | `74` |
 | Python public methods | `bindings/python/orderflow/` | `91` |
-| Java public declarations | `bindings/java/src/main/java/` | `644` |
+| Java public declarations | `bindings/java/src/main/java/` | `648` |
 
 These counts are baselines for inventory work, not compatibility claims. Public API compatibility remains governed by the Rust declarations, C header, binding signatures, manifests, tests, and release policy.
 
@@ -193,7 +193,7 @@ Candidate public declarations: `197`
 
 ## `of_adapters` Source Surface
 
-Candidate public declarations: `860`
+Candidate public declarations: `1101`
 
 | Source file | Candidate declarations |
 | --- | ---: |
@@ -203,8 +203,11 @@ Candidate public declarations: `860`
 | `crates/of_adapters/src/adapter_factory.rs` | `1` |
 | `crates/of_adapters/src/adapter_mock.rs` | `2` |
 | `crates/of_adapters/src/adapter_status.rs` | `20` |
+| `crates/of_adapters/src/binance/depth.rs` | `4` |
+| `crates/of_adapters/src/binance/reconciled.rs` | `5` |
 | `crates/of_adapters/src/binance.rs` | `17` |
 | `crates/of_adapters/src/binary.rs` | `20` |
+| `crates/of_adapters/src/capture_container.rs` | `1` |
 | `crates/of_adapters/src/cme_channel.rs` | `24` |
 | `crates/of_adapters/src/cme_identity.rs` | `26` |
 | `crates/of_adapters/src/cme_incremental.rs` | `26` |
@@ -224,21 +227,30 @@ Candidate public declarations: `860`
 | `crates/of_adapters/src/cqg/session.rs` | `16` |
 | `crates/of_adapters/src/cqg/transport.rs` | `4` |
 | `crates/of_adapters/src/datagram.rs` | `15` |
-| `crates/of_adapters/src/framing.rs` | `15` |
-| `crates/of_adapters/src/itch.rs` | `35` |
+| `crates/of_adapters/src/datagram_capture.rs` | `13` |
+| `crates/of_adapters/src/datagram_replay.rs` | `8` |
+| `crates/of_adapters/src/framing.rs` | `16` |
+| `crates/of_adapters/src/itch.rs` | `37` |
+| `crates/of_adapters/src/itch_buffered_recovery.rs` | `18` |
 | `crates/of_adapters/src/itch_directory.rs` | `18` |
 | `crates/of_adapters/src/itch_glimpse.rs` | `10` |
+| `crates/of_adapters/src/itch_glimpse_snapshot.rs` | `10` |
 | `crates/of_adapters/src/itch_moldupd64.rs` | `19` |
+| `crates/of_adapters/src/itch_mwcb_state.rs` | `21` |
 | `crates/of_adapters/src/itch_order_book.rs` | `35` |
 | `crates/of_adapters/src/itch_projection.rs` | `8` |
-| `crates/of_adapters/src/itch_recovery.rs` | `19` |
+| `crates/of_adapters/src/itch_recovery.rs` | `20` |
+| `crates/of_adapters/src/itch_reg_sho.rs` | `20` |
 | `crates/of_adapters/src/itch_soupbintcp.rs` | `13` |
+| `crates/of_adapters/src/itch_system_event.rs` | `15` |
+| `crates/of_adapters/src/itch_trading_action.rs` | `22` |
 | `crates/of_adapters/src/lib.rs` | `13` |
 | `crates/of_adapters/src/message_policy.rs` | `21` |
 | `crates/of_adapters/src/moldupd64.rs` | `44` |
 | `crates/of_adapters/src/normalization.rs` | `13` |
 | `crates/of_adapters/src/profile.rs` | `10` |
 | `crates/of_adapters/src/recovery.rs` | `20` |
+| `crates/of_adapters/src/recovery_deadline.rs` | `6` |
 | `crates/of_adapters/src/replay_transcript.rs` | `9` |
 | `crates/of_adapters/src/rest_snapshot.rs` | `27` |
 | `crates/of_adapters/src/rithmic.rs` | `4` |
@@ -246,8 +258,17 @@ Candidate public declarations: `860`
 | `crates/of_adapters/src/sbe_group.rs` | `11` |
 | `crates/of_adapters/src/sbe_variable.rs` | `10` |
 | `crates/of_adapters/src/sequence.rs` | `12` |
-| `crates/of_adapters/src/soupbintcp.rs` | `55` |
+| `crates/of_adapters/src/soupbintcp.rs` | `56` |
+| `crates/of_adapters/src/stream_capture.rs` | `13` |
+| `crates/of_adapters/src/stream_replay.rs` | `7` |
+| `crates/of_adapters/src/timed_datagram_replay.rs` | `9` |
+| `crates/of_adapters/src/timed_stream_replay.rs` | `10` |
+| `crates/of_adapters/src/websocket_capture.rs` | `14` |
+| `crates/of_adapters/src/websocket_close.rs` | `5` |
 | `crates/of_adapters/src/websocket_policy.rs` | `19` |
+| `crates/of_adapters/src/websocket_replay.rs` | `11` |
+| `crates/of_adapters/src/websocket_session_capture.rs` | `14` |
+| `crates/of_adapters/src/websocket_session_replay.rs` | `10` |
 | `crates/of_adapters/src/wire_profile.rs` | `8` |
 | `crates/of_adapters/src/wire_profile_conformance.rs` | `8` |
 
@@ -298,7 +319,7 @@ Candidate public declarations: `30`
 
 ## `of_runtime` Source Surface
 
-Candidate public declarations: `206`
+Candidate public declarations: `228`
 
 | Source file | Candidate declarations |
 | --- | ---: |
@@ -306,11 +327,14 @@ Candidate public declarations: `206`
 | `crates/of_runtime/src/checkpoint.rs` | `1` |
 | `crates/of_runtime/src/clock.rs` | `7` |
 | `crates/of_runtime/src/config.rs` | `6` |
-| `crates/of_runtime/src/engine_core.rs` | `104` |
+| `crates/of_runtime/src/config_reload.rs` | `16` |
+| `crates/of_runtime/src/engine_core.rs` | `103` |
+| `crates/of_runtime/src/engine_poll.rs` | `5` |
 | `crates/of_runtime/src/engine_types.rs` | `11` |
 | `crates/of_runtime/src/metrics.rs` | `7` |
 | `crates/of_runtime/src/supervisor.rs` | `39` |
 | `crates/of_runtime/src/validation.rs` | `13` |
+| `crates/of_runtime/src/wire_discovery.rs` | `2` |
 
 ## `of_ffi_c` Source Surface
 

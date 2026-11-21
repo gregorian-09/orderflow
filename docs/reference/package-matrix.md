@@ -59,7 +59,7 @@ destinations. Cargo manifests remain the source of truth.
 | `of_adapters` | `rithmic` | `dep:native-tls`, `dep:tungstenite` |
 | `of_adapters` | `cqg` | `dep:native-tls`, `dep:tungstenite` |
 | `of_adapters` | `cqg_proto` | `cqg` |
-| `of_adapters` | `binance` | `dep:native-tls`, `dep:tungstenite` |
+| `of_adapters` | `binance` | `dep:native-tls`, `dep:tungstenite`, `dep:serde`, `dep:serde_json` |
 | `of_adapters` | `soupbintcp` | `(empty feature)` |
 | `of_adapters` | `moldupd64` | `(empty feature)` |
 | `of_adapters` | `nasdaq_itch` | `soupbintcp`, `moldupd64` |
@@ -75,6 +75,7 @@ destinations. Cargo manifests remain the source of truth.
 | `of_ffi_c` | `cqg_proto` | `of_adapters/cqg_proto` |
 | `of_ffi_c` | `binance` | `of_adapters/binance` |
 | `of_ffi_c` | `tickbar` | `of_core/tickbar`, `of_runtime/tickbar` |
+| `of_ffi_c` | `nasdaq_itch` | `of_adapters/nasdaq_itch` |
 | `replay_cli` | `(none)` | `(empty feature)` |
 | `perf_harness` | `allocation-metrics` | `(empty feature)` |
 

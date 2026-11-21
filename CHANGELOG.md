@@ -6,6 +6,13 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added staged Rust runtime configuration reload for live audit rotation/redaction
+  and JSONL byte/age retention (R18). Validation and engine/revision-bound plans
+  reject restart-required changes, stale/foreign plans and missing backends.
+  Audit admission failure preserves in-memory configuration, policies and market
+  state; later writes/appends use committed settings without reconnect/reset.
+  File-to-live, retention, rollback, no-op and revision-overflow tests cover the
+  bounded control-plane contract. Existing APIs/config schemas remain unchanged.
 - Added engine-independent Python `wire_profile_inventory` / `wire_profile` and
   Java `OrderflowEngine.wireProfileInventory` / `wireProfile` facades, completing
   I01 exact-profile discovery across Rust/C/Python/Java. Invalid IDs are rejected
