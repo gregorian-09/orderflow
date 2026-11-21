@@ -6,6 +6,16 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added owned bounded CME post-gap packet retention and atomic multi-instrument
+  snapshot/replay (M10). Complete packets preserve first/observed A/B provenance;
+  overflow and conflicting retained copies fail closed without losing prior data.
+  Candidate books, channel progress and byte release commit only after accepted
+  complete application. Different snapshot anchors, quiet instruments, bounded
+  backfill, poisoned checked-entry errors, reset contexts and retry are covered.
+- Added explicit canonical CME `wire_messages` / `admit_wire_*` APIs, where
+  `MsgSize` includes its own two bytes. Whole-packet/fixed-body validation precedes
+  admission. Existing generic-prefix iterator and legacy admission semantics are
+  preserved; the new retention owner uses the canonical path exclusively.
 - Added independent admitted-channel progress to CME MBP recovery coordinators
   and sessions. Quiet instruments can reach channel-scoped snapshot/replay
   boundaries without fabricated `RptSeq`, event time or book changes. Existing

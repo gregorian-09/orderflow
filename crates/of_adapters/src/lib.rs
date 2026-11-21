@@ -9,6 +9,7 @@ pub(crate) use std::{env, path::Path};
 #[path = "binary.rs"]
 mod binary;
 mod capture_container;
+mod cme_buffered;
 #[path = "cme_channel.rs"]
 mod cme_channel;
 #[path = "cme_identity.rs"]
@@ -29,6 +30,7 @@ mod cme_mdp_profile;
 mod cme_recovery;
 #[path = "cme_recovery_session.rs"]
 mod cme_recovery_session;
+mod cme_wire;
 #[path = "adapter_config.rs"]
 mod config;
 #[path = "adapter_contract.rs"]
@@ -124,6 +126,7 @@ mod wire_profile_conformance;
 mod websocket;
 pub use binary::*;
 pub use capture_container::CaptureContainerError;
+pub use cme_buffered::*;
 pub use cme_channel::*;
 pub use cme_identity::*;
 pub use cme_incremental::*;
@@ -134,6 +137,7 @@ pub use cme_mdp::*;
 pub use cme_mdp_profile::*;
 pub use cme_recovery::*;
 pub use cme_recovery_session::*;
+pub use cme_wire::*;
 pub use config::*;
 pub use contract::*;
 pub use datagram::*;

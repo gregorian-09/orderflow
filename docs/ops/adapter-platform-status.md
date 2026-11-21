@@ -44,14 +44,14 @@ plan in `new_features.md`.
 
 | Status | Work packages |
 | --- | ---: |
-| Complete within its stated component boundary | 55 |
-| Partial: implemented foundation with named missing work | 18 |
+| Complete within its stated component boundary | 56 |
+| Partial: implemented foundation with named missing work | 17 |
 | Not started in the audited surfaces | 1 |
 | External maturity gates | 2 |
 | Deferred expansion | 6 |
 | **Total inventoried** | **82** |
 
-**19 implementation work packages remain** (18 partial + 1 not started).
+**18 implementation work packages remain** (17 partial + 1 not started).
 There are also 2 external maturity gates and 6 deferred expansion packages.
 These are planning units with explicit acceptance boundaries, not estimates of
 atomic commits or equal-sized features. No production-readiness percentage is
@@ -148,6 +148,7 @@ No external certification was performed.
 | M06 | Borrowed template-46 MBP incremental decoding | Complete | [cme_incremental.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/cme_incremental.rs); module tests | Caller-supplied validated schema offsets; raw MatchEventIndicator is exposed, not grouped publication (M12). |
 | M07 | SecurityID/symbol registry and checked clock attribution | Complete | [cme_identity.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/cme_identity.rs); module tests | Within the stated component boundary. |
 | M08 | Atomic MBP snapshot/replay state and explicit readiness | Complete | [cme_recovery.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/cme_recovery.rs), [cme_recovery_session.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/cme_recovery_session.rs); module tests | Accepts decoded snapshots/updates; no packet ownership or provider recovery client. |
+| M10 | Owned bounded CME post-gap payload retention | Complete | [owner](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/cme_buffered.rs), [storage](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/cme_buffered/storage.rs), [application](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/cme_buffered/application.rs), [replay](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/cme_buffered/replay.rs), [wire framing](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/cme_wire.rs), [wire/book journeys](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/tests/cme_buffered.rs) | Preallocated bounded complete packets preserve first/observed A/B source evidence and sorted backfill. Count/byte overflow and conflicting retained copies close the generation without dropping prior data. Registered real MBP sessions, channel progress and owner-bound snapshot plans stage whole-batch replay; only accepted complete application publishes books/anchor and releases bytes. Quiet instruments, different snapshot floors, RptSeq gaps, boundary timestamps, rollback/retry, poisoned checked-entry errors, reset/foreign contexts and canonical MsgSize validation are tested. Host decoders must process all applicable rows without external publication; sockets/wire snapshots/service scheduling and runtime normalization remain M09/T02/M14. |
 
 ### Runtime components
 
@@ -200,7 +201,6 @@ No external certification was performed.
 | ID | Capability | Status | Source / test evidence | Completion boundary or missing acceptance |
 | --- | --- | --- | --- | --- |
 | M09 | CME snapshot/replay service and wire-snapshot ingestion | Partial | [cme_recovery.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/cme_recovery.rs), [cme_recovery_session.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/cme_recovery_session.rs); [cme-mdp3-channel310.md](../ops/cme-mdp3-channel310.md) | Decode the selected recovery wire template and compose configured market-recovery/replay services, snapshot completion, validated boundaries, timeouts and reconnect. Current session accepts caller-decoded levels. |
-| M10 | Owned bounded CME post-gap payload retention | Partial | [cme_channel.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/cme_channel.rs), [cme_recovery_session.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/cme_recovery_session.rs) | Retain packet bytes plus A/B provenance within count/byte budgets; replay/discard only after accepted application, fail closed on overflow, and coordinate channel/instrument boundaries. Current APIs leave payload storage to the host. |
 | M11 | CME Security Definition wire ingestion | Partial | [cme_instrument_definition.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/cme_instrument_definition.rs), [cme_identity.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/cme_identity.rs) | Bind exact supported definition templates to the existing reference-data state, validate artifact identity and deletion/update semantics, and gate unresolved instruments. |
 | M12 | CME match-event grouping and atomic publication | Partial | [cme_incremental.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/cme_incremental.rs), [cme_mbp.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/cme_mbp.rs) | Use MatchEventIndicator and the pinned schema to group updates across messages/packets; publish only complete validated events, with gap/restart/overflow tests. Exposing the raw indicator is not this workflow. |
 | M13 | CME channel-reset control workflow | Partial | [cme_channel.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/cme_channel.rs); [cme-mdp3-channel310.md](../ops/cme-mdp3-channel310.md) | Decode the selected reset indication, invalidate all affected books/reference generations as required, recover, and reopen only at a proven boundary. An explicit sequence reset helper alone is insufficient. |
@@ -324,7 +324,7 @@ the W04 service workflow or any external maturity gate.
    snapshot fetching, pre-snapshot retention, stale retry and automatic replay.
 2. N13 is complete. Finish N14 and N15; choose explicit control/normalization policies
    instead of adding further observation tables without a readiness consumer.
-3. Finish M10/M09/M11, then M12/M13/M14 with exact schema/fixture evidence.
+3. M10 is complete. Finish M09/M11, then M12/M13/M14 with exact schema/fixture evidence.
 4. R14/R16/R18 are complete. Integrate runtime R11/R17/R15, then R12/R13/R19 without widening
    existing configuration layouts or changing legacy defaults.
 5. Expose T01/T02/T03 and I01 as their ownership contracts stabilize; assemble

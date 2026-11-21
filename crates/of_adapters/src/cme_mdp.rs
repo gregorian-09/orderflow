@@ -93,7 +93,9 @@ impl<'a> CmeMdpUdpPacket<'a> {
         self.message_bytes
     }
 
-    /// Returns a lazy, allocation-free iterator over embedded SBE messages.
+    /// Returns the legacy generic-prefix iterator over embedded SBE messages.
+    /// Its length excludes the two-byte prefix. Use [`Self::wire_messages`] for
+    /// canonical CME `MsgSize`, which includes the size field itself.
     pub const fn messages(self) -> CmeMdpMessageIter<'a> {
         CmeMdpMessageIter {
             remaining: self.message_bytes,

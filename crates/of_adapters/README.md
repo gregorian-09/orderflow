@@ -150,7 +150,8 @@ environments with different documented limits.
 
 The CME MDP packet boundary is also additive. [`CmeMdpUdpPacket`] validates
 the channel-local packet sequence and gateway sending timestamp, then exposes
-the packet's size-prefixed SBE messages through [`CmeMdpMessageIter`].
+the packet's canonical CME messages through [`CmeMdpWireMessageIter`]. The legacy
+generic-prefix [`CmeMdpMessageIter`] remains available for compatibility.
 [`CmeMdpArbitrator`] classifies redundant Feed A and Feed B packets as first,
 contiguous, duplicate, gap, or recovery-pending without retaining packets or
 allocating on the decision path. It does not open multicast or TCP sockets and
@@ -726,12 +727,13 @@ Public functions and methods:
   `trailing_bytes`
 - [`CmeMdpMbpEntry::into_update`]
 - [`CmeMdpUdpPacket::decode`], `sequence`, `sending_time_ns`, `message_bytes`,
-  `messages`
+  `messages`, `wire_messages`
 - [`CmeMdpMessageIter::remaining_bytes`], `is_empty`, `next`
 - [`CmeMdpAdmittedPacket::source`], `sequence`, `sending_time_ns`,
-  `message_bytes`, `messages`, `packet`
+  `message_bytes`, `messages`, `wire_messages`, `packet`
 - [`CmeMdpChannelAdmission::packet`], `is_admitted`, `source`
 - [`CmeMdpChannelSequencer::new`], `admit_bytes`, `admit_packet`,
+  `admit_wire_bytes`, `admit_wire_packet`,
   `reset_after_recovery`, `reset`, `next_sequence`, `last_sequence`,
   `recovery_required`, `gap_count`, `duplicate_count`
 - [`CmeMdpArbitrator::new`], `observe_packet`, `observe_sequence`,
@@ -996,9 +998,10 @@ message sequence, is the recovery boundary.
 
 [`CmeMdpUdpPacket::decode`] reads that 12-byte little-endian technical header
 and borrows the remaining packet bytes. It performs no socket I/O, packet
-copying, message allocation, or venue-template interpretation. `messages()`
-returns [`CmeMdpMessageIter`], which lazily validates each two-byte-size
-prefixed SBE message through [`SbeMessage::decode_sized`]. If one embedded
+copying, message allocation, or venue-template interpretation. `wire_messages()`
+returns [`CmeMdpWireMessageIter`], using CME's total-message `MsgSize` convention.
+The existing `messages()` / [`CmeMdpMessageIter`] retain their generic-prefix
+convention through [`SbeMessage::decode_sized`] for compatibility. If one embedded
 message is malformed, the iterator returns one typed error and then stops;
 later bytes are not guessed as independent valid events.
 
@@ -1028,7 +1031,7 @@ old expected value.
 flowchart LR
     A[UDP Feed A packet] --> Arb[CmeMdpArbitrator]
     B[UDP Feed B packet] --> Arb
-    Arb -->|First or Applied| Decode[CmeMdpUdpPacket::messages]
+    Arb -->|First or Applied| Decode[CmeMdpUdpPacket::wire_messages]
     Arb -->|Duplicate| Drop[Discard duplicate]
     Arb -->|Gap| Recover[Host-owned TCP or market recovery]
     Arb -->|AwaitingRecovery| Hold[Do not mutate books]
@@ -1044,8 +1047,9 @@ schema/template profile, bounded MBP book state, instrument-level sequencing,
 and an atomic per-instrument snapshot/replay readiness session. It remains a
 host-integrated profile, not a complete CME feed handler: this crate does not
 join multicast, tune firewalls/NICs, load CME's environment-specific
-configuration, issue TCP replay or market-recovery requests, retain recovery
-packets, or implement the full channel-reset workflow. Local conformance and
+configuration, issue TCP replay or market-recovery requests, or implement the
+full channel-reset workflow. The optional `CmeMdpBufferedRecovery` owns bounded
+retention/application separately from service orchestration. Local conformance and
 benchmark results are not AutoCert+ or production evidence. See the
 [channel-310 operations runbook](../../docs/ops/cme-mdp3-channel310.md) for the
 deployment contract, recovery barriers, and certification boundary.
@@ -4632,6 +4636,74 @@ Validation rechecks freshness and invalidation. Known halts, restrictions and
 breaches remain observed facts even when metadata is complete: this barrier
 asserts neither trading permission nor normalized-book readiness. Live service
 recovery, normalization and runtime/OMS consumer enforcement are separate owners.
+
+## Owned CME packet recovery
+
+`CmeMdpBufferedRecovery` owns one channel/generation, a fixed registered set of
+`CmeMdpMbpRecoverySession` books and bounded complete-packet bytes/descriptors.
+`CmeMdpRetentionLimits` independently bounds retained packet count, retained
+bytes, accepted datagram length and instrument count. Construction reserves all
+owner storage. Candidate copying scales with configured book count/depth; host
+decoders control their own work and must use the selected schema's limits.
+
+Canonical CME `MsgSize` includes the two-byte size field itself, as specified by
+[CME's SBE Message Header](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457325932).
+Use `CmeMdpUdpPacket::wire_messages`, `CmeMdpAdmittedPacket::wire_messages` and
+`CmeMdpChannelSequencer::admit_wire_bytes` / `admit_wire_packet`. These validate
+every frame/fixed root before admission. Existing `messages()` iterators retain
+their legacy generic-prefix convention (size excludes the prefix); existing
+admission methods retain lazy-message semantics. No ambiguous auto-detection is
+performed. The new owned recovery boundary always uses canonical wire framing.
+
+```rust
+use of_adapters::{CmeMdpBufferedRecovery, CmeMdpMbpRecoverySession,
+    CmeMdpRetentionLimits};
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+let mut initial = CmeMdpMbpRecoverySession::<10>::new(12345, 10)?;
+// Supply a genuinely trusted book/boundary in a live host; this example is empty.
+initial.mark_live(100, 40, 1_000)?;
+let mut owner = CmeMdpBufferedRecovery::new(310, 1, 100, &[initial],
+    CmeMdpRetentionLimits::new(1024, 4 * 1024 * 1024, 64 * 1024, 16)?)?;
+owner.begin_recovery()?;
+assert_eq!(owner.retained_packets(), 0);
+# Ok(())
+# }
+```
+
+`on_packet_with` receives an exact-profile decoder callback. Iterate canonical
+messages, validate the deployed schema/layout with the existing MBP decoder,
+and submit every applicable row to `CmeMdpPacketApplication::observe_entry`.
+`contains_instrument` supports explicit filtering to the registered book scope.
+Returning `Ok(())` asserts complete application acceptance; propagate decoder
+errors. Checked-entry errors poison the transaction even if accidentally ignored.
+Callbacks are statically dispatched and must be deterministic/idempotent without
+external publication: recovery invokes them for capture validation and replay.
+
+Live packets apply to candidate books first. A channel/instrument gap retains
+the entire offending packet and closes every registered book, rolling back any
+other candidate rows in that packet. Capture accepts sorted out-of-order backfill.
+Exact retained copies merge A/B source evidence without consuming another slot;
+differing complete bytes, including gateway timestamps, fail closed. Count/byte
+overflow preserves prior retained packets and returns an explicit `Failed`
+outcome. No failed generation implicitly returns to live.
+
+Prepare decoded snapshots through `prepare_snapshot`, then pass exactly one
+owner/generation-bound plan per registered instrument to `recover_with_snapshots`.
+The owner stages capture boundaries, validates each snapshot, proves continuous
+packet coverage above the minimum snapshot anchor and applies only newer
+per-instrument updates. Quiet books use admitted channel progress without fake
+`RptSeq`/event-time updates. Equality-time checks use the last instrument row at
+a packet boundary, so earlier rows in that same covered packet are not falsely
+reapplied or rejected. Required instrument `RptSeq` gaps remain closed.
+
+Only complete accepted replay publishes all books/channel and clears retained
+storage. Any decode/book/time/sequence rejection, including a late replay failure,
+leaves all published books and retained bytes available for retry. Pending
+snapshots publish nothing. External callback effects cannot be rolled back.
+`reset_from_live` is an explicit new-generation replacement using trusted live
+books; only successful reset discards retained data and invalidates old plans.
+This component owns retention/application, while sockets, recovery scheduling,
+wire-snapshot ingestion and normalized runtime events remain separate contracts.
 
 ## Adapter Authoring Checklist
 

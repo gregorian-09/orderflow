@@ -7,9 +7,10 @@ certification record.
 
 The code currently provides bounded packet and SBE views, Feed A/B packet
 sequencing, a pinned channel profile, instrument sequence tracking, a bounded
-MBP book, and a per-instrument snapshot/replay readiness state machine. It does
+MBP book, a per-instrument snapshot/replay readiness state machine, and an
+optional bounded packet-retention/multi-instrument replay owner. It does
 not open sockets, join multicast, load CME configuration artifacts, request
-recovery, own a recovery queue, or process the full channel-reset control
+recovery or process the full channel-reset control
 workflow. See the [adapter API reference](../handbook/05b-of-adapters-reference.md)
 for type-level contracts and this page for the operational composition.
 
@@ -21,7 +22,8 @@ for type-level contracts and this page for the operational composition.
 | Book messages | Validates supported channel-profile headers and bounded MBP data | Decode the exact deployed templates and map every required field using current CME artifacts |
 | Feed A/B sequencing | Allocation-free channel admission, duplicate suppression, and fail-closed gap detection | Receive both feeds, provide source identity, monitor network loss, and select recovery |
 | Instrument sequence | Tracks per-instrument `RptSeq` within fixed capacity | Configure capacity, instrument mapping, lifecycle, and recovery for every active instrument |
-| MBP state | Bounded price-level book with atomic validation and snapshot/replay state | Acquire valid snapshots, retain live incrementals within a bounded budget, and prove replay boundaries |
+| MBP state | Bounded price-level book with atomic validation and snapshot/replay state | Acquire valid snapshots, select registered instrument scope and prove replay boundaries |
+| Owned retention | Preallocated raw packets with A/B provenance, bounded backfill and atomic multi-instrument snapshot/replay | Select budgets, trusted baseline, exact-profile decoder, snapshots and recovery service; publish only after aggregate acceptance |
 | Channel reset | No complete reset-control workflow is provided | Detect the current CME reset indication, invalidate affected state as specified by CME, and coordinate recovery |
 | Certification | Local deterministic conformance and benchmark evidence | Complete applicable CME testing and retain the provider-issued evidence |
 
@@ -130,7 +132,7 @@ not establish a complete live book.
 ### 3. Join both incremental feeds and arbitrate
 
 Pass each datagram with its local Feed A or Feed B identity to
-`CmeMdpChannelSequencer::admit_bytes`. CME's client systems guidance describes
+`CmeMdpChannelSequencer::admit_wire_bytes`. CME's client systems guidance describes
 both redundant incremental feeds as inputs to arbitration. The channel packet
 sequence is shared across the redundant paths.
 
@@ -152,7 +154,9 @@ books on channel 310 and rebuild/reconcile them together.
 
 For every admitted packet:
 
-1. Iterate size-prefixed SBE messages without copying the packet buffer.
+1. Iterate canonical `wire_messages()` without copying the packet buffer. CME
+   `MsgSize` includes its own two bytes. Legacy `messages()` preserves the older
+   generic-prefix convention and must not be substituted for the canonical API.
 2. Validate the header against the pinned profile and the minimum root block
    length from the exact schema artifact.
 3. Reject unknown or unsupported template layouts; do not skip an unknown
@@ -183,8 +187,35 @@ limits and recommendations can change; confirm the current CME service
 documentation and your entitlement before selecting a procedure.
 
 The repository does not send a TCP replay request, subscribe to market
-recovery, retain recovery packets, or implement CME's natural-refresh
-protocol. The host must supply those pieces and keep all queues bounded.
+recovery or implement CME's natural-refresh protocol. The host supplies those
+services. `CmeMdpBufferedRecovery` can own bounded complete-packet retention,
+registered books and candidate snapshot/replay application.
+
+### Bounded owned packet recovery
+
+Construct the owner for one channel/generation with trusted live MBP sessions
+and positive packet/count/byte/instrument budgets. Feed canonical datagrams and
+an exact-profile decoder to `on_packet_with`. The decoder must process every
+applicable row through the candidate transaction; `contains_instrument` supports
+explicit filtering to the configured book scope. Do not publish externally from
+callbacks or assume exactly-once invocation.
+
+A channel or instrument gap retains the whole offending packet and closes every
+registered book. Capture preserves complete bytes, first/observed A/B evidence and
+bounded sorted backfill. Exact copies merge source evidence. Conflicting copies,
+including different gateway timestamps, or retention overflow close the generation
+without dropping prior data. Failed generations need explicit trusted reset.
+
+Prepare one owner/generation-bound snapshot per registered instrument, then call
+`recover_with_snapshots`. Capture validation records independent channel and
+instrument evidence, including the last instrument timestamp at each snapshot
+boundary. Replay requires continuous packets above the minimum snapshot anchor
+and contiguous newer instrument updates. Quiet instruments advance through channel
+progress without fabricated rows. Only complete accepted replay publishes all
+books/channel and releases storage. Errors and pending snapshots preserve all
+retained bytes and prior published books for retry. External callback effects
+cannot be rolled back. `reset_from_live` discards capture only after successful
+validation of a newer generation and trusted baseline.
 
 ### Recovery sequence
 

@@ -38,7 +38,7 @@ Coverage states are:
 
 | Surface | Authority | Baseline |
 | --- | --- | ---: |
-| Rust declaration candidates | Cargo package `src/` trees | `5386` |
+| Rust declaration candidates | Cargo package `src/` trees | `5431` |
 | C ABI symbol references | `bindings/api_manifest.toml` | `103` |
 | Python public classes | `bindings/python/orderflow/` | `74` |
 | Python public methods | `bindings/python/orderflow/` | `91` |
@@ -193,7 +193,7 @@ Candidate public declarations: `197`
 
 ## `of_adapters` Source Surface
 
-Candidate public declarations: `1157`
+Candidate public declarations: `1202`
 
 | Source file | Candidate declarations |
 | --- | ---: |
@@ -208,6 +208,10 @@ Candidate public declarations: `1157`
 | `crates/of_adapters/src/binance.rs` | `17` |
 | `crates/of_adapters/src/binary.rs` | `20` |
 | `crates/of_adapters/src/capture_container.rs` | `1` |
+| `crates/of_adapters/src/cme_buffered/application.rs` | `3` |
+| `crates/of_adapters/src/cme_buffered/contracts.rs` | `19` |
+| `crates/of_adapters/src/cme_buffered/replay.rs` | `1` |
+| `crates/of_adapters/src/cme_buffered.rs` | `15` |
 | `crates/of_adapters/src/cme_channel.rs` | `24` |
 | `crates/of_adapters/src/cme_identity.rs` | `26` |
 | `crates/of_adapters/src/cme_incremental.rs` | `26` |
@@ -218,6 +222,7 @@ Candidate public declarations: `1157`
 | `crates/of_adapters/src/cme_mdp_profile.rs` | `18` |
 | `crates/of_adapters/src/cme_recovery.rs` | `28` |
 | `crates/of_adapters/src/cme_recovery_session.rs` | `22` |
+| `crates/of_adapters/src/cme_wire.rs` | `7` |
 | `crates/of_adapters/src/cqg/book.rs` | `3` |
 | `crates/of_adapters/src/cqg/config.rs` | `3` |
 | `crates/of_adapters/src/cqg/mapper.rs` | `1` |

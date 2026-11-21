@@ -15,6 +15,15 @@ use crate::{
     CmeMdpUdpPacket,
 };
 
+/// Checks all canonical frames/root bounds before arbitration or owned retention.
+/// Template/application semantics remain the selected decoder's responsibility.
+pub(crate) fn validate_wire_packet(packet: CmeMdpUdpPacket<'_>) -> Result<(), CmeMdpChannelError> {
+    for message in packet.wire_messages() {
+        message?;
+    }
+    Ok(())
+}
+
 /// The redundant CME MDP multicast source that delivered a packet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -202,9 +211,11 @@ impl CmeMdpChannelSequencer {
 
     /// Decodes and admits one caller-owned datagram.
     ///
-    /// A malformed datagram is rejected before sequence state changes. A
+    /// A malformed technical header is rejected before sequence state changes. A
     /// duplicate, gap, or recovery-pending datagram updates only the scalar
-    /// arbitrator state and never exposes its payload for application.
+    /// arbitrator state and never exposes its payload for application. Embedded
+    /// messages remain lazily decoded under the legacy iterator convention;
+    /// use [`Self::admit_wire_bytes`] for full canonical CME framing validation.
     pub fn admit_bytes<'a>(
         &mut self,
         source: CmeMdpFeed,
