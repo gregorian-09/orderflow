@@ -19,9 +19,11 @@ pub use engine::{
     PrometheusTextExporter, RuntimeAdapterStatus, RuntimeCheckpointReport, RuntimeClock,
     RuntimeError, RuntimeFault, RuntimeFaultPlan, RuntimeFaultPlanError, RuntimeFaultReport,
     RuntimeLatencyHistogramSnapshot, RuntimeMetricsExporter, RuntimeMetricsSnapshot,
-    RuntimeReadiness, RuntimeStateHash, SupervisedAdapterEvent, SupervisedAdapterState,
-    SupervisedAdapterStatus, SystemRuntimeClock, RUNTIME_LATENCY_BUCKETS_NS,
-    RUNTIME_STATE_HASH_SCHEMA_VERSION,
+    RuntimeReadiness, RuntimeStateHash, SubscriptionBatchError, SubscriptionBatchPlan,
+    SubscriptionBatchPolicy, SubscriptionBatchReport, SubscriptionChange, SubscriptionItemResult,
+    SubscriptionOutcome, SupervisedAdapterEvent, SupervisedAdapterState, SupervisedAdapterStatus,
+    SystemRuntimeClock, MAX_SUBSCRIPTION_BATCH_ITEMS, MAX_SUBSCRIPTION_COMPONENT_BYTES,
+    RUNTIME_LATENCY_BUCKETS_NS, RUNTIME_STATE_HASH_SCHEMA_VERSION,
 };
 #[cfg(feature = "async-supervisor")]
 pub use engine::{

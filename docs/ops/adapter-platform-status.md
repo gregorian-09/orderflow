@@ -44,14 +44,14 @@ plan in `new_features.md`.
 
 | Status | Work packages |
 | --- | ---: |
-| Complete within its stated component boundary | 53 |
+| Complete within its stated component boundary | 54 |
 | Partial: implemented foundation with named missing work | 19 |
-| Not started in the audited surfaces | 2 |
+| Not started in the audited surfaces | 1 |
 | External maturity gates | 2 |
 | Deferred expansion | 6 |
 | **Total inventoried** | **82** |
 
-**21 implementation work packages remain** (19 partial + 2 not started).
+**20 implementation work packages remain** (19 partial + 1 not started).
 There are also 2 external maturity gates and 6 deferred expansion packages.
 These are planning units with explicit acceptance boundaries, not estimates of
 atomic commits or equal-sized features. No production-readiness percentage is
@@ -163,6 +163,7 @@ No external certification was performed.
 | R09 | Fixed-bucket processing/poll latency metrics and exporters | Complete | [metrics.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/metrics.rs), [engine_core.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/engine_core.rs), [tests.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/tests.rs) | Existing histogram dimensions only; missing stage/recovery telemetry is R19. |
 | R10 | Deterministic poll faults and canonical state hashes | Complete | [validation.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/validation.rs), [engine_core.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/engine_core.rs), [tests.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/tests.rs) | Not a claim that every proposed network/persistence fault scenario has a fixture; see E08. |
 | R14 | Reusable engine poll input storage and retained-slot budget | Complete | [engine_poll.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/engine_poll.rs), [engine_core.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/engine_core.rs), [poll_buffer.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/tests/poll_buffer.rs) | Empty input storage is reused within a configurable actual-capacity budget (4,096 slots by default, zero disables); oversized allocations are released after success/error and when lowering the limit. Warm-up/growth probes, failed-poll cleanup, burst release, and fault/state-hash equivalence are tested. This does not bound transient adapter allocations, payloads, last_events or analytics; E07/R15 remain separate. |
+| R16 | Transactional batch subscription plans | Complete | [subscriptions.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/subscriptions.rs), [public journeys](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/tests/subscription_batch.rs), [audit failure tests](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/subscription_audit_tests.rs) | Validated bounded owned commands use explicit stop-on-error/continue-on-error partial-success policies, pre-action audit admission and ordered per-command outcomes. Stale/foreign/lifecycle/backend/config contexts reject before submission. Adapter failures remain explicitly uncertain; successful actions with audit failures are distinguished. Limits, mixed commands, zero depth, failed side effects, admission retry, post-action audit failure and legacy compatibility are tested. No remote rollback or readiness guarantee is inferred from the existing adapter trait. |
 | R18 | Configuration hot reload at a control-plane boundary | Complete | [config_reload.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/config_reload.rs), [public API journeys](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/tests/config_reload.rs), [runtime guide](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/README.md#staged-configuration-hot-reload) | Validated owned candidates stage audit rotation/redaction and JSONL byte/age retention. Exclusive apply rejects restart-required fields, stale/foreign/replaced-backend plans and exhausted revisions. Audit failure preserves all in-memory settings/state; later writes/appends use new policies, with no sequence/readiness reset. File-to-live, stopped-engine, pruning, rollback and overflow tests cover the boundary. Audit filesystem effects and durable config storage, watchers, WAL reconfiguration and other-language control APIs remain outside this opt-in scope. |
 
 ### Evidence components
@@ -213,7 +214,6 @@ No external certification was performed.
 | R12 | Bounded checkpoint-aware graceful shutdown | Partial | [engine_core.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/engine_core.rs), [async_supervisor.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/async_supervisor.rs) | Add a compatible timeout/cancellation/report API that coordinates adapter drain, final checkpoint/WAL durability and abandoned work. Engine stop remains one best-effort poll; async supervisor shutdown is a separate boundary. |
 | R13 | Runtime checkpoint restoration and state serialization contract | Partial | [checkpoint.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/checkpoint.rs), [engine_core.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/engine_core.rs); [lib.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_persist/src/lib.rs) | Version and restore books, analytics and signal state through a supported contract, then replay from the checkpoint anchor before readiness. Saving caller-supplied checkpoint bytes through a barrier is already R05. |
 | R15 | Resource isolation below the adapter boundary | Partial | [supervisor.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/supervisor.rs), [engine_core.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/engine_core.rs) | Add independent source/partition/symbol budgets and pause/recovery decisions; demonstrate one source or symbol cannot starve or reopen another. Multiple adapter instances alone do not satisfy this. |
-| R16 | Transactional batch subscription plans | Not started | [engine_core.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/engine_core.rs), [supervisor.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/supervisor.rs) | Add compatible prepare/apply/result semantics with per-symbol failures and explicit rollback/partial-success policy; current subscriptions are individual calls. |
 | R17 | Enforced readiness handoff to signals and OMS/execution | Partial | [engine_types.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/engine_types.rs), [engine_core.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/engine_core.rs) | Define and test an opt-in enforced consumer gate tied to profile/metadata/scope recovery. A readable readiness enum and quality flags alone do not prove OMS/signal integration. |
 | R19 | Queue, ingest and recovery latency/health telemetry | Partial | [metrics.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/metrics.rs); [adapter_status.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/adapter_status.rs) | Add bounded low-cardinality stage/recovery histograms and per-source readiness/occupancy/drop diagnostics. Existing processing/poll histograms and provider counters remain completed R09. |
 
@@ -325,7 +325,7 @@ the W04 service workflow or any external maturity gate.
 2. Finish N13, then N14 and N15; choose explicit control/normalization policies
    instead of adding further observation tables without a readiness consumer.
 3. Finish M10/M09/M11, then M12/M13/M14 with exact schema/fixture evidence.
-4. R14 is complete. Integrate runtime R11/R17/R15, then R12/R13/R16/R18/R19 without widening
+4. R14/R16/R18 are complete. Integrate runtime R11/R17/R15, then R12/R13/R19 without widening
    existing configuration layouts or changing legacy defaults.
 5. Expose T01/T02/T03 and I01 as their ownership contracts stabilize; assemble
    E07/E08 before attempting external gates X01/X02.

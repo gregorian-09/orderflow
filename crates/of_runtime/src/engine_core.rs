@@ -6,13 +6,17 @@ use std::sync::Arc;
 mod config_reload;
 #[path = "engine_poll.rs"]
 mod poll;
+#[path = "subscriptions.rs"]
+mod subscriptions;
 pub use config_reload::*;
+pub use subscriptions::*;
 
 /// Runtime engine over a market-data adapter and signal module.
 pub struct Engine<A: MarketDataAdapter, S: SignalModule> {
     cfg: EngineConfig,
     reload_context: Arc<()>,
     reload_revision: u64,
+    subscription_context: Arc<()>,
     adapter: A,
     signal_module: S,
     started: bool,
@@ -118,6 +122,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             cfg,
             reload_context: Arc::new(()),
             reload_revision: 0,
+            subscription_context: Arc::new(()),
             adapter,
             signal_module,
             started: false,
@@ -501,6 +506,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
 
     /// Connects adapter and marks runtime as started.
     pub fn start(&mut self) -> Result<(), RuntimeError> {
+        self.invalidate_subscription_plans();
         self.adapter
             .connect()
             .map_err(|e| RuntimeError::Adapter(e.to_string()))?;
@@ -524,6 +530,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
     /// path before new ingestion is disabled. The operation remains best effort because the
     /// existing public signature does not return an error.
     pub fn stop(&mut self) {
+        self.invalidate_subscription_plans();
         let _ = self.audit_event("engine_stopping", "{\"draining\":true}");
         // Drain while started so the normal ingestion path can process the
         // final adapter events before the runtime rejects new input.
@@ -611,40 +618,19 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
 
     /// Subscribes to symbol stream through adapter.
     pub fn subscribe(&mut self, symbol: SymbolId, depth_levels: u16) -> Result<(), RuntimeError> {
-        self.adapter
-            .subscribe(SubscribeReq {
-                symbol: symbol.clone(),
-                depth_levels,
-            })
-            .map_err(|e| RuntimeError::Adapter(e.to_string()))?;
-
-        self.audit_event(
-            "subscription_added",
-            &format!(
-                "{{\"venue\":\"{}\",\"symbol\":\"{}\",\"depth_levels\":{}}}",
-                symbol.venue, symbol.symbol, depth_levels
-            ),
-        )?;
-        self.update_health_state(DataQualityFlags::NONE);
-
-        Ok(())
+        self.invalidate_subscription_plans();
+        self.apply_subscription_change(&SubscriptionChange::Subscribe(SubscribeReq {
+            symbol,
+            depth_levels,
+        }))
+        .map_err(subscriptions::AttemptError::into_runtime)
     }
 
     /// Unsubscribes symbol from adapter stream.
     pub fn unsubscribe(&mut self, symbol: SymbolId) -> Result<(), RuntimeError> {
-        self.adapter
-            .unsubscribe(symbol.clone())
-            .map_err(|e| RuntimeError::Adapter(e.to_string()))?;
-
-        self.audit_event(
-            "subscription_removed",
-            &format!(
-                "{{\"venue\":\"{}\",\"symbol\":\"{}\"}}",
-                symbol.venue, symbol.symbol
-            ),
-        )?;
-        self.update_health_state(DataQualityFlags::NONE);
-        Ok(())
+        self.invalidate_subscription_plans();
+        self.apply_subscription_change(&SubscriptionChange::Unsubscribe(symbol))
+            .map_err(subscriptions::AttemptError::into_runtime)
     }
 
     /// Resets per-symbol analytics/session state.

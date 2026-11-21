@@ -6,6 +6,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added bounded staged subscription batches for Rust hosts (R16), with explicit
+  stop/continue policies and one ordered outcome per command. Validation and
+  audit admission precede adapter calls; stale/foreign plans fail before effects.
+  Reports distinguish uncertain adapter failures, applied commands with audit
+  failure, and unattempted commands. Existing single-command APIs share the
+  execution helper and now correctly escape symbols in audit JSON.
 - Added staged Rust runtime configuration reload for live audit rotation/redaction
   and JSONL byte/age retention (R18). Validation and engine/revision-bound plans
   reject restart-required changes, stale/foreign plans and missing backends.

@@ -1022,3 +1022,48 @@ an audit backend, JSONL-only reload is permitted and reports `audit_recorded = f
 Configuration commits are in memory; the audit intent does not promise durable
 configuration after restart. Existing constructors, config schema and bindings
 remain unchanged; this opt-in boundary is exposed to Rust hosts.
+
+## Subscription batches
+
+Rust hosts can use `prepare_subscription_batch` and `apply_subscription_batch`
+to validate/freeze a bounded ordered set of subscribe/unsubscribe commands before
+submitting any of them. Choose `SubscriptionBatchPolicy::StopOnError` or
+`ContinueOnError` explicitly. Each exact venue/symbol pair may occur once, with
+nonblank components of at most 256 UTF-8 bytes and at most 1024 commands. Zero
+depth retains the selected adapter's existing meaning.
+
+```rust
+use of_adapters::{MockAdapter, SubscribeReq};
+use of_core::SymbolId;
+use of_runtime::{Engine, EngineConfig, SubscriptionBatchPolicy, SubscriptionChange,
+    SubscriptionOutcome};
+use of_signals::DeltaMomentumSignal;
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+let mut engine = Engine::new(EngineConfig::default(), MockAdapter::default(),
+    DeltaMomentumSignal::new(100));
+engine.start()?;
+let changes = [SubscriptionChange::Subscribe(SubscribeReq {
+    symbol: SymbolId { venue: "TEST".into(), symbol: "ES".into() }, depth_levels: 5,
+})];
+let plan = engine.prepare_subscription_batch(&changes, SubscriptionBatchPolicy::StopOnError)?;
+let report = engine.apply_subscription_batch(plan)?;
+assert!(matches!(report.results()[0].outcome(), SubscriptionOutcome::Applied));
+# Ok(())
+# }
+```
+
+Validation, invalid-plan or audit-admission errors submit no commands. Once
+admitted, the API returns one ordered result per command, including failures and
+unattempted commands. An adapter error can occur after a remote side effect;
+`AdapterFailed` deliberately reports that uncertainty. `AppliedAuditFailed`
+means the adapter succeeded and subsequent audit failed. No compensation or
+retry is inferred; hosts reconcile uncertain remote state before retrying.
+`Ok(report)` does not assert that all commands succeeded or the feed is ready.
+
+Plans belong to one engine and control-plane context. Individual subscription
+attempts, another nonempty batch, start/stop, changed configuration reloads and
+backend replacement invalidate earlier plans. Empty plans perform no I/O and
+invalidate nothing. Ordinary adapter polling can still change remote state;
+plans freeze commands rather than remote snapshots. The audit intent records
+only count/policy. Existing individual subscription APIs and adapter traits
+remain compatible, sharing the same adapter/audit execution helper.
