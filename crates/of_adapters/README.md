@@ -3,6 +3,61 @@
 `of_adapters` defines the provider boundary between venue-specific feeds and the normalized Orderflow runtime.
 It standardizes lifecycle, subscription, polling, and health reporting while keeping provider protocol details isolated.
 
+## Reusable binary streams
+
+[`transport::StreamTransport`] provides bounded nonblocking TCP and verified TLS
+independently of venue framing. Enable `transport-tls` for TLS; default features
+remain unchanged. Passing a TLS configuration without that feature fails before
+connecting, with no plaintext fallback. Existing internal WebSocket behavior and
+legacy provider selection remain unchanged.
+
+The host resolves a peer address and separately supplies the TLS server name.
+System trust, hostname verification and TLS 1.2 minimum remain enabled. Additional
+PEM roots and an optional PKCS#12 client identity are parsed before settings change;
+debug/error formatting excludes identity bytes, passwords and plaintext.
+
+```no_run
+use of_adapters::transport::{
+    StreamLimits, StreamSend, StreamTransport, TransportCancellation, TransportControl,
+};
+use std::time::Duration;
+
+# fn example() -> Result<(), Box<dyn std::error::Error>> {
+let cancellation = TransportCancellation::default();
+let control = TransportControl::new(Duration::from_secs(2), cancellation.clone())?;
+let limits = StreamLimits::new(8192, 8192)?;
+let mut stream = StreamTransport::connect("127.0.0.1:9000".parse()?, limits, None, &control)?;
+stream.begin_send(b"venue login bytes", &control)?;
+loop {
+    match stream.poll_send()? {
+        StreamSend::Complete(_) => break,
+        StreamSend::Pending => std::thread::sleep(Duration::from_millis(1)),
+    }
+}
+stream.close();
+# Ok(())
+# }
+```
+
+Receive chunks and individual pending messages have positive configurable caps
+up to 16 MiB each. Buffers are reserved before connecting; subsequent stream I/O
+does not grow these buffers. `begin_send` copies bytes into stable owned storage,
+so the caller may reuse its input while partial or blocked writes retain the exact
+remaining bytes. Reads may run between polls. Receive callers supply space for the
+configured chunk; small-buffer rejection happens before consuming socket data.
+Pending, EOF and errors leave caller output unchanged. Read EOF preserves the
+write direction for protocols that acknowledge a peer's half-close.
+
+One absolute deadline and cancellation token may span connect, TLS handshake and
+all I/O stages. An OS connect cannot be preempted: mid-connect cancellation is
+observed when its bounded connect call returns. Admission errors preserve socket
+and queue state. Cancellation, expiry or a fatal I/O error during an active send
+makes the connection terminal and releases its socket. Confirmed plaintext write
+counts do **not** establish remote delivery or rollback; the host must handle
+ambiguous effects before retrying a request. Explicit close abandons the remaining
+queue and reports its byte count; it does not promise a protocol logout or TLS
+close-notify exchange. UDP/multicast and HTTP backends remain T02 follow-up work.
+
 ## Core API
 
 - Trait: [`MarketDataAdapter`]

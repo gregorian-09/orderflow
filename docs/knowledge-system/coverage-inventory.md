@@ -38,7 +38,7 @@ Coverage states are:
 
 | Surface | Authority | Baseline |
 | --- | --- | ---: |
-| Rust declaration candidates | Cargo package `src/` trees | `5431` |
+| Rust declaration candidates | Cargo package `src/` trees | `5463` |
 | C ABI symbol references | `bindings/api_manifest.toml` | `103` |
 | Python public classes | `bindings/python/orderflow/` | `74` |
 | Python public methods | `bindings/python/orderflow/` | `91` |
@@ -193,7 +193,7 @@ Candidate public declarations: `197`
 
 ## `of_adapters` Source Surface
 
-Candidate public declarations: `1202`
+Candidate public declarations: `1234`
 
 | Source file | Candidate declarations |
 | --- | ---: |
@@ -252,7 +252,7 @@ Candidate public declarations: `1202`
 | `crates/of_adapters/src/itch_soupbintcp.rs` | `13` |
 | `crates/of_adapters/src/itch_system_event.rs` | `15` |
 | `crates/of_adapters/src/itch_trading_action.rs` | `22` |
-| `crates/of_adapters/src/lib.rs` | `13` |
+| `crates/of_adapters/src/lib.rs` | `14` |
 | `crates/of_adapters/src/message_policy.rs` | `21` |
 | `crates/of_adapters/src/moldupd64.rs` | `44` |
 | `crates/of_adapters/src/normalization.rs` | `13` |
@@ -271,6 +271,9 @@ Candidate public declarations: `1202`
 | `crates/of_adapters/src/stream_replay.rs` | `7` |
 | `crates/of_adapters/src/timed_datagram_replay.rs` | `9` |
 | `crates/of_adapters/src/timed_stream_replay.rs` | `10` |
+| `crates/of_adapters/src/transport/control.rs` | `11` |
+| `crates/of_adapters/src/transport/stream.rs` | `16` |
+| `crates/of_adapters/src/transport/tls.rs` | `4` |
 | `crates/of_adapters/src/websocket_capture.rs` | `14` |
 | `crates/of_adapters/src/websocket_close.rs` | `5` |
 | `crates/of_adapters/src/websocket_policy.rs` | `19` |

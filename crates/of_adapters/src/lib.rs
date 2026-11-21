@@ -110,6 +110,8 @@ mod stream_capture;
 mod stream_replay;
 mod timed_datagram_replay;
 mod timed_stream_replay;
+/// Reusable bounded socket backends with shared deadlines and cancellation.
+pub mod transport;
 mod websocket_capture;
 mod websocket_close;
 #[path = "websocket_policy.rs"]

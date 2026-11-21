@@ -15,6 +15,7 @@ categories = ["finance", "api-bindings"]
 
 [features]
 default = []
+transport-tls = ["dep:native-tls"]
 rithmic = ["dep:native-tls", "dep:tungstenite"]
 cqg = ["dep:native-tls", "dep:tungstenite"]
 cqg_proto = ["cqg"]

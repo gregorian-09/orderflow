@@ -56,6 +56,7 @@ destinations. Cargo manifests remain the source of truth.
 | `of_execution_adapters` | `default` | `(empty feature)` |
 | `of_execution_adapters` | `fix` | `dep:of_fix` |
 | `of_adapters` | `default` | `(empty feature)` |
+| `of_adapters` | `transport-tls` | `dep:native-tls` |
 | `of_adapters` | `rithmic` | `dep:native-tls`, `dep:tungstenite` |
 | `of_adapters` | `cqg` | `dep:native-tls`, `dep:tungstenite` |
 | `of_adapters` | `cqg_proto` | `cqg` |

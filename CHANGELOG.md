@@ -6,6 +6,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added reusable bounded TCP/verified TLS streams under `of_adapters::transport`,
+  with explicit `transport-tls` opt-in, resolved endpoints, shared monotonic
+  deadlines/cancellation, stable owned partial-send buffers, preserved receive
+  output on non-data outcomes, half-close handling and redacted diagnostics.
+  This delivers the stream portion of T02; UDP/multicast and HTTP remain open.
 - Added owned bounded CME post-gap packet retention and atomic multi-instrument
   snapshot/replay (M10). Complete packets preserve first/observed A/B provenance;
   overflow and conflicting retained copies fail closed without losing prior data.
