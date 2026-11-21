@@ -38,7 +38,7 @@ Coverage states are:
 
 | Surface | Authority | Baseline |
 | --- | --- | ---: |
-| Rust declaration candidates | Cargo package `src/` trees | `5463` |
+| Rust declaration candidates | Cargo package `src/` trees | `5489` |
 | C ABI symbol references | `bindings/api_manifest.toml` | `103` |
 | Python public classes | `bindings/python/orderflow/` | `74` |
 | Python public methods | `bindings/python/orderflow/` | `91` |
@@ -193,7 +193,7 @@ Candidate public declarations: `197`
 
 ## `of_adapters` Source Surface
 
-Candidate public declarations: `1234`
+Candidate public declarations: `1260`
 
 | Source file | Candidate declarations |
 | --- | ---: |
@@ -272,6 +272,8 @@ Candidate public declarations: `1234`
 | `crates/of_adapters/src/timed_datagram_replay.rs` | `9` |
 | `crates/of_adapters/src/timed_stream_replay.rs` | `10` |
 | `crates/of_adapters/src/transport/control.rs` | `11` |
+| `crates/of_adapters/src/transport/datagram.rs` | `11` |
+| `crates/of_adapters/src/transport/datagram_config.rs` | `15` |
 | `crates/of_adapters/src/transport/stream.rs` | `16` |
 | `crates/of_adapters/src/transport/tls.rs` | `4` |
 | `crates/of_adapters/src/websocket_capture.rs` | `14` |

@@ -7,9 +7,13 @@
 //! Sockets are nonblocking after connection. No operation retries a failed session.
 
 mod control;
+mod datagram;
+mod datagram_config;
 mod stream;
 mod tls;
 
 pub use control::{TransportCancellation, TransportControl, TransportError, TransportErrorKind};
+pub use datagram::{DatagramReceive, DatagramSend, DatagramState, DatagramTransport};
+pub use datagram_config::{DatagramConfig, MulticastMembership};
 pub use stream::{StreamLimits, StreamReceive, StreamSend, StreamState, StreamTransport};
 pub use tls::TransportTlsConfig;

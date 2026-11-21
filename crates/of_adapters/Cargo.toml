@@ -31,5 +31,6 @@ all-features = true
 serde = { workspace = true, features = ["derive"], optional = true }
 serde_json = { workspace = true, features = ["raw_value"], optional = true }
 of_core = { path = "../of_core", version = "0.5.0" }
+socket2.workspace = true
 native-tls = { workspace = true, optional = true }
 tungstenite = { workspace = true, optional = true }

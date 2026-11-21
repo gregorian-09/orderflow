@@ -30,6 +30,7 @@ homepage = "https://github.com/gregorian-09/orderflow"
 serde = "1.0"
 serde_json = "1.0"
 native-tls = "0.2.18"
+socket2 = { version = "0.6.5", features = ["all"] }
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake", "native-tls"] }
 
 [profile.release]

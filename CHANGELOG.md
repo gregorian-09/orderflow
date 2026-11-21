@@ -6,6 +6,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added reusable UDP/multicast sockets under `of_adapters::transport`, with
+  validated bounded IPv4/IPv6 memberships and outgoing interfaces, pre-bind address
+  reuse, explicit nonblocking lifecycle and consumed-oversize outcomes. Candidate
+  join failures release prior joins and sockets; Linux multicast-all is disabled
+  to isolate groups sharing a port. T02 still requires the HTTP/HTTPS backend.
 - Added reusable bounded TCP/verified TLS streams under `of_adapters::transport`,
   with explicit `transport-tls` opt-in, resolved endpoints, shared monotonic
   deadlines/cancellation, stable owned partial-send buffers, preserved receive

@@ -56,7 +56,78 @@ makes the connection terminal and releases its socket. Confirmed plaintext write
 counts do **not** establish remote delivery or rollback; the host must handle
 ambiguous effects before retrying a request. Explicit close abandons the remaining
 queue and reports its byte count; it does not promise a protocol logout or TLS
-close-notify exchange. UDP/multicast and HTTP backends remain T02 follow-up work.
+close-notify exchange. HTTP remains T02 follow-up work.
+
+## Reusable UDP and multicast
+
+[`transport::DatagramTransport`] owns a nonblocking UDP socket with a validated
+[`transport::DatagramConfig`]. This backend uses safe `socket2` APIs for options
+that must precede binding or are unavailable in `std`: address reuse, IPv6-only
+sockets, outgoing multicast interfaces/hops, and Linux per-socket group delivery.
+Existing provider/config APIs and default feature selection remain unchanged.
+
+```no_run
+use of_adapters::transport::{
+    DatagramConfig, DatagramTransport, MulticastMembership,
+    TransportCancellation, TransportControl,
+};
+use std::{net::Ipv4Addr, time::Duration};
+
+# fn example() -> Result<(), Box<dyn std::error::Error>> {
+let mut config = DatagramConfig::new("0.0.0.0:9000".parse()?, 8192)?;
+config.add_membership(MulticastMembership::ipv4(
+    "239.192.5.1".parse()?, Ipv4Addr::UNSPECIFIED,
+)?)?;
+let control = TransportControl::new(Duration::from_secs(2), TransportCancellation::default())?;
+let mut backend = DatagramTransport::bind(&config, &control)?;
+let mut output = vec![0; config.max_datagram()];
+let outcome = backend.try_receive(&mut output, &control)?;
+// Handle Data, Pending and consumed Oversized explicitly in the venue feed loop.
+backend.close();
+# let _ = outcome;
+# Ok(())
+# }
+```
+
+The positive payload limit is at most 65,507 bytes, the common IPv4/IPv6 ceiling
+chosen by this backend. Application receive scratch is preallocated to that
+configured limit plus one byte. Successful receives copy one complete datagram
+and retain its OS source address; empty datagrams are valid data. Small caller
+buffers, invalid destinations, over-limit sends and expired/cancelled controls
+fail before socket I/O and preserve state. A consumed over-limit packet produces
+`DatagramReceive::Oversized`, leaves caller output unchanged and reports a size
+**lower bound**. On Windows, a Winsock truncation error loses source information
+through `std`, so that outcome explicitly reports `source: None`. Pending and
+error outcomes also preserve caller output; the next datagram remains separate.
+
+Configuration admits at most 32 distinct receive group/interface pairs, rejects
+family mismatches/duplicates and requires wildcard binds for multicast reception.
+IPv6 memberships require a nonzero interface index; outgoing multicast chooses
+an explicit configured index or a consistent destination scope. IPv6 sockets are
+IPv6-only. IPv4 interface zero explicitly delegates routing/interface selection
+to the OS. Reuse is opt-in and remains OS-specific; it does not enable reuse-port
+load balancing. Linux multicast-all delivery is disabled so globally joined groups
+cannot bypass this socket's memberships on shared ports. The bound port and
+memberships select delivery; the host must still validate venue/channel identity
+and source policy. UDP source addresses are not authenticated.
+
+Bind publishes only after all options and joins succeed. Failures release the
+candidate socket and prior memberships while preserving the supplied config;
+already emitted join/leave network messages cannot be rolled back. Admission
+cancellation/expiry preserves a bound backend; fatal I/O and unexpected short sends
+release it and mark failure. Explicit close/drop releases all memberships without
+hidden reconnects, background threads or retry queues. A successful send means
+local OS acceptance, without delivery acknowledgement. UDP loss, duplication,
+reordering, kernel buffer accounting and protocol recovery remain host concerns.
+
+Native Linux evidence covers IPv4/IPv6 unicast (including zero and 65,507-byte
+payloads), multicast loopback/shared-port group isolation, membership rollback,
+IPv6 membership join, admission failure and terminal cleanup. IPv6 multicast
+traffic and Windows/macOS behavior require their respective environment evidence.
+See the [Rust UDP documentation](https://doc.rust-lang.org/std/net/struct.UdpSocket.html)
+and [Winsock recvfrom contract](https://learn.microsoft.com/en-us/windows/win32/api/winsock/nf-winsock-recvfrom)
+for the platform receive/truncation semantics used here. HTTP/HTTPS is the
+remaining T02 backend; this change alone does not complete that package.
 
 ## Core API
 
