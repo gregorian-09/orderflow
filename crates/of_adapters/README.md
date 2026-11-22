@@ -4831,6 +4831,60 @@ books; only successful reset discards retained data and invalidates old plans.
 This component owns retention/application, while sockets, recovery scheduling,
 wire-snapshot ingestion and normalized runtime events remain separate contracts.
 
+## Bounded HTTP snapshot fetching
+
+`transport::HttpTransport` executes one owned HTTP/1.0/1.1 request against an
+explicitly resolved peer. HTTPS uses `HttpEndpoint::https` and the existing
+`transport-tls` opt-in; the TLS verification name also determines the HTTP Host.
+Certificate and hostname verification remain enabled, with optional explicit
+roots/client identity supplied through `TransportTlsConfig`.
+
+```rust
+use of_adapters::transport::{HttpEndpoint, HttpLimits, HttpMethod, HttpRequest,
+    HttpTransport, TransportCancellation, TransportControl};
+use std::time::Duration;
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+let endpoint = HttpEndpoint::http("127.0.0.1:8080".parse()?, "localhost", 8080)?;
+let mut request = HttpRequest::new(HttpMethod::Get, "/snapshot?symbol=ABC")?;
+request.add_header("Accept", b"application/json")?;
+let limits = HttpLimits::new(16 * 1024, 128, 1024 * 1024, 2 * 1024 * 1024)?;
+let control = TransportControl::new(Duration::from_secs(5),
+    TransportCancellation::default())?;
+// Execute when the host has started its snapshot service:
+// let response = HttpTransport.execute(&endpoint, &request, limits, &control)?;
+// assert_eq!(response.status(), 200);
+# let _ = (endpoint, request, limits, control, HttpTransport);
+# Ok(())
+# }
+```
+
+The same absolute deadline/cancellation covers connection, verified TLS handshake,
+request writes and response parsing. Counts bound aggregate metadata (interim
+heads, final headers, chunk extensions and trailers), fields, request/response
+content and incoming HTTP plaintext. At most eight interim responses are accepted.
+Wire lookahead consumes at most one byte beyond its cap to distinguish EOF from
+excess input. Status codes, including redirects and errors, are returned as data.
+Only complete bounded responses are published; rejected request mutations preserve
+prior content. Confirmed-write counters do not establish remote rollback or safe
+retry. Debug/errors redact targets, origins, fields, credentials and content.
+
+Framing follows [RFC 9112](https://www.rfc-editor.org/rfc/rfc9112.html) and
+[HTTP semantics](https://www.rfc-editor.org/rfc/rfc9110.html): strict CRLF,
+validated length (identical duplicate decimal values permitted), chunk extensions
+and separate validated trailers, interim responses and HEAD/204/304 semantics.
+Conflicting length/transfer framing, prohibited trailers and unsupported codings
+fail closed. Plain HTTP also accepts close-delimited bodies. HTTPS content must
+have Content-Length or chunked framing, because portable native TLS does not
+expose proof of authenticated EOF; close-delimited HTTPS is rejected even after
+a clean shutdown. Bodyless HTTPS responses do not require content framing.
+
+Requests use origin-form targets, controlled Host/length/connection/encoding
+fields and owned bounded content. The executor requests identity content encoding
+and does not decompress, follow redirects, retry, pool, upgrade protocols, inspect
+proxy environment variables or resolve DNS. Each outcome releases its connection.
+Hosts own endpoint authorization, credential selection, status/schema validation
+and recovery scheduling; venue-specific snapshot integration remains separate.
+
 ## Adapter Authoring Checklist
 
 - normalize every provider event into `BookUpdate` or `TradePrint`

@@ -145,7 +145,6 @@ impl TransportControl {
             .ok_or_else(|| TransportError::new(TransportErrorKind::TimedOut))
     }
 
-    #[cfg(feature = "transport-tls")]
     pub(super) fn wait(&self) -> Result<(), TransportError> {
         std::thread::sleep(self.remaining()?.min(Duration::from_millis(1)));
         self.remaining().map(|_| ())

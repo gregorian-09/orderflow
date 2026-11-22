@@ -188,20 +188,7 @@ impl StreamTransport {
         tls: Option<&TransportTlsConfig>,
         control: &TransportControl,
     ) -> Result<Self, TransportError> {
-        let effective_ip = match peer.ip() {
-            std::net::IpAddr::V6(ip) => ip
-                .to_ipv4_mapped()
-                .map(std::net::IpAddr::V4)
-                .unwrap_or(peer.ip()),
-            ip => ip,
-        };
-        if peer.port() == 0
-            || effective_ip.is_unspecified()
-            || effective_ip.is_multicast()
-            || matches!(effective_ip, std::net::IpAddr::V4(ip) if ip.is_broadcast())
-        {
-            return Err(TransportError::new(TransportErrorKind::InvalidInput));
-        }
+        validate_peer(peer)?;
         control.remaining()?;
         #[cfg(not(feature = "transport-tls"))]
         if tls.is_some() {
@@ -320,8 +307,26 @@ impl StreamTransport {
         output: &mut [u8],
         control: &TransportControl,
     ) -> Result<StreamReceive, TransportError> {
+        self.try_receive_max(output, self.limits.receive, control)
+    }
+
+    /// Attempts a read of at most `maximum` bytes using the owned receive scratch.
+    /// This lets framed consumers honor remaining byte budgets without overreading
+    /// a full configured chunk. Outcomes preserve the same output/state guarantees
+    /// as `try_receive`; only successful data is copied.
+    ///
+    /// # Errors
+    /// Rejects zero or over-configured maxima, output smaller than the maximum,
+    /// terminal state, cancellation or timeout before reading. Fatal I/O fails the
+    /// connection. All errors preserve caller output.
+    pub fn try_receive_max(
+        &mut self,
+        output: &mut [u8],
+        maximum: usize,
+        control: &TransportControl,
+    ) -> Result<StreamReceive, TransportError> {
         self.open()?;
-        if output.len() < self.limits.receive {
+        if maximum == 0 || maximum > self.limits.receive || output.len() < maximum {
             return Err(TransportError::new(TransportErrorKind::InvalidInput));
         }
         control.remaining()?;
@@ -332,7 +337,7 @@ impl StreamTransport {
             .socket
             .as_mut()
             .expect("open socket")
-            .read(&mut self.receive)
+            .read(&mut self.receive[..maximum])
         {
             Ok(0) => {
                 self.eof = true;
@@ -384,6 +389,24 @@ impl StreamTransport {
         self.socket = None;
         self.state = StreamState::Failed;
     }
+}
+
+pub(super) fn validate_peer(peer: SocketAddr) -> Result<(), TransportError> {
+    let effective_ip = match peer.ip() {
+        std::net::IpAddr::V6(ip) => ip
+            .to_ipv4_mapped()
+            .map(std::net::IpAddr::V4)
+            .unwrap_or(peer.ip()),
+        ip => ip,
+    };
+    if peer.port() == 0
+        || effective_ip.is_unspecified()
+        || effective_ip.is_multicast()
+        || matches!(effective_ip, std::net::IpAddr::V4(ip) if ip.is_broadcast())
+    {
+        return Err(TransportError::new(TransportErrorKind::InvalidInput));
+    }
+    Ok(())
 }
 
 #[cfg(feature = "transport-tls")]

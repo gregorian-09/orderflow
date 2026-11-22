@@ -9,11 +9,16 @@
 mod control;
 mod datagram;
 mod datagram_config;
+mod http;
 mod stream;
 mod tls;
 
 pub use control::{TransportCancellation, TransportControl, TransportError, TransportErrorKind};
 pub use datagram::{DatagramReceive, DatagramSend, DatagramState, DatagramTransport};
 pub use datagram_config::{DatagramConfig, MulticastMembership};
+pub use http::{
+    HttpEndpoint, HttpError, HttpErrorKind, HttpHeader, HttpLimits, HttpMethod, HttpRequest,
+    HttpResponse, HttpTransport,
+};
 pub use stream::{StreamLimits, StreamReceive, StreamSend, StreamState, StreamTransport};
 pub use tls::TransportTlsConfig;

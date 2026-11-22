@@ -145,6 +145,50 @@ fn half_close_preserves_write_direction() {
 }
 
 #[test]
+fn framed_consumer_receive_maximum_preserves_unread_bytes_and_rejected_output() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let peer = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        socket.write_all(b"abcdef").unwrap();
+    });
+    let control = control();
+    let mut stream = StreamTransport::connect(peer, limits(), None, &control).unwrap();
+    let mut output = [42; 4];
+    for maximum in [0, 5, 33] {
+        assert_eq!(
+            stream
+                .try_receive_max(&mut output, maximum, &control)
+                .unwrap_err()
+                .kind(),
+            TransportErrorKind::InvalidInput
+        );
+        assert_eq!(output, [42; 4]);
+        assert_eq!(stream.state(), StreamState::Open);
+    }
+    for expected in [b"ab", b"cd", b"ef"] {
+        let mut received = Vec::new();
+        while received.len() < expected.len() {
+            output.fill(42);
+            match stream
+                .try_receive_max(&mut output, 2 - received.len(), &control)
+                .unwrap()
+            {
+                StreamReceive::Data(count) => {
+                    assert!(count <= 2 - received.len());
+                    received.extend_from_slice(&output[..count]);
+                    assert!(output[count..].iter().all(|byte| *byte == 42));
+                }
+                StreamReceive::Pending => thread::yield_now(),
+                StreamReceive::Eof => panic!("receive consumed bytes beyond the requested bound"),
+            }
+        }
+        assert_eq!(received, expected);
+    }
+    server.join().unwrap();
+}
+
+#[test]
 fn receive_admission_cancellation_preserves_queue_but_send_cancellation_is_terminal() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let mut stream =

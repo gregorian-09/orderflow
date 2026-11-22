@@ -6,16 +6,24 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added bounded single-request HTTP/HTTPS snapshot transport with resolved peers,
+  verified TLS/Host identity, shared deadlines/cancellation, strict length/chunked
+  framing, interim/bodyless semantics, separate trailers and redacted failures.
+  Complete responses publish atomically; request mutators preserve prior state on
+  rejection. HTTPS rejects close-delimited content because portable native TLS
+  cannot prove authenticated EOF. Plain HTTP supports close-delimited responses.
+  No automatic redirects, retries, proxy lookup or decompression are performed.
+  This completes the reusable backend boundary of T02; venue services stay separate.
 - Added reusable UDP/multicast sockets under `of_adapters::transport`, with
   validated bounded IPv4/IPv6 memberships and outgoing interfaces, pre-bind address
   reuse, explicit nonblocking lifecycle and consumed-oversize outcomes. Candidate
   join failures release prior joins and sockets; Linux multicast-all is disabled
-  to isolate groups sharing a port. T02 still requires the HTTP/HTTPS backend.
+  to isolate groups sharing a port.
 - Added reusable bounded TCP/verified TLS streams under `of_adapters::transport`,
   with explicit `transport-tls` opt-in, resolved endpoints, shared monotonic
   deadlines/cancellation, stable owned partial-send buffers, preserved receive
   output on non-data outcomes, half-close handling and redacted diagnostics.
-  This delivers the stream portion of T02; UDP/multicast and HTTP remain open.
+  This delivers the stream portion of T02.
 - Added owned bounded CME post-gap packet retention and atomic multi-instrument
   snapshot/replay (M10). Complete packets preserve first/observed A/B provenance;
   overflow and conflicting retained copies fail closed without losing prior data.
