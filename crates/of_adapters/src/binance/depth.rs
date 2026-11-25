@@ -48,6 +48,8 @@ pub enum BinanceDepthError {
     EventCapacity,
     /// The millisecond event timestamp overflows nanoseconds.
     TimestampOverflow,
+    /// Snapshot recovery replay exceeds 8192 messages or 64 MiB of aggregate JSON.
+    ReplayCapacity,
 }
 
 impl fmt::Display for BinanceDepthError {
@@ -69,6 +71,7 @@ impl fmt::Display for BinanceDepthError {
             Self::StaleSnapshot => "depth snapshot precedes accepted state",
             Self::EventCapacity => "depth batch exceeds the pending-event budget",
             Self::TimestampOverflow => "depth timestamp overflows nanoseconds",
+            Self::ReplayCapacity => "depth recovery replay count or byte budget exceeded",
         };
         write!(f, "Binance Spot {reason}")
     }

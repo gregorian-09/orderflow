@@ -4885,6 +4885,23 @@ proxy environment variables or resolve DNS. Each outcome releases its connection
 Hosts own endpoint authorization, credential selection, status/schema validation
 and recovery scheduling; venue-specific snapshot integration remains separate.
 
+## Atomic Binance snapshot replay
+
+In opt-in reconciled mode, `BinanceAdapter::install_depth_snapshot_with_replay`
+validates a supplied REST snapshot and borrowed `BinanceDepthReplayMessage` input
+in receive order, then publishes only one final price-rank projection. Every
+newer range must bridge the next required ID; covered messages are still fully
+validated. At least one bridging increment is required. A valid snapshot without
+one returns `false` and publishes nothing, allowing a retry with more input.
+
+Late replay/queue failures preserve the previously accepted book, readiness,
+sequence and pending events. Payloads retain original receive timestamps. Count
+and aggregate JSON caps bound each transaction (8192 messages and 64 MiB, also
+subject to per-payload configured limits). The existing separate snapshot/install
+API keeps its behavior. This primitive supports W04 recovery orchestration; HTTP
+fetching, owned incremental retention and automatic scheduling remain separate work.
+The method's rustdoc example runs without external network access.
+
 ## Composable venue SDK
 
 `of_adapters::sdk::AdapterBuilder` combines an open transport and an

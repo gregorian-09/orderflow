@@ -7,6 +7,9 @@ use of_core::{BookLevel, BookSnapshot};
 use super::depth::{self, Delta, DepthBook};
 use super::*;
 
+mod replay;
+pub use replay::BinanceDepthReplayMessage;
+
 #[derive(Debug)]
 pub(super) struct ReconciledDepth {
     level_capacity: usize,

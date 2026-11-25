@@ -6,6 +6,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added bounded atomic Binance snapshot-plus-replay installation. Full candidate
+  validation and final output admission precede publication; a missing bridge
+  publishes nothing, and late replay/queue failures preserve prior book, readiness
+  and events for retry. This is a W04 prerequisite; fetching, retention and service
+  scheduling remain open. Existing supplied-snapshot behavior is preserved.
 - Added a typed composable adapter SDK (T01), joining reusable TCP/TLS or UDP
   transports and independent venue processor state into the existing runtime
   adapter contract. Checked preallocated command/event sinks, bounded subscriptions,
