@@ -6,6 +6,13 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Added a typed composable adapter SDK (T01), joining reusable TCP/TLS or UDP
+  transports and independent venue processor state into the existing runtime
+  adapter contract. Checked preallocated command/event sinks, bounded subscriptions,
+  explicit cancellation/deadlines and atomic local publication fail closed on
+  admitted errors. Late unsubscribed/depth-excluded events are filtered after
+  processing for sequence continuity. Synthetic custom-venue journeys exercise
+  actual TCP/TLS/UDP and runtime analytics without extending legacy provider enums.
 - Added bounded single-request HTTP/HTTPS snapshot transport with resolved peers,
   verified TLS/Host identity, shared deadlines/cancellation, strict length/chunked
   framing, interim/bodyless semantics, separate trailers and redacted failures.

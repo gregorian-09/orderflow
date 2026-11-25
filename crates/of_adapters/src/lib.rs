@@ -100,6 +100,8 @@ mod sbe;
 mod sbe_group;
 #[path = "sbe_variable.rs"]
 mod sbe_variable;
+/// Typed composition of bounded transport and venue protocol policy.
+pub mod sdk;
 #[path = "sequence.rs"]
 mod sequence;
 #[cfg(feature = "soupbintcp")]

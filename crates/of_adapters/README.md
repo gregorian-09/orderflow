@@ -4885,6 +4885,50 @@ proxy environment variables or resolve DNS. Each outcome releases its connection
 Hosts own endpoint authorization, credential selection, status/schema validation
 and recovery scheduling; venue-specific snapshot integration remains separate.
 
+## Composable venue SDK
+
+`of_adapters::sdk::AdapterBuilder` combines an open transport and an
+`AdapterProcessor` into `ComposedAdapter`, which implements the existing
+`MarketDataAdapter` contract and can be passed directly to `of_runtime::Engine`.
+`StreamTransport` (TCP or verified TLS) and `DatagramTransport` (unicast/multicast)
+implement `AdapterTransport`; custom deterministic or host transports can implement
+that extension trait. Opening, endpoint resolution and any subsequent replacement
+are explicit host operations. Legacy provider enums and factory calls stay valid.
+
+A processor owns its venue's framer, codec, session/profile and recovery composition.
+It receives borrowed stream chunks or complete datagrams with source provenance,
+and idle ticks when no input is available. It stages commands through
+`AdapterCommands` and normalized output through `AdapterEvents`. Both sinks enforce
+preallocated count/byte budgets; ignored sink errors still reject the operation.
+The SDK bounds subscriptions and identifiers, filters unsubscribed/late events and
+book levels beyond requested depth, and uses static dispatch and sorted subscription
+lookup. Caller output is reserved before input consumption. Schema, source/channel
+validation, scaling, sequence/recovery readiness and plugin-private storage/work
+bounds belong to the selected processor.
+
+The SDK holds two processor snapshots. Clone must create independent logical state;
+`clone_from` should reuse bounded storage. Callbacks must avoid external side effects
+and perform network commands only through the staged sink. Only accepted callback,
+effect checks and completed command writes publish state/subscriptions/events.
+Preflight failures preserve active state; admitted errors close I/O while preserving
+last published state and caller event contents. Input consumption and earlier remote
+writes cannot be undone. A new session generation requires explicit reconstruction.
+Panics are not caught, and plugin allocations/side effects cannot be made transactional
+by the SDK. Diagnostics redact transport, processor and effect payloads.
+
+The legacy trait methods use a validated per-operation timeout. Typed `*_with`
+methods accept a shared absolute `TransportControl`, allowing host cancellation and
+a deadline spanning multiple operations. Health and operational status expose SDK
+lifecycle, truthful host-selected mode, subscriptions and bounded publication capacity.
+
+A [synthetic venue processor](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/tests/support/sdk_venue.rs)
+composes the existing length-prefix framer, a checked fixed-layout codec, explicit
+symbol/side mapping and sequence policy. The same processor is tested over TCP,
+verified TLS and UDP, including malformed/sequence-gap rollback and delayed input
+after unsubscribe. A runtime integration test traces real TCP input into analytics.
+The fixture is a local schema, not an exchange-certified adapter. The builder's
+rustdoc example shows typed assembly without requiring network access in doctests.
+
 ## Adapter Authoring Checklist
 
 - normalize every provider event into `BookUpdate` or `TradePrint`
