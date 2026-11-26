@@ -15,6 +15,7 @@ categories = ["finance", "algorithms"]
 
 [package.metadata.docs.rs]
 all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
 tickbar = { version = "0.1.0", optional = true, default-features = false }
@@ -22,3 +23,7 @@ tickbar = { version = "0.1.0", optional = true, default-features = false }
 [features]
 default = []
 tickbar = ["dep:tickbar"]
+
+[[test]]
+name = "accumulator_state"
+path = "tests/persistence/accumulator_state.rs"

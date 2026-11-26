@@ -1,4 +1,10 @@
 use super::*;
+#[path = "checkpoint/mod.rs"]
+mod checkpoint;
+pub use checkpoint::{
+    AnalyticsAccumulatorState, AnalyticsStateError, AnalyticsStateLimits,
+    ANALYTICS_STATE_SCHEMA_VERSION,
+};
 
 /// In-memory accumulator that updates analytics state from normalized trades.
 #[derive(Default)]
@@ -13,6 +19,10 @@ pub struct AnalyticsAccumulator {
     tick_aggregator: Option<tickbar::TickAggregator>,
     #[cfg(feature = "tickbar")]
     tick_interval_ns: i64,
+    #[cfg(feature = "tickbar")]
+    tickbar_retention: Option<checkpoint::TickbarRetention>,
+    #[cfg(feature = "tickbar")]
+    tickbar_has_ticks: bool,
 }
 
 impl std::fmt::Debug for AnalyticsAccumulator {
@@ -80,7 +90,25 @@ impl AnalyticsAccumulator {
                 trade.price as f64,
                 trade.size as f64,
             );
-            let _ = agg.push_tick(tick);
+            if agg.push_tick(tick).is_ok() {
+                self.tickbar_has_ticks = true;
+                if let Some(retained) = &mut self.tickbar_retention {
+                    if retained.valid {
+                        if retained.ticks.len() == retained.limit
+                            || retained.ticks.try_reserve_exact(1).is_err()
+                        {
+                            retained.valid = false;
+                            retained.ticks.clear();
+                        } else {
+                            retained.ticks.push(RecentTradeSample {
+                                price: trade.price,
+                                size: trade.size,
+                                ts_exchange_ns: trade.ts_exchange_ns,
+                            });
+                        }
+                    }
+                }
+            }
         }
         self.recompute_profile_levels();
     }
@@ -237,6 +265,11 @@ impl AnalyticsAccumulator {
             .build()
             .ok();
 
+        self.tickbar_has_ticks = false;
+        if let Some(retained) = &mut self.tickbar_retention {
+            retained.ticks.clear();
+            retained.valid = true;
+        }
         if bars.is_empty() {
             None
         } else {
@@ -249,6 +282,8 @@ impl AnalyticsAccumulator {
     pub fn reset_tickbar(&mut self) {
         self.tick_aggregator = None;
         self.tick_interval_ns = 0;
+        self.tickbar_has_ticks = false;
+        self.tickbar_retention = None;
     }
 
     fn recompute_profile_levels(&mut self) {

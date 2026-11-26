@@ -61,6 +61,9 @@ Public types:
 - [`DataQualityFlags`]
 - [`CompletedBar`]
 - [`AnalyticsAccumulator`]
+- [`AnalyticsAccumulatorState`]
+- [`AnalyticsStateLimits`]
+- [`AnalyticsStateError`]
 
 Public `DataQualityFlags` methods:
 
@@ -78,6 +81,10 @@ Public `DataQualityFlags` methods:
 Public `AnalyticsAccumulator` methods:
 
 - [`AnalyticsAccumulator::on_trade`]
+- [`AnalyticsAccumulator::capture_state`]
+- [`AnalyticsAccumulator::from_state`]
+- [`AnalyticsAccumulator::try_on_trade_checkpointed`]
+- [`AnalyticsAccumulator::enable_tickbar_state_retention`] (requires `tickbar` feature)
 - [`AnalyticsAccumulator::reset_session_delta`]
 - [`AnalyticsAccumulator::reset_session`]
 - [`AnalyticsAccumulator::snapshot`]
@@ -369,3 +376,50 @@ Related files are grouped by responsibility:
 - `src/domain/`: `domain`.
 - `src/support/`: `support`.
 - `src/testing/`: `tests`.
+
+## Native accumulator state checkpoints
+
+`AnalyticsAccumulator::capture_state` copies native analytics, the complete
+price-volume profile, session turnover/candle counters and bounded rolling-trade
+history. `AnalyticsAccumulatorState::to_bytes` writes deterministic schema-one
+little-endian bytes. Decoding checks schema, framing, counts, sorted unique
+profile prices, history/candle counts and immediate-query arithmetic before restoration.
+Nonnegative volume and native candle/history invariants are required; invalid
+legacy state is rejected without changing the original accumulator. State is opaque;
+`AnalyticsAccumulator::from_state` builds an independent candidate, preserving
+an existing accumulator on every returned error.
+
+```rust
+use of_core::{AnalyticsAccumulator, AnalyticsAccumulatorState, AnalyticsStateLimits};
+let limits = AnalyticsStateLimits::new(1024, 4096)?;
+let original = AnalyticsAccumulator::default();
+let bytes = original.capture_state(limits)?.to_bytes()?;
+let state = AnalyticsAccumulatorState::from_bytes(&bytes, limits)?;
+let restored = AnalyticsAccumulator::from_state(&state, limits)?;
+assert_eq!(original.derived_snapshot(), restored.derived_snapshot());
+# Ok::<(), of_core::AnalyticsStateError>(())
+```
+
+With `tickbar`, enable `enable_tickbar_state_retention` before the aggregator
+accepts ticks and ingest with `try_on_trade_checkpointed`. The opt-in journal
+reserves its configured tick bound on the control plane. Guarded retention
+failure precedes native mutation. Ordinary `on_trade` retains its existing
+behavior; if it outgrows the journal, later capture explicitly fails rather than
+saving a partial aggregator. Bar queries clear the consumed journal when they
+replace the aggregator. Out-of-order ticks ignored by tickbar still update native
+analytics, matching the existing ingestion contract.
+
+Tickbar restoration replays accepted ticks, including completed and pending bars,
+without draining the original. Empty leading windows are skipped by selecting a
+whole-second offset that is also an exact interval multiple; this preserves the
+original zero-anchored bar grid and supports epoch timestamps. Work is limited to
+1,048,576 window advances after that offset as well as the configured tick count.
+Timestamps/intervals outside the representable offset or replay work budget
+return an error. Builds without tickbar can decode an active tickbar payload but
+reject its restoration explicitly. Default ingestion creates no checkpoint
+journal. Existing arithmetic/panic behavior of native ingestion remains unchanged.
+
+This payload contains no authentication, checksum, runtime book state, signal
+state or WAL anchor. Durable stores and runtime recovery must validate those
+separately before consuming a candidate. Native state serialization is a
+prerequisite for runtime restoration, not a complete runtime checkpoint workflow.

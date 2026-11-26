@@ -7,6 +7,13 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Added
 
+- Added versioned, bounded native accumulator state capture/restore with exact
+  profile, turnover, candle and rolling-history continuation. Optional tickbar
+  retention preserves completed/pending bars without draining the original;
+  guarded ingestion rejects retention overflow before mutation. Restore skips
+  empty leading windows on the original bar grid and caps replay work. This is
+  an R13 prerequisite; full runtime books/signals/WAL restoration remains open.
+
 - Added opt-in scoped readiness enforcement shared by runtime signals and OMS/
   execution. Exact profile identities, fresh metadata/permission attestations and
   recovery epochs gate signal callbacks, cached signal publication and stamped
