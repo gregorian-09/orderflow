@@ -104,6 +104,15 @@ impl PayloadQueue {
         })
     }
 
+    pub(super) fn iter(&self) -> impl Iterator<Item = (u64, &[u8])> {
+        self.records[self.cursor..].iter().map(|record| {
+            (
+                record.sequence,
+                &self.bytes[record.offset..record.offset + record.length],
+            )
+        })
+    }
+
     // Release only after the coordinator applied or discarded this exact front.
     pub(super) fn release_front(&mut self) {
         debug_assert!(self.cursor < self.records.len());

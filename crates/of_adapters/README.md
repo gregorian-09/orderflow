@@ -3,6 +3,18 @@
 `of_adapters` defines the provider boundary between venue-specific feeds and the normalized Orderflow runtime.
 It standardizes lifecycle, subscription, polling, and health reporting while keeping provider protocol details isolated.
 
+## Atomic Nasdaq snapshot replay
+
+With `nasdaq_itch`, `ItchBufferedOrderBookRecovery::install_snapshot_replay`
+validates a sealed GLIMPSE snapshot and the entire retained replay in a second
+preallocated `ItchOrderBookRecovery`. Success swaps the complete live book into
+the owner and releases its queue. A late sequence, capacity, or order error
+preserves the destination book, readiness, sequence, and retained payloads.
+Scratch must match the owner’s domain, order capacity, and message limit; its
+contents are disposable and can be reused after failure. The method performs no
+allocation or socket I/O. Session provenance, metadata, deadlines, cancellation,
+and recovery-service ownership remain separate responsibilities under N14.
+
 ## Source organization
 
 Related implementations live under these umbrella directories in `src/`:

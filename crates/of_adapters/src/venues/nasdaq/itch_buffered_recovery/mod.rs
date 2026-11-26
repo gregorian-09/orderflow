@@ -10,6 +10,7 @@ use crate::{
 };
 
 mod storage;
+mod transaction;
 use storage::PayloadQueue;
 
 /// Failure during bounded ITCH capture or replay.
@@ -20,6 +21,9 @@ pub enum ItchBufferedRecoveryError {
     ZeroCapacity,
     /// The payload or descriptor reservation could not be allocated.
     BufferAllocationFailed,
+    /// Replay scratch must have the same sequence domain, order capacity, and
+    /// retained-message limit as the destination coordinator.
+    IncompatibleReplayScratch,
     /// One more retained message would exceed the count budget.
     MessageCapacityExceeded {
         /// Configured maximum retained message count.
@@ -65,6 +69,7 @@ impl fmt::Display for ItchBufferedRecoveryError {
         match self {
             Self::ZeroCapacity => f.write_str("ITCH capture capacities must be nonzero"),
             Self::BufferAllocationFailed => f.write_str("ITCH capture buffer reservation failed"),
+            Self::IncompatibleReplayScratch => f.write_str("ITCH atomic replay scratch configuration differs from destination"),
             Self::MessageCapacityExceeded { capacity } => write!(f, "ITCH capture exceeds {capacity} messages"),
             Self::ByteCapacityExceeded { capacity, retained, incoming } => write!(f, "ITCH capture byte limit {capacity} exceeded: retained={retained}, incoming={incoming}"),
             Self::Decode(error) => write!(f, "ITCH capture decode failed: {error}"),

@@ -191,6 +191,15 @@ No external certification was performed.
 
 ### Open Nasdaq integration
 
+N14 now has an allocation-free atomic GLIMPSE snapshot/replay transaction in
+[`transaction.rs`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/nasdaq/itch_buffered_recovery/transaction.rs).
+Caller-owned matching scratch holds every tentative mutation. Late replay gaps,
+order errors, capacity failures, invalid snapshots, and incompatible scratch
+preserve the destination and its entire retained queue. Integration evidence is
+[`itch_atomic_replay.rs`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/tests/venues/nasdaq/itch_atomic_replay.rs).
+This prerequisite does not complete N14: configured service I/O, scheduling,
+cancellation, reconnect, and session provenance remain required.
+
 | ID | Capability | Status | Source / test evidence | Completion boundary or missing acceptance |
 | --- | --- | --- | --- | --- |
 | N14 | Nasdaq retransmission/GLIMPSE service orchestration | Partial | [moldupd64.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/protocols/moldupd64.rs), [itch_glimpse_snapshot.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/nasdaq/itch_glimpse_snapshot.rs), [itch_buffered_recovery.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/nasdaq/itch_buffered_recovery/mod.rs) | Compose configured live/recovery sessions, request transmission, bounded retention, deadline scheduling/cancellation, reconnect and replay into one tested service lifecycle. Owned recovery primitives alone do not finish the client. |

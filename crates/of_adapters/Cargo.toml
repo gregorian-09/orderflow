@@ -163,3 +163,7 @@ path = "tests/capture/websocket_session_capture.rs"
 [[test]]
 name = "websocket_session_replay"
 path = "tests/capture/websocket_session_replay.rs"
+
+[[test]]
+name = "itch_atomic_replay"
+path = "tests/venues/nasdaq/itch_atomic_replay.rs"

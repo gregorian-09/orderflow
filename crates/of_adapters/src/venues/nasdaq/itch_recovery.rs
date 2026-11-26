@@ -374,6 +374,12 @@ impl ItchOrderBookRecovery {
         self.recovery.fail();
     }
 
+    // Transaction scratch copies only scalar progress. Its book is replaced by
+    // snapshot admission before any retained incremental can be replayed.
+    pub(crate) fn stage_recovery_from(&mut self, source: &Self) {
+        self.recovery = source.recovery;
+    }
+
     /// Clears the book and returns the coordinator to the snapshot barrier.
     pub fn reset(&mut self) {
         self.recovery.reset();

@@ -6,6 +6,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+
+- Added atomic Nasdaq GLIMPSE snapshot plus complete retained replay using
+  caller-owned preallocated scratch. Late replay failures preserve the original
+  book, readiness, sequence, and queue; successful commits publish only the
+  complete live result. Existing stepwise replay remains available. This is an
+  N14 prerequisite; network recovery-service orchestration remains incomplete.
 - Completed W04 with an opt-in Binance REST snapshot/bootstrap and live gap-recovery
   adapter: one bounded HTTP/HTTPS worker, owned capture, first-range stale guards,
   automatic retry/replay, generation revocation and symbol-scoped failure/readiness.
