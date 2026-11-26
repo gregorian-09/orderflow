@@ -3,6 +3,45 @@
 `of_adapters` defines the provider boundary between venue-specific feeds and the normalized Orderflow runtime.
 It standardizes lifecycle, subscription, polling, and health reporting while keeping provider protocol details isolated.
 
+## Nasdaq live and recovery service
+
+With `nasdaq_itch`, `ItchRecoveryService` owns configured MoldUDP64 live and
+retransmission sockets plus a SoupBinTCP GLIMPSE client. It buffers/reorders
+bounded payloads, requests missing ranges, falls back to GLIMPSE, retries under
+one original deadline, and atomically publishes complete snapshot/replay books.
+Cancellation and terminal errors revoke readiness and release sockets. Explicit
+restart retains the accepted minimum anchor and known stream high-water mark.
+Enable `transport-tls` for verified GLIMPSE TLS. Call `poll()` regularly to drive
+I/O, idle deadlines, and scheduled retries; connect attempts are synchronously
+bounded. Book continuity does not establish metadata readiness or permission.
+See the [service runbook](https://github.com/gregorian-09/orderflow/blob/main/docs/ops/nasdaq-recovery-service.md).
+
+```no_run
+# #[cfg(feature = "nasdaq_itch")]
+# fn example() -> Result<(), Box<dyn std::error::Error>> {
+use of_adapters::{ItchGlimpseEndpoint, ItchRecoveryService, ItchServiceConfig,
+    ItchServiceLimits, transport::{DatagramConfig, TransportCancellation}};
+let config = ItchServiceConfig::new(
+    DatagramConfig::new("127.0.0.1:0".parse()?, 8192)?,
+    "127.0.0.1:30001".parse()?,
+    DatagramConfig::new("127.0.0.1:0".parse()?, 8192)?,
+    "127.0.0.1:30002".parse()?,
+    ItchGlimpseEndpoint::new("127.0.0.1:30003".parse()?, *b"SESSION001",
+        b"reader", b"password", None)?,
+    ItchServiceLimits::new(1024, 4096, 1_048_576)?,
+)?;
+let cancellation = TransportCancellation::default();
+let mut service = ItchRecoveryService::connect(config, cancellation.clone())?;
+let status = service.poll()?;
+if let Some(book) = service.book() {
+    println!("{} displayed orders through {:?}", book.len(), status.last_sequence);
+}
+cancellation.cancel();
+service.close();
+# Ok(())
+# }
+```
+
 ## Atomic Nasdaq snapshot replay
 
 With `nasdaq_itch`, `ItchBufferedOrderBookRecovery::install_snapshot_replay`
@@ -13,7 +52,7 @@ preserves the destination book, readiness, sequence, and retained payloads.
 Scratch must match the owner’s domain, order capacity, and message limit; its
 contents are disposable and can be reused after failure. The method performs no
 allocation or socket I/O. Session provenance, metadata, deadlines, cancellation,
-and recovery-service ownership remain separate responsibilities under N14.
+and service orchestration remain the responsibility of the service owner.
 
 ## Source organization
 

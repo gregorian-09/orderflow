@@ -7,6 +7,13 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Added
 
+- Added `ItchRecoveryService` (N14), owning configured MoldUDP64 live/recovery
+  sockets and a SoupBinTCP GLIMPSE client with bounded retention/reordering,
+  retransmission scheduling, snapshot fallback/retries, original recovery
+  deadlines, cancellation, verified optional TLS, and atomic book publication.
+  Explicit restart retains prior accepted/observed sequence boundaries. Existing
+  factories, protocol owners, default features, and C/binding APIs are preserved.
+
 - Added atomic Nasdaq GLIMPSE snapshot plus complete retained replay using
   caller-owned preallocated scratch. Late replay failures preserve the original
   book, readiness, sequence, and queue; successful commits publish only the

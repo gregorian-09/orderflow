@@ -44,14 +44,14 @@ plan in `new_features.md`.
 
 | Status | Work packages |
 | --- | ---: |
-| Complete within its stated component boundary | 59 |
-| Partial: implemented foundation with named missing work | 15 |
+| Complete within its stated component boundary | 60 |
+| Partial: implemented foundation with named missing work | 14 |
 | Not started in the audited surfaces | 0 |
 | External maturity gates | 2 |
 | Deferred expansion | 6 |
 | **Total inventoried** | **82** |
 
-**15 implementation work packages remain** (15 partial + 0 not started).
+**14 implementation work packages remain** (14 partial + 0 not started).
 There are also 2 external maturity gates and 6 deferred expansion packages.
 These are planning units with explicit acceptance boundaries, not estimates of
 atomic commits or equal-sized features. No production-readiness percentage is
@@ -197,12 +197,23 @@ Caller-owned matching scratch holds every tentative mutation. Late replay gaps,
 order errors, capacity failures, invalid snapshots, and incompatible scratch
 preserve the destination and its entire retained queue. Integration evidence is
 [`itch_atomic_replay.rs`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/tests/venues/nasdaq/itch_atomic_replay.rs).
-This prerequisite does not complete N14: configured service I/O, scheduling,
-cancellation, reconnect, and session provenance remain required.
+N14 now composes this transaction with owned live/retransmission UDP and
+GLIMPSE SoupBinTCP service I/O. Its configured lifecycle is documented in
+[Nasdaq live and recovery service](nasdaq-recovery-service.md). Twenty-five
+native service journeys pass, including verified TLS and wrong-host rejection;
+the same journeys pass under ASan/LeakSanitizer. Three independent retained-
+buffer tests pass under Miri. Adapter/runtime/C ABI all-feature and no-default
+regressions pass (717/431 tests, 14 existing ignored doctests each); updated
+adapter doctests pass separately (54 tests, 14 ignored). Strict Clippy with
+all features and Nasdaq without TLS, rustdoc warnings denied, documentation
+coverage, generated references, and 103 C ABI export/manifest checks also pass.
+Public API review confirms additive types/methods, unchanged feature defaults,
+no new dependencies, and no C/binding or existing public-signature changes.
+External certification and runtime canonical event integration are E08/N15.
 
 | ID | Capability | Status | Source / test evidence | Completion boundary or missing acceptance |
 | --- | --- | --- | --- | --- |
-| N14 | Nasdaq retransmission/GLIMPSE service orchestration | Partial | [moldupd64.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/protocols/moldupd64.rs), [itch_glimpse_snapshot.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/nasdaq/itch_glimpse_snapshot.rs), [itch_buffered_recovery.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/nasdaq/itch_buffered_recovery/mod.rs) | Compose configured live/recovery sessions, request transmission, bounded retention, deadline scheduling/cancellation, reconnect and replay into one tested service lifecycle. Owned recovery primitives alone do not finish the client. |
+| N14 | Nasdaq retransmission/GLIMPSE service orchestration | Complete | [service owner](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/nasdaq/itch_service/mod.rs), [contracts](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/nasdaq/itch_service/contracts.rs), [scheduler/replay](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/nasdaq/itch_service/controller.rs), [GLIMPSE connection](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/nasdaq/itch_service/glimpse.rs), [retained ordering](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/nasdaq/itch_service/pending.rs), [TCP/UDP/TLS journeys](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/tests/venues/nasdaq/itch_recovery_service.rs); [runbook](nasdaq-recovery-service.md) | Opt-in ItchRecoveryService owns configured MoldUDP64 live/retransmission sockets and SoupBinTCP GLIMPSE login/snapshot transport, with pinned session/source identity, packet-wide bounded unique retention, missing-range requests/retries, fresh-snapshot fallback, original generation/attempt deadlines, cancellation/socket cleanup, and atomic complete-book replay. GLIMPSE disconnect/truncation reconnects under bounded attempts; explicit restart preserves the prior accepted anchor and observed high-water mark before fresh recovery. Bootstrap, reordered responses, fallback, source/session conflicts, malformed/late book errors, overflow, heartbeat gaps, fragmentation, expiry, restart, exhaustion and verified TLS are tested. Hosts poll regularly and authorize network endpoints; metadata completeness, normalized runtime events, permission and external certification remain N13/N15/R17/E08 contracts. |
 | N15 | Nasdaq normalization and runtime adapter bridge | Partial | [itch_projection.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/nasdaq/itch_projection.rs), [adapter_contract.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/contracts/adapter_contract.rs) | Aggregate order mutations into price levels, resolve core SymbolId, scale prices/quantities and assign supported trade classification/provenance explicitly; emit BookUpdate/TradePrint through MarketDataAdapter. Do not reinterpret ITCH order side as an inferred aggressor. |
 
 ### Open CME integration

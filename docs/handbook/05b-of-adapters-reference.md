@@ -4503,3 +4503,15 @@ offline examples.
 - Use `MockAdapter` when you need deterministic integration tests.
 - Use `of_runtime` when you want orchestration, health, persistence, and
   snapshot production on top of adapters.
+
+### Configured Nasdaq recovery service
+
+`ItchRecoveryService` composes MoldUDP64 live/recovery sockets with a configured
+SoupBinTCP GLIMPSE connection. `ItchServiceConfig`, `ItchServiceLimits`, and
+`ItchGlimpseEndpoint` define bounded ownership and explicit session identity.
+`poll()` drives transport work, retransmission, snapshot fallback/retries, idle
+deadlines, cancellation, and atomic complete-book publication. `book()` exposes
+only accepted live continuity; metadata and execution permission remain separate.
+See [Nasdaq live and recovery service](../ops/nasdaq-recovery-service.md) for
+configuration, memory bounds, failure guarantees, restart constraints, and
+native TCP/UDP/TLS verification evidence.

@@ -165,7 +165,7 @@ Public functions/methods:
 - [`MarketDataAdapter::connect()`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/contracts/adapter_contract.rs) — Opens or establishes the provider/session connection.
 - `subscribe(SubscribeReq)` — Registers a symbol or stream and records the requested subscription state.
 - `unsubscribe(SymbolId)` — Removes a symbol or stream subscription and releases its active state.
-- `poll(&mut Vec<RawEvent>)` — Processes one bounded unit of provider work and emits normalized events.
+- [`MarketDataAdapter::poll(&mut Vec<RawEvent>)`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/contracts/adapter_contract.rs) — Processes one bounded unit of provider work and emits normalized events.
 - `health() -> AdapterHealth` — Returns the component's connection, freshness, and degradation state.
 
 ### `of_signals`

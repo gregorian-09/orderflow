@@ -95,6 +95,23 @@ pub struct ItchGlimpseOrderSnapshot {
 }
 
 impl ItchGlimpseOrderSnapshot {
+    // A service may use its own accepted book as the retransmission anchor.
+    // This is scratch construction, never evidence from an untrusted terminal.
+    pub(crate) fn capture_book(
+        &mut self,
+        sequence: u64,
+        book: &crate::ItchOrderBook,
+    ) -> Result<(), ItchGlimpseSnapshotError> {
+        self.orders.reset();
+        self.sequence = None;
+        for order in book.iter() {
+            self.orders
+                .push_order(*order)
+                .map_err(ItchGlimpseSnapshotError::Snapshot)?;
+        }
+        self.sequence = Some(sequence);
+        Ok(())
+    }
     /// Reserves storage for at most `capacity` displayed orders.
     ///
     /// # Errors

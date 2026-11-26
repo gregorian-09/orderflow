@@ -89,6 +89,9 @@ pub mod itch_recovery;
 #[path = "venues/nasdaq/itch_reg_sho.rs"]
 mod itch_reg_sho;
 #[cfg(feature = "nasdaq_itch")]
+#[path = "venues/nasdaq/itch_service/mod.rs"]
+mod itch_service;
+#[cfg(feature = "nasdaq_itch")]
 #[path = "venues/nasdaq/itch_soupbintcp.rs"]
 pub mod itch_soupbintcp;
 #[cfg(feature = "nasdaq_itch")]
@@ -208,6 +211,8 @@ pub use itch_projection::*;
 pub use itch_recovery::*;
 #[cfg(feature = "nasdaq_itch")]
 pub use itch_reg_sho::*;
+#[cfg(feature = "nasdaq_itch")]
+pub use itch_service::*;
 #[cfg(feature = "nasdaq_itch")]
 pub use itch_soupbintcp::*;
 #[cfg(feature = "nasdaq_itch")]

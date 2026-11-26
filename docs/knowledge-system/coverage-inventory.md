@@ -38,7 +38,7 @@ Coverage states are:
 
 | Surface | Authority | Baseline |
 | --- | --- | ---: |
-| Rust declaration candidates | Cargo package `src/` trees | `5600` |
+| Rust declaration candidates | Cargo package `src/` trees | `5620` |
 | C ABI symbol references | `bindings/api_manifest.toml` | `103` |
 | Python public classes | `bindings/python/orderflow/` | `74` |
 | Python public methods | `bindings/python/orderflow/` | `91` |
@@ -193,7 +193,7 @@ Candidate public declarations: `197`
 
 ## `of_adapters` Source Surface
 
-Candidate public declarations: `1371`
+Candidate public declarations: `1391`
 
 | Source file | Candidate declarations |
 | --- | ---: |
@@ -289,6 +289,8 @@ Candidate public declarations: `1371`
 | `crates/of_adapters/src/venues/nasdaq/itch_projection.rs` | `8` |
 | `crates/of_adapters/src/venues/nasdaq/itch_recovery.rs` | `20` |
 | `crates/of_adapters/src/venues/nasdaq/itch_reg_sho.rs` | `20` |
+| `crates/of_adapters/src/venues/nasdaq/itch_service/contracts.rs` | `11` |
+| `crates/of_adapters/src/venues/nasdaq/itch_service/mod.rs` | `9` |
 | `crates/of_adapters/src/venues/nasdaq/itch_soupbintcp.rs` | `13` |
 | `crates/of_adapters/src/venues/nasdaq/itch_system_event.rs` | `15` |
 | `crates/of_adapters/src/venues/nasdaq/itch_trading_action.rs` | `22` |
