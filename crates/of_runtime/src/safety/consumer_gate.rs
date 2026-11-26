@@ -93,6 +93,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             .ok_or(ReadinessError::NotReady)?;
         let _admission = scope.admit_stamp(stamp, ReadinessAction::Signal)?;
         let signal = self
+            .domain
             .latest_signals
             .get(symbol)
             .cloned()
@@ -151,9 +152,9 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             },
             None => None,
         };
-        self.signal_module.on_analytics(snapshot);
-        let mut signal = self.signal_module.snapshot();
-        if self.signal_module.quality_gate(flags) == SignalGateDecision::Block {
+        self.domain.signal_module.on_analytics(snapshot);
+        let mut signal = self.domain.signal_module.snapshot();
+        if self.domain.signal_module.quality_gate(flags) == SignalGateDecision::Block {
             signal.state = SignalState::Blocked;
             signal.quality_flags = flags.bits();
             signal.reason = "blocked_by_quality_gate".into();

@@ -209,12 +209,12 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         let fail_closed =
             backpressure.is_some() && matches!(self.ingress_policy, IngressPolicy::FailClosed);
         if fail_closed {
-            self.last_events.clear();
+            self.domain.last_events.clear();
             self.source_telemetry.cancel_recovery();
             self.started = false;
             self.readiness = RuntimeReadiness::FailedClosed;
         } else {
-            self.last_events = events.clone();
+            self.domain.last_events = events.clone();
         }
 
         self.source_telemetry.queue_begin(events.len());
@@ -242,7 +242,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
                 &format!(
                     "{{\"drained_events\":{},\"processed_events\":{},\"dropped_events\":{},\"max_events_per_poll\":{}}}",
                     drained_events,
-                    self.last_events.len(),
+                    self.domain.last_events.len(),
                     dropped,
                     self.max_events_per_poll.unwrap_or(0)
                 ),
@@ -260,19 +260,19 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
                 format!(
                     "backpressure: policy={} drained_events={drained_events} processed_events={} dropped_events={dropped} max_events_per_poll={}",
                     self.ingress_policy.id(),
-                    self.last_events.len(),
+                    self.domain.last_events.len(),
                     self.max_events_per_poll.unwrap_or(0)
                 )
             } else {
                 format!(
                     "backpressure: drained_events={drained_events} processed_events={} dropped_events={dropped} max_events_per_poll={}",
-                    self.last_events.len(),
+                    self.domain.last_events.len(),
                     self.max_events_per_poll.unwrap_or(0)
                 )
             };
             return Err(RuntimeError::Adapter(message));
         }
 
-        Ok(self.last_events.len())
+        Ok(self.domain.last_events.len())
     }
 }
