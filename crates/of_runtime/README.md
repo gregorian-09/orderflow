@@ -13,6 +13,72 @@ It wires adapter events into book state and analytics, applies quality-aware sig
 6. Gate risk-sensitive output using [`DataQualityFlags`](of_core::DataQualityFlags).
 7. Optionally persist event streams via `of_persist`.
 
+## Source latency and recovery telemetry
+
+`Engine::source_metrics()` and `AdapterSupervisor::source_metrics()` expose
+fixed-memory histograms for adapter polling, synchronous batch waiting,
+receive-to-ingest age, processing, explicit market-data recovery, transport
+recovery and async delivery. Each registered adapter has a numeric slot;
+market symbols, sequences, endpoints and host-assigned IDs never create metric
+labels. Registration is a host control-plane operation, so memory and label
+cardinality grow with configured sources, not incoming market events.
+
+```rust
+use of_adapters::MockAdapter;
+use of_core::DataQualityFlags;
+use of_runtime::{Engine, EngineConfig, RuntimeLatencyStage};
+use of_signals::DeltaMomentumSignal;
+
+let mut engine = Engine::new(
+    EngineConfig::default(), MockAdapter::default(), DeltaMomentumSignal::default());
+engine.start()?;
+engine.poll_once(DataQualityFlags::NONE)?;
+let source = engine.source_metrics();
+assert_eq!(source.source_slot, 0);
+assert_eq!(source.histogram(RuntimeLatencyStage::AdapterPoll).count, 1);
+let prometheus = engine.source_metrics_prometheus();
+assert!(prometheus.contains("source_slot=\"0\""));
+# Ok::<(), of_runtime::RuntimeError>(())
+```
+
+Receive-age measurement defaults to disabled. Enable it through
+`with_receive_latency_metrics(true)` only when event receive timestamps and the
+injected `RuntimeClock` share a time origin and nanosecond scale. Disabled or
+missing timestamps increment an unavailable counter. Future/reversed timestamps
+increment an invalid-observation counter rather than adding zero-latency samples.
+Queue and processing measurements use the runtime clock directly.
+
+Repeated recovery starts preserve the first start time. Engine market-data
+recovery completes only at `mark_market_data_ready`; stop, fail-closed admission
+and clock replacement cancel the span without inventing successful recovery.
+Supervisor transport recovery measures failure/degradation until healthy
+connectivity, which reports `TransportReady` and never implies a valid book.
+Readiness follows the owning state machine, with an active span and its age
+reported separately. Provider queue depth, optional capacity, drops, gaps and
+staleness remain source-specific samples. Provider counters are exported as
+gauges because providers can reset them on reconnect.
+
+With `async-supervisor`, `handle().source_metrics().await` remains available
+under output backpressure. Async measurements include waiting in staging and
+the bounded channel until consumer receipt. Source `outstanding` includes the
+unsent suffix; channel capacity is shared and does not bound that suffix or the
+legacy adapter's batch allocation. Private envelopes account for both unsent
+and unread events when dropped. Shutdown reports include final source metrics
+after both queues are destroyed, with terminal readiness and unfinished recovery
+spans cancelled. The legacy final supervisor snapshot retains its last transport
+observation. Existing `events_emitted` and
+`events_abandoned` retain their channel-send and unsent-suffix meanings.
+Atomic async snapshots are sampled concurrently: histogram buckets/count are
+internally consistent, while sum/max and queue gauges may reflect nearby
+instants. Scrape requests allocate; histogram/counter recording does not build
+maps, labels or strings. The actor reuses a batch-sized envelope vector.
+
+Use `source_metrics_prometheus` for the new source series. Existing
+`RuntimeMetricsSnapshot`, `RuntimeMetricsExporter`, `metrics_prometheus()`,
+health/metrics JSON fields, public event layouts, Cargo defaults and C/binding
+APIs retain their contracts. These are measurements of runtime-owned stages;
+provider-internal decoder sub-stages need separate venue instrumentation.
+
 ## New In 0.5.0
 
 `0.5.0` keeps `of_runtime` focused on market-data orchestration while adding

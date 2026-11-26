@@ -43,6 +43,10 @@ name = "poll_buffer"
 path = "tests/engine/poll_buffer.rs"
 
 [[test]]
+name = "source_metrics"
+path = "tests/observability/source_metrics.rs"
+
+[[test]]
 name = "sdk_composition"
 path = "tests/composition/sdk_composition.rs"
 

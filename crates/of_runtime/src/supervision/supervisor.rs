@@ -5,7 +5,10 @@ use std::error::Error;
 use std::fmt;
 use std::sync::Arc;
 
-use super::{RuntimeClock, SystemRuntimeClock};
+use super::{
+    source_metrics_prometheus, RuntimeClock, RuntimeLatencyStage, RuntimeSourceKind,
+    RuntimeSourceMetricsSnapshot, RuntimeSourceReadiness, SourceTelemetry, SystemRuntimeClock,
+};
 
 /// Stable handle identifying an adapter owned by [`AdapterSupervisor`].
 #[repr(transparent)]
@@ -347,6 +350,7 @@ impl AdapterSupervisorSnapshot {
 }
 
 struct SupervisedAdapter {
+    telemetry: SourceTelemetry,
     id: String,
     adapter: Box<dyn MarketDataAdapter>,
     started: bool,
@@ -378,6 +382,9 @@ pub struct AdapterSupervisor {
     poll_scratch: Vec<RawEvent>,
     snapshot: AdapterSupervisorSnapshot,
     last_fingerprint: String,
+    receive_latency_enabled: bool,
+    #[cfg(feature = "async-supervisor")]
+    async_event_capacity: Option<usize>,
 }
 
 impl Default for AdapterSupervisor {
@@ -405,6 +412,9 @@ impl AdapterSupervisor {
             adapters: Vec::new(),
             poll_scratch: Vec::new(),
             last_fingerprint: String::new(),
+            receive_latency_enabled: false,
+            #[cfg(feature = "async-supervisor")]
+            async_event_capacity: None,
         }
     }
 
@@ -426,7 +436,14 @@ impl AdapterSupervisor {
             return Err(AdapterSupervisorError::DuplicateId(id));
         }
         let handle = AdapterHandle(self.adapters.len());
+        let mut telemetry = SourceTelemetry::default();
+        telemetry.receive_enabled(self.receive_latency_enabled);
+        #[cfg(feature = "async-supervisor")]
+        if let Some(capacity) = self.async_event_capacity {
+            telemetry.enable_async_queue(capacity);
+        }
         self.adapters.push(SupervisedAdapter {
+            telemetry,
             id,
             adapter,
             started: false,
@@ -478,7 +495,11 @@ impl AdapterSupervisor {
     }
 
     /// Replaces the clock used for reconnect deadlines without sleeping.
+    /// Active telemetry recovery spans are cancelled before changing time origins.
     pub fn with_clock<C: RuntimeClock + 'static>(mut self, clock: C) -> Self {
+        for entry in &mut self.adapters {
+            entry.telemetry.cancel_recovery();
+        }
         self.clock = Arc::new(clock);
         self
     }
@@ -497,7 +518,7 @@ impl AdapterSupervisor {
             entry.restart_attempts = 0;
             entry.next_restart_ns = None;
             entry.restart_exhausted = false;
-            Self::attempt_connect(entry, policy, now_ns);
+            Self::attempt_connect(entry, policy, now_ns, self.clock.as_ref());
         }
         self.refresh_snapshot();
         &self.snapshot
@@ -517,13 +538,14 @@ impl AdapterSupervisor {
         out.clear();
         let now_ns = self.clock.now_ns();
         let policy = self.restart_policy;
+        let clock = self.clock.clone();
         let (adapters, scratch) = (&mut self.adapters, &mut self.poll_scratch);
         for (index, entry) in adapters.iter_mut().enumerate() {
             if !entry.started {
                 if entry
                     .next_restart_ns
                     .is_some_and(|next_attempt_ns| now_ns >= next_attempt_ns)
-                    && Self::attempt_connect(entry, policy, now_ns)
+                    && Self::attempt_connect(entry, policy, now_ns, clock.as_ref())
                 {
                     // A successful reconnect starts a fresh poll cycle;
                     // session establishment and event admission stay separate.
@@ -532,19 +554,54 @@ impl AdapterSupervisor {
                 continue;
             }
             scratch.clear();
-            match entry.adapter.poll(scratch) {
+            let polled_at = clock.now_ns();
+            let outcome = entry.adapter.poll(scratch);
+            let ready_at = clock.now_ns();
+            entry
+                .telemetry
+                .observe(RuntimeLatencyStage::AdapterPoll, polled_at, ready_at);
+            #[cfg(feature = "async-supervisor")]
+            {
+                entry.telemetry.batch_ready_at = Some(ready_at);
+            }
+            entry.telemetry.queue_begin(scratch.len());
+            match outcome {
                 Ok(_) => {
                     entry.consecutive_failures = 0;
                     entry.events_processed =
                         entry.events_processed.saturating_add(scratch.len() as u64);
                     let handle = AdapterHandle(index);
-                    out.extend(scratch.drain(..).map(|event| SupervisedAdapterEvent {
-                        adapter: handle,
-                        event,
-                    }));
+                    for event in scratch.drain(..) {
+                        let dispatched_at = clock.now_ns();
+                        entry.telemetry.dequeue();
+                        entry.telemetry.observe(
+                            RuntimeLatencyStage::IngressQueue,
+                            ready_at,
+                            dispatched_at,
+                        );
+                        entry.telemetry.receive(&event, dispatched_at);
+                        entry.telemetry.attempt();
+                        out.push(SupervisedAdapterEvent {
+                            adapter: handle,
+                            event,
+                        });
+                        entry.telemetry.success();
+                    }
                     Self::refresh_entry_health(entry);
+                    if entry.state == SupervisedAdapterState::Streaming {
+                        entry.telemetry.complete_recovery(clock.now_ns());
+                    } else {
+                        entry
+                            .telemetry
+                            .begin_recovery(RuntimeLatencyStage::TransportRecovery, clock.now_ns());
+                    }
                 }
                 Err(error) => {
+                    entry.telemetry.poll_error();
+                    entry.telemetry.discard(scratch.len());
+                    entry
+                        .telemetry
+                        .begin_recovery(RuntimeLatencyStage::TransportRecovery, clock.now_ns());
                     entry.consecutive_failures = entry.consecutive_failures.saturating_add(1);
                     entry.poll_errors = entry.poll_errors.saturating_add(1);
                     entry.discarded_events =
@@ -558,6 +615,7 @@ impl AdapterSupervisor {
                     Self::schedule_restart(entry, policy, now_ns);
                 }
             }
+            entry.telemetry.queue_clear();
         }
         self.refresh_snapshot();
         &self.snapshot
@@ -566,6 +624,87 @@ impl AdapterSupervisor {
     /// Returns the latest aggregate snapshot without polling adapters.
     pub fn snapshot(&self) -> &AdapterSupervisorSnapshot {
         &self.snapshot
+    }
+
+    /// Enables receive-to-dispatch age only when provider timestamps and RuntimeClock
+    /// explicitly share a time origin and nanosecond scale. Disabled by default.
+    /// Existing and subsequently registered slots receive the setting.
+    pub fn with_receive_latency_metrics(mut self, enabled: bool) -> Self {
+        self.receive_latency_enabled = enabled;
+        for entry in &mut self.adapters {
+            entry.telemetry.receive_enabled(enabled);
+        }
+        self
+    }
+
+    /// Returns fixed-size per-source stage/queue/loss diagnostics in slot order.
+    /// Allocates only the returned control-plane vector. Healthy connectivity is
+    /// TransportReady, never proof of MarketDataReady. Provider status is the
+    /// latest existing supervision sample; active recovery ages use the query clock.
+    pub fn source_metrics(&self) -> Vec<RuntimeSourceMetricsSnapshot> {
+        let now = self.clock.now_ns();
+        self.adapters
+            .iter()
+            .enumerate()
+            .map(|(slot, entry)| {
+                let readiness = match entry.state {
+                    SupervisedAdapterState::Stopped => RuntimeSourceReadiness::Stopped,
+                    SupervisedAdapterState::Streaming => RuntimeSourceReadiness::TransportReady,
+                    SupervisedAdapterState::Degraded | SupervisedAdapterState::Failed => {
+                        RuntimeSourceReadiness::Degraded
+                    }
+                };
+                entry.telemetry.snapshot(
+                    RuntimeSourceKind::Supervisor,
+                    slot,
+                    readiness,
+                    now,
+                    &entry.operational,
+                )
+            })
+            .collect()
+    }
+
+    /// Exports all registered numeric slots using fixed stage/readiness labels.
+    /// No host-assigned adapter identifier, endpoint or symbol is exported.
+    pub fn source_metrics_prometheus(&self) -> String {
+        source_metrics_prometheus(&self.source_metrics())
+    }
+
+    #[cfg(feature = "async-supervisor")]
+    pub(super) fn configure_async_queue(&mut self, capacity: usize) {
+        self.async_event_capacity = Some(capacity);
+        for entry in &mut self.adapters {
+            entry.telemetry.enable_async_queue(capacity);
+        }
+    }
+    #[cfg(feature = "async-supervisor")]
+    pub(super) fn timed_event(
+        &self,
+        event: SupervisedAdapterEvent,
+        ready_at: u64,
+    ) -> super::TimedSupervisedEvent {
+        let queue = self.adapters[event.adapter.index()]
+            .telemetry
+            .queue
+            .as_ref()
+            .expect("async actor configures every registered source queue")
+            .clone();
+        let ready_at = self.adapters[event.adapter.index()]
+            .telemetry
+            .batch_ready_at
+            .unwrap_or(ready_at);
+        super::TimedSupervisedEvent::new(event, queue, self.clock.clone(), ready_at)
+    }
+    #[cfg(feature = "async-supervisor")]
+    pub(super) fn cancel_telemetry_recoveries(&mut self) {
+        for entry in &mut self.adapters {
+            entry.telemetry.cancel_recovery();
+        }
+    }
+    #[cfg(feature = "async-supervisor")]
+    pub(super) fn now_ns(&self) -> u64 {
+        self.clock.now_ns()
     }
 
     fn refresh_entry_health(entry: &mut SupervisedAdapter) {
@@ -584,6 +723,7 @@ impl AdapterSupervisor {
         entry: &mut SupervisedAdapter,
         policy: AdapterRestartPolicy,
         now_ns: u64,
+        clock: &dyn RuntimeClock,
     ) -> bool {
         match entry.adapter.connect() {
             Ok(()) => {
@@ -599,9 +739,19 @@ impl AdapterSupervisor {
                 } else {
                     SupervisedAdapterState::Degraded
                 };
+                if entry.state == SupervisedAdapterState::Streaming {
+                    entry.telemetry.complete_recovery(clock.now_ns());
+                } else {
+                    entry
+                        .telemetry
+                        .begin_recovery(RuntimeLatencyStage::TransportRecovery, clock.now_ns());
+                }
                 true
             }
             Err(error) => {
+                entry
+                    .telemetry
+                    .begin_recovery(RuntimeLatencyStage::TransportRecovery, clock.now_ns());
                 entry.started = false;
                 entry.state = SupervisedAdapterState::Failed;
                 entry.health = entry.adapter.health();

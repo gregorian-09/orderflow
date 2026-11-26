@@ -7,6 +7,14 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Added
 
+- Completed R19 runtime source telemetry with fixed-stage queue, receive/ingest,
+  processing, transport-recovery and market-data-recovery histograms; independent
+  per-source readiness, occupancy, loss and original-start recovery diagnostics;
+  and numeric-slot Prometheus exposition. Compatible receive clocks are opt-in.
+  Async envelopes measure original batch age through backpressure and reconcile
+  unsent/unread abandonment at shutdown without changing public event layouts
+  or legacy metric/JSON/binding behavior.
+
 - Added a bounded CME match-event publication owner for schema 1/version 13.
   Explicit template bindings and a complete host semantic decoder stage multiple
   instruments across messages/packets; bit 7 publishes complete event snapshots

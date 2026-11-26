@@ -38,7 +38,7 @@ Coverage states are:
 
 | Surface | Authority | Baseline |
 | --- | --- | ---: |
-| Rust declaration candidates | Cargo package `src/` trees | `5681` |
+| Rust declaration candidates | Cargo package `src/` trees | `5698` |
 | C ABI symbol references | `bindings/api_manifest.toml` | `103` |
 | Python public classes | `bindings/python/orderflow/` | `74` |
 | Python public methods | `bindings/python/orderflow/` | `91` |
@@ -350,7 +350,7 @@ Candidate public declarations: `30`
 
 ## `of_runtime` Source Surface
 
-Candidate public declarations: `247`
+Candidate public declarations: `264`
 
 | Source file | Candidate declarations |
 | --- | ---: |
@@ -362,10 +362,13 @@ Candidate public declarations: `247`
 | `crates/of_runtime/src/engine/engine_types.rs` | `11` |
 | `crates/of_runtime/src/engine/subscriptions.rs` | `19` |
 | `crates/of_runtime/src/observability/metrics.rs` | `7` |
+| `crates/of_runtime/src/observability/source_metrics/contracts.rs` | `9` |
+| `crates/of_runtime/src/observability/source_metrics/engine.rs` | `3` |
+| `crates/of_runtime/src/observability/source_metrics/export.rs` | `1` |
 | `crates/of_runtime/src/observability/wire_discovery.rs` | `2` |
 | `crates/of_runtime/src/persistence/checkpoint.rs` | `1` |
-| `crates/of_runtime/src/supervision/async_supervisor.rs` | `18` |
-| `crates/of_runtime/src/supervision/supervisor.rs` | `39` |
+| `crates/of_runtime/src/supervision/async_supervisor.rs` | `19` |
+| `crates/of_runtime/src/supervision/supervisor.rs` | `42` |
 | `crates/of_runtime/src/validation/validation.rs` | `13` |
 
 ## `of_ffi_c` Source Surface

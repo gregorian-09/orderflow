@@ -34,6 +34,12 @@ pub use engine::{
     AsyncEventPollError, AsyncSupervisorError, AsyncSupervisorShutdownReport,
 };
 
+// Additive source telemetry; legacy metrics snapshots and exporters are unchanged.
+pub use engine::{
+    source_metrics_prometheus, RuntimeAsyncQueueSnapshot, RuntimeLatencyStage, RuntimeSourceKind,
+    RuntimeSourceMetricsSnapshot, RuntimeSourceReadiness,
+};
+
 #[cfg(test)]
 pub(crate) use engine::rotated_path;
 

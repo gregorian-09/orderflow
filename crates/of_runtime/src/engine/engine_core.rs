@@ -6,6 +6,8 @@ use std::sync::Arc;
 mod config_reload;
 #[path = "engine_poll.rs"]
 mod poll;
+#[path = "../observability/source_metrics/engine.rs"]
+mod source_diagnostics;
 #[path = "subscriptions.rs"]
 mod subscriptions;
 pub use config_reload::*;
@@ -26,6 +28,7 @@ pub struct Engine<A: MarketDataAdapter, S: SignalModule> {
     latest_signal_explanations: HashMap<SymbolId, String>,
     processed_events: u64,
     runtime_metrics: RuntimeMetrics,
+    source_telemetry: SourceTelemetry,
     fault_injection: RuntimeFaultController,
     readiness: RuntimeReadiness,
     clock: Arc<dyn RuntimeClock>,
@@ -132,6 +135,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             latest_signal_explanations: HashMap::new(),
             processed_events: 0,
             runtime_metrics: RuntimeMetrics::default(),
+            source_telemetry: SourceTelemetry::default(),
             fault_injection: RuntimeFaultController::new(RuntimeFaultPlan::default()),
             readiness: RuntimeReadiness::Stopped,
             clock: Arc::new(SystemRuntimeClock::default()),
@@ -191,7 +195,10 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
     /// The default engine uses [`SystemRuntimeClock`]. Injecting a clock is
     /// additive and does not change the `Engine<A, S>` type shape, allowing
     /// deterministic replay and tests without adding a third generic parameter.
+    /// Replacing the clock cancels an active telemetry recovery span to avoid
+    /// comparing timestamps from different clock origins.
     pub fn with_clock<C: RuntimeClock + 'static>(mut self, clock: C) -> Self {
+        self.source_telemetry.cancel_recovery();
         self.clock = Arc::new(clock);
         self
     }
@@ -510,6 +517,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         self.adapter
             .connect()
             .map_err(|e| RuntimeError::Adapter(e.to_string()))?;
+        self.source_telemetry.cancel_recovery();
         self.started = true;
         self.readiness = RuntimeReadiness::Synchronizing;
         self.update_health_state(DataQualityFlags::NONE);
@@ -535,13 +543,32 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         // Drain while started so the normal ingestion path can process the
         // final adapter events before the runtime rejects new input.
         let mut drain_buf = Vec::new();
-        let _ = self.adapter.poll(&mut drain_buf);
+        let polled_at = self.clock.now_ns();
+        let drained = self.adapter.poll(&mut drain_buf);
+        let ready_at = self.clock.now_ns();
+        self.source_telemetry
+            .observe(RuntimeLatencyStage::AdapterPoll, polled_at, ready_at);
+        if drained.is_err() {
+            self.source_telemetry.poll_error();
+        }
+        self.source_telemetry.queue_begin(drain_buf.len());
         for event in drain_buf {
-            let _ = match event {
+            self.source_telemetry.dequeue();
+            self.source_telemetry.observe(
+                RuntimeLatencyStage::IngressQueue,
+                ready_at,
+                self.clock.now_ns(),
+            );
+            let result = match event {
                 RawEvent::Trade(t) => self.ingest_trade(t, DataQualityFlags::NONE),
                 RawEvent::Book(b) => self.ingest_book(b, DataQualityFlags::NONE),
             };
+            if matches!(result, Err(RuntimeError::NotStarted)) {
+                self.source_telemetry.discard(1);
+            }
         }
+        self.source_telemetry.queue_clear();
+        self.source_telemetry.cancel_recovery();
         self.started = false;
         self.readiness = RuntimeReadiness::Stopped;
         self.update_health_state(DataQualityFlags::NONE);
@@ -570,6 +597,8 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         if !self.started {
             return Err(RuntimeError::NotStarted);
         }
+        self.source_telemetry
+            .begin_recovery(RuntimeLatencyStage::MarketDataRecovery, self.clock.now_ns());
         self.readiness = RuntimeReadiness::Recovering;
         self.audit_event("market_data_recovery_started", "{}")?;
         self.update_health_state(DataQualityFlags::from_bits_truncate(
@@ -597,6 +626,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
                 "failed-closed runtime requires a fresh start".to_owned(),
             ));
         }
+        self.source_telemetry.complete_recovery(self.clock.now_ns());
         self.readiness = RuntimeReadiness::MarketDataReady;
         self.audit_event("market_data_ready", "{}")?;
         self.update_health_state(DataQualityFlags::NONE);
@@ -610,6 +640,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
     /// external ingestion by transitioning the engine out of the started state.
     pub fn fail_closed(&mut self) -> Result<(), RuntimeError> {
         self.started = false;
+        self.source_telemetry.cancel_recovery();
         self.readiness = RuntimeReadiness::FailedClosed;
         self.audit_event("runtime_failed_closed", "{}")?;
         self.update_health_state(DataQualityFlags::ADAPTER_DEGRADED);
@@ -1617,9 +1648,22 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         persist_to_wal: bool,
     ) -> Result<(), RuntimeError> {
         let started_ns = self.clock.now_ns();
+        self.source_telemetry.attempt();
+        self.source_telemetry.receive(&event, started_ns);
         let result = self.process_event_inner(event, quality_flags, persist_to_wal);
+        let finished_ns = self.clock.now_ns();
         self.runtime_metrics
-            .record_event_processing_latency(self.clock.now_ns().saturating_sub(started_ns));
+            .record_event_processing_latency(finished_ns.saturating_sub(started_ns));
+        self.source_telemetry.observe(
+            RuntimeLatencyStage::EventProcessing,
+            started_ns,
+            finished_ns,
+        );
+        if result.is_ok() {
+            self.source_telemetry.success();
+        } else {
+            self.source_telemetry.error();
+        }
         result
     }
 

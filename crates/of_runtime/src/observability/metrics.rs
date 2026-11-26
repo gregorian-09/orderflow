@@ -169,7 +169,7 @@ impl RuntimeMetrics {
 }
 
 #[derive(Debug, Clone, Copy, Default)]
-struct RuntimeLatencyHistogram {
+pub(crate) struct RuntimeLatencyHistogram {
     count: u64,
     sum_ns: u64,
     max_ns: u64,
@@ -177,7 +177,7 @@ struct RuntimeLatencyHistogram {
 }
 
 impl RuntimeLatencyHistogram {
-    fn observe(&mut self, latency_ns: u64) {
+    pub(crate) fn observe(&mut self, latency_ns: u64) {
         self.count = self.count.saturating_add(1);
         self.sum_ns = self.sum_ns.saturating_add(latency_ns);
         self.max_ns = self.max_ns.max(latency_ns);
@@ -189,7 +189,7 @@ impl RuntimeLatencyHistogram {
         }
     }
 
-    fn snapshot(self) -> RuntimeLatencyHistogramSnapshot {
+    pub(crate) fn snapshot(self) -> RuntimeLatencyHistogramSnapshot {
         let mut cumulative: u64 = 0;
         let mut buckets = [0; RUNTIME_LATENCY_BUCKETS_NS.len()];
         for (index, count) in self.buckets.into_iter().enumerate() {

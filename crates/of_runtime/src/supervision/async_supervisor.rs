@@ -2,7 +2,7 @@
 
 use super::{
     AdapterHandle, AdapterSupervisor, AdapterSupervisorError, AdapterSupervisorSnapshot,
-    MarketDataAdapter, SupervisedAdapterEvent,
+    MarketDataAdapter, RuntimeSourceMetricsSnapshot, SupervisedAdapterEvent, TimedSupervisedEvent,
 };
 use std::error::Error;
 use std::fmt;
@@ -146,6 +146,9 @@ pub struct AsyncSupervisorShutdownReport {
     pub events_abandoned: u64,
     /// Final synchronous supervisor snapshot at actor shutdown.
     pub final_snapshot: AdapterSupervisorSnapshot,
+    /// Final per-source telemetry after both staging and receiver queues are dropped.
+    /// Unlike events_abandoned, source counts include unread channel entries.
+    pub source_metrics: Vec<RuntimeSourceMetricsSnapshot>,
 }
 
 /// Cloneable command handle for an [`AsyncAdapterSupervisor`].
@@ -188,6 +191,25 @@ impl AsyncAdapterSupervisorHandle {
             .map_err(|_| AsyncSupervisorError::ResponseChannelClosed)
     }
 
+    /// Queries per-source telemetry, including shared async queue measurements.
+    /// This control command remains serviced while output is backpressured.
+    ///
+    /// # Errors
+    /// Returns a channel error when the actor has stopped accepting commands or
+    /// cannot deliver the response. Cancelling this query does not change events.
+    pub async fn source_metrics(
+        &self,
+    ) -> Result<Vec<RuntimeSourceMetricsSnapshot>, AsyncSupervisorError> {
+        let (reply, response) = oneshot::channel();
+        self.commands
+            .send(Command::SourceMetrics { reply })
+            .await
+            .map_err(|_| AsyncSupervisorError::CommandChannelClosed)?;
+        response
+            .await
+            .map_err(|_| AsyncSupervisorError::ResponseChannelClosed)
+    }
+
     /// Returns a clone of the latest aggregate snapshot without polling.
     pub async fn snapshot(&self) -> Result<AdapterSupervisorSnapshot, AsyncSupervisorError> {
         let (reply, response) = oneshot::channel();
@@ -210,8 +232,8 @@ impl AsyncAdapterSupervisorHandle {
 /// feature.
 pub struct AsyncAdapterSupervisor {
     handle: AsyncAdapterSupervisorHandle,
-    events: mpsc::Receiver<SupervisedAdapterEvent>,
-    task: JoinHandle<AsyncSupervisorShutdownReport>,
+    events: mpsc::Receiver<TimedSupervisedEvent>,
+    task: JoinHandle<ActorExit>,
 }
 
 impl AsyncAdapterSupervisor {
@@ -224,10 +246,11 @@ impl AsyncAdapterSupervisor {
     /// should isolate those calls in a dedicated adapter thread instead of
     /// placing them on a shared Tokio worker.
     pub fn start(
-        supervisor: AdapterSupervisor,
+        mut supervisor: AdapterSupervisor,
         config: AsyncAdapterSupervisorConfig,
     ) -> Result<Self, AsyncSupervisorError> {
         let runtime = Handle::try_current().map_err(|_| AsyncSupervisorError::NoRuntime)?;
+        supervisor.configure_async_queue(config.event_capacity());
         let (command_sender, command_receiver) = mpsc::channel(config.command_capacity());
         let (event_sender, event_receiver) = mpsc::channel(config.event_capacity());
         let handle = AsyncAdapterSupervisorHandle {
@@ -253,13 +276,13 @@ impl AsyncAdapterSupervisor {
 
     /// Waits for the next routed event, or `None` after actor shutdown.
     pub async fn recv_event(&mut self) -> Option<SupervisedAdapterEvent> {
-        self.events.recv().await
+        self.events.recv().await.map(TimedSupervisedEvent::deliver)
     }
 
     /// Attempts to receive one routed event without awaiting.
     pub fn try_recv_event(&mut self) -> Result<SupervisedAdapterEvent, AsyncEventPollError> {
         match self.events.try_recv() {
-            Ok(event) => Ok(event),
+            Ok(event) => Ok(event.deliver()),
             Err(mpsc::error::TryRecvError::Empty) => Err(AsyncEventPollError::Empty),
             Err(mpsc::error::TryRecvError::Disconnected) => Err(AsyncEventPollError::Closed),
         }
@@ -286,8 +309,11 @@ impl AsyncAdapterSupervisor {
         response
             .await
             .map_err(|_| AsyncSupervisorError::ResponseChannelClosed)?;
-        task.await
-            .map_err(|error| AsyncSupervisorError::TaskFailed(error.to_string()))
+        let exit = task
+            .await
+            .map_err(|error| AsyncSupervisorError::TaskFailed(error.to_string()))?;
+        drop(_events); // Envelope drops account for unread channel entries first.
+        Ok(exit.report())
     }
 }
 
@@ -303,6 +329,9 @@ enum Command {
     Snapshot {
         reply: oneshot::Sender<AdapterSupervisorSnapshot>,
     },
+    SourceMetrics {
+        reply: oneshot::Sender<Vec<RuntimeSourceMetricsSnapshot>>,
+    },
     Shutdown {
         reply: oneshot::Sender<()>,
     },
@@ -312,11 +341,12 @@ async fn run_actor(
     mut supervisor: AdapterSupervisor,
     config: AsyncAdapterSupervisorConfig,
     mut commands: mpsc::Receiver<Command>,
-    events: mpsc::Sender<SupervisedAdapterEvent>,
-) -> AsyncSupervisorShutdownReport {
+    events: mpsc::Sender<TimedSupervisedEvent>,
+) -> ActorExit {
     let mut ticker = tokio::time::interval(Duration::from_millis(config.poll_interval_ms()));
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut pending_events = Vec::new();
+    let mut timed_pending = Vec::new();
     let mut polls: u64 = 0;
     let mut events_emitted: u64 = 0;
     let mut events_abandoned: u64 = 0;
@@ -335,11 +365,13 @@ async fn run_actor(
             _ = ticker.tick() => {
                 polls = polls.saturating_add(1);
                 let _ = supervisor.poll_all(&mut pending_events);
+                let ready_at = supervisor.now_ns();
+                timed_pending.extend(pending_events.drain(..).map(|event| supervisor.timed_event(event, ready_at)));
                 if emit_pending_events(
                     &mut supervisor,
                     &mut commands,
                     &events,
-                    &mut pending_events,
+                    &mut timed_pending,
                     &mut events_emitted,
                     &mut events_abandoned,
                 )
@@ -351,7 +383,12 @@ async fn run_actor(
         }
     }
 
-    shutdown_report(supervisor, polls, events_emitted, events_abandoned)
+    ActorExit {
+        supervisor,
+        polls,
+        events_emitted,
+        events_abandoned,
+    }
 }
 
 fn handle_command(supervisor: &mut AdapterSupervisor, command: Command) -> bool {
@@ -368,6 +405,10 @@ fn handle_command(supervisor: &mut AdapterSupervisor, command: Command) -> bool 
             let _ = reply.send(supervisor.snapshot().clone());
             false
         }
+        Command::SourceMetrics { reply } => {
+            let _ = reply.send(supervisor.source_metrics());
+            false
+        }
         Command::Shutdown { reply } => {
             let _ = reply.send(());
             true
@@ -378,8 +419,8 @@ fn handle_command(supervisor: &mut AdapterSupervisor, command: Command) -> bool 
 async fn emit_pending_events(
     supervisor: &mut AdapterSupervisor,
     commands: &mut mpsc::Receiver<Command>,
-    events: &mpsc::Sender<SupervisedAdapterEvent>,
-    pending_events: &mut Vec<SupervisedAdapterEvent>,
+    events: &mpsc::Sender<TimedSupervisedEvent>,
+    pending_events: &mut Vec<TimedSupervisedEvent>,
     events_emitted: &mut u64,
     events_abandoned: &mut u64,
 ) -> bool {
@@ -390,7 +431,9 @@ async fn emit_pending_events(
             tokio::select! {
                 permit = events.reserve() => match permit {
                     Ok(permit) => {
-                        permit.send(event.take().expect("pending event exists"));
+                        let mut delivered = event.take().expect("pending event exists");
+                        delivered.mark_enqueued();
+                        permit.send(delivered);
                         *events_emitted = events_emitted.saturating_add(1);
                         break;
                     }
@@ -420,17 +463,26 @@ async fn emit_pending_events(
     false
 }
 
-fn shutdown_report(
+struct ActorExit {
     supervisor: AdapterSupervisor,
     polls: u64,
     events_emitted: u64,
     events_abandoned: u64,
-) -> AsyncSupervisorShutdownReport {
-    AsyncSupervisorShutdownReport {
-        polls,
-        events_emitted,
-        events_abandoned,
-        final_snapshot: supervisor.snapshot().clone(),
+}
+impl ActorExit {
+    fn report(mut self) -> AsyncSupervisorShutdownReport {
+        self.supervisor.cancel_telemetry_recoveries();
+        let mut source_metrics = self.supervisor.source_metrics();
+        for source in &mut source_metrics {
+            source.readiness = crate::RuntimeSourceReadiness::Stopped;
+        }
+        AsyncSupervisorShutdownReport {
+            polls: self.polls,
+            events_emitted: self.events_emitted,
+            events_abandoned: self.events_abandoned,
+            final_snapshot: self.supervisor.snapshot().clone(),
+            source_metrics,
+        }
     }
 }
 

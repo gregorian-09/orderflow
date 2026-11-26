@@ -15,6 +15,12 @@ pub use checkpoint::*;
 mod async_supervisor;
 #[path = "../observability/metrics.rs"]
 mod metrics;
+#[path = "../observability/source_metrics/mod.rs"]
+mod source_metrics;
+pub(crate) use source_metrics::SourceTelemetry;
+#[cfg(feature = "async-supervisor")]
+pub(crate) use source_metrics::TimedSupervisedEvent;
+pub use source_metrics::*;
 #[path = "../supervision/supervisor.rs"]
 mod supervisor;
 #[path = "../validation/validation.rs"]

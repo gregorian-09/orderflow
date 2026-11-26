@@ -98,6 +98,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         self.runtime_metrics.record_poll();
         if self.circuit_breaker.is_open_at(now_ns) {
             self.runtime_metrics.record_poll_error();
+            self.source_telemetry.poll_error();
             self.fault_injection.finish_poll();
             let effective_quality =
                 combine_quality_flags(quality_flags, DataQualityFlags::ADAPTER_DEGRADED);
@@ -115,8 +116,10 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             self.fault_injection
                 .apply_batch_faults(&faults, &mut Vec::new());
             self.runtime_metrics.record_poll_error();
+            self.source_telemetry.poll_error();
+            let finished_ns = self.clock.now_ns();
             self.runtime_metrics
-                .record_poll_latency(self.clock.now_ns().saturating_sub(now_ns));
+                .record_poll_latency(finished_ns.saturating_sub(now_ns));
             self.circuit_breaker.record_failure(now_ns);
             self.fault_injection.finish_poll();
             let effective_quality =
@@ -127,6 +130,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
 
         let mut events = self.poll_events.take();
         let result = self.poll_adapter_batch(&mut events, &faults, now_ns, quality_flags);
+        self.source_telemetry.queue_clear();
         self.poll_events.recycle(events);
         result
     }
@@ -138,10 +142,20 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         now_ns: u64,
         quality_flags: DataQualityFlags,
     ) -> Result<usize, RuntimeError> {
+        let polled_at_ns = self.clock.now_ns();
         if let Err(err) = self.adapter.poll(events) {
+            self.source_telemetry.queue_begin(events.len());
+            self.source_telemetry.discard(events.len());
             self.runtime_metrics.record_poll_error();
+            self.source_telemetry.poll_error();
+            let finished_ns = self.clock.now_ns();
             self.runtime_metrics
-                .record_poll_latency(self.clock.now_ns().saturating_sub(now_ns));
+                .record_poll_latency(finished_ns.saturating_sub(now_ns));
+            self.source_telemetry.observe(
+                RuntimeLatencyStage::AdapterPoll,
+                polled_at_ns,
+                finished_ns,
+            );
             self.circuit_breaker.record_failure(now_ns);
             self.fault_injection.finish_poll();
             let effective_quality =
@@ -149,12 +163,19 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             self.update_health_state(effective_quality);
             return Err(RuntimeError::Adapter(err.to_string()));
         }
+        let batch_ready_ns = self.clock.now_ns();
         self.runtime_metrics
-            .record_poll_latency(self.clock.now_ns().saturating_sub(now_ns));
+            .record_poll_latency(batch_ready_ns.saturating_sub(now_ns));
+        self.source_telemetry.observe(
+            RuntimeLatencyStage::AdapterPoll,
+            polled_at_ns,
+            batch_ready_ns,
+        );
         self.circuit_breaker.record_success();
 
         let injected_quality = self.fault_injection.apply_batch_faults(faults, events);
         let drained_events = events.len();
+        self.source_telemetry.queue_begin(drained_events);
         let mut effective_quality = combine_quality_flags(quality_flags, injected_quality);
         let backpressure = self
             .max_events_per_poll
@@ -168,6 +189,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
                 self.backpressure_dropped_events = self
                     .backpressure_dropped_events
                     .saturating_add(dropped as u64);
+                self.source_telemetry.discard(dropped);
                 events.truncate(max);
                 dropped
             });
@@ -181,15 +203,24 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             backpressure.is_some() && matches!(self.ingress_policy, IngressPolicy::FailClosed);
         if fail_closed {
             self.last_events.clear();
+            self.source_telemetry.cancel_recovery();
             self.started = false;
             self.readiness = RuntimeReadiness::FailedClosed;
         } else {
             self.last_events = events.clone();
         }
 
+        self.source_telemetry.queue_begin(events.len());
         if !fail_closed {
             for event in events.drain(..) {
+                self.source_telemetry.dequeue();
+                self.source_telemetry.observe(
+                    RuntimeLatencyStage::IngressQueue,
+                    batch_ready_ns,
+                    self.clock.now_ns(),
+                );
                 if let Err(error) = self.process_event(event, effective_quality, true) {
+                    self.source_telemetry.discard_pending();
                     self.fault_injection.finish_poll();
                     return Err(error);
                 }
