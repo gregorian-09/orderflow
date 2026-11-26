@@ -1,0 +1,42 @@
+//! Crate-private prepublication observation for canonical adapter composition.
+use super::ItchServiceError;
+use crate::{ItchOrderBook, ItchOrderBookTransition};
+
+#[derive(Clone, Copy)]
+pub(crate) struct ServiceCommit {
+    pub generation: u64,
+    pub session: [u8; 10],
+    pub previous: Option<u64>,
+    pub snapshot: u64,
+    pub received_ns: u64,
+}
+#[derive(Clone, Copy)]
+pub(crate) struct ServiceMessage {
+    pub sequence: u64,
+    pub received_ns: u64,
+    pub retransmission: bool,
+}
+/// Stages a canonical consumer alongside a tentative service candidate.
+/// Callbacks must not publish effects: later replay, book, or deadline failure
+/// leaves the service uncommitted and the consumer must discard its workspace.
+pub(crate) trait ServiceObserver {
+    fn baseline(&mut self, _book: &ItchOrderBook) -> Result<(), ItchServiceError> {
+        Ok(())
+    }
+    fn begin(&mut self, _commit: ServiceCommit) -> Result<(), ItchServiceError> {
+        Ok(())
+    }
+    fn message(
+        &mut self,
+        _message: ServiceMessage,
+        _payload: &[u8],
+        _transition: Option<ItchOrderBookTransition>,
+    ) -> Result<(), ItchServiceError> {
+        Ok(())
+    }
+    fn book(&mut self, _book: &ItchOrderBook, _sequence: u64) -> Result<(), ItchServiceError> {
+        Ok(())
+    }
+}
+pub(super) struct Ignore;
+impl ServiceObserver for Ignore {}

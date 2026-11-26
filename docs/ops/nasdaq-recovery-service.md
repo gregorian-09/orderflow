@@ -111,3 +111,9 @@ pending-buffer tests cover ordering, duplicates/conflicts, packet-wide rollback,
 and bounded range arithmetic. Atomic snapshot/replay tests cover late failure
 rollback and scratch reuse. External venue access and live certification are
 separate E08/X01/X02 evidence.
+
+The [canonical runtime bridge](nasdaq-canonical-bridge.md) now implements N15
+through a private prepublication observer. The default service-only API retains
+its existing book-continuity contract. Canonical conversion can reject a staged
+candidate before the owned service publishes it; no extra public callback or
+transport ownership API is required.

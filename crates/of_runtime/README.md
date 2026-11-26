@@ -1084,3 +1084,14 @@ Related files are grouped by responsibility:
 Integration tests are grouped under `tests/config/`, `tests/engine/`,
 `tests/subscriptions/`, and `tests/composition/`. Explicit `[[test]]` entries
 preserve the existing Cargo target names.
+
+## Nasdaq canonical adapter composition
+
+The additive `nasdaq-itch` feature forwards `of_adapters/nasdaq_itch`.
+Construct `ItchMarketDataAdapter` with explicit canonical mappings, integer
+scales, a source-midnight epoch anchor, and a trade-classification policy, then
+pass it to the existing generic `Engine::new`. The provider factory and default
+feature set remain unchanged. Native composition tests verify quotes, classified
+trade volume/delta, and signal state through the unchanged engine contract.
+See [Nasdaq canonical runtime bridge](https://github.com/gregorian-09/orderflow/blob/main/docs/ops/nasdaq-canonical-bridge.md)
+for classification provenance, snapshot-covered trade gaps, and failure bounds.

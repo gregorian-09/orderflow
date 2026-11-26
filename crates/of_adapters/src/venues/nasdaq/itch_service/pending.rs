@@ -7,6 +7,8 @@ struct Record {
     sequence: u64,
     offset: usize,
     length: usize,
+    received_ns: u64,
+    retransmission: bool,
 }
 #[derive(Debug)]
 pub(super) struct Pending {
@@ -52,6 +54,8 @@ impl Pending {
         &mut self,
         packet: &MoldUdp64Packet<'_>,
         anchor: Option<u64>,
+        received_ns: u64,
+        retransmission: bool,
     ) -> Result<(), Error> {
         let mut added = 0usize;
         let mut bytes = 0usize;
@@ -98,11 +102,26 @@ impl Pending {
                         sequence,
                         offset,
                         length: payload.len(),
+                        received_ns,
+                        retransmission,
                     },
                 );
             }
         }
         Ok(())
+    }
+    pub(super) fn provenance(&self, sequence: u64) -> Option<super::ServiceMessage> {
+        self.records
+            .binary_search_by_key(&sequence, |record| record.sequence)
+            .ok()
+            .map(|index| {
+                let record = &self.records[index];
+                super::ServiceMessage {
+                    sequence,
+                    received_ns: record.received_ns,
+                    retransmission: record.retransmission,
+                }
+            })
     }
     pub(super) fn missing(&self, anchor: u64, target: u64) -> Option<(u64, u16)> {
         if anchor >= target {
@@ -137,7 +156,12 @@ mod tests {
     }
     fn admit(pending: &mut Pending, seq: u64, payloads: &[&[u8]]) -> Result<(), Error> {
         let bytes = packet(seq, payloads);
-        pending.admit(&MoldUdp64Packet::decode(&bytes, 128).unwrap(), Some(10))
+        pending.admit(
+            &MoldUdp64Packet::decode(&bytes, 128).unwrap(),
+            Some(10),
+            0,
+            false,
+        )
     }
     fn event(code: u8) -> [u8; 12] {
         let mut bytes = [0; 12];
@@ -192,5 +216,28 @@ mod tests {
         assert_eq!(pending.missing(u64::MAX - 1, u64::MAX), Some((u64::MAX, 1)));
         assert_eq!(pending.missing(u64::MAX, u64::MAX), None);
         assert_eq!(pending.missing(20, 10), None);
+    }
+}
+
+#[cfg(test)]
+mod receipt_tests {
+    use super::*;
+    #[test]
+    fn retained_duplicates_do_not_rewrite_first_delivery_evidence() {
+        let mut wire = [0u8; 12];
+        wire[0] = b'S';
+        wire[11] = b'Q';
+        let mut bytes = [0u8; 64];
+        let count =
+            crate::moldupd64::encode_moldupd64_packet(b"SESSION001", 11, &[&wire], &mut bytes)
+                .unwrap();
+        let packet = MoldUdp64Packet::decode(&bytes[..count], 128).unwrap();
+        let mut pending = Pending::new(2, 64).unwrap();
+        pending.admit(&packet, Some(10), 100, false).unwrap();
+        pending.admit(&packet, Some(10), 200, true).unwrap();
+        let evidence = pending.provenance(11).unwrap();
+        assert_eq!(evidence.received_ns, 100);
+        assert!(!evidence.retransmission);
+        assert_eq!(pending.len(), 1);
     }
 }

@@ -19,6 +19,7 @@ all-features = true
 
 [features]
 default = []
+nasdaq-itch = ["of_adapters/nasdaq_itch"]
 tickbar = ["of_core/tickbar"]
 async-supervisor = ["dep:tokio"]
 
@@ -48,3 +49,7 @@ path = "tests/composition/sdk_composition.rs"
 [[test]]
 name = "subscription_batch"
 path = "tests/subscriptions/subscription_batch.rs"
+
+[[test]]
+name = "nasdaq_composition"
+path = "tests/composition/nasdaq_composition.rs"

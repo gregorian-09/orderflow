@@ -171,3 +171,7 @@ path = "tests/venues/nasdaq/itch_atomic_replay.rs"
 [[test]]
 name = "itch_recovery_service"
 path = "tests/venues/nasdaq/itch_recovery_service.rs"
+
+[[test]]
+name = "itch_runtime_bridge"
+path = "tests/venues/nasdaq/itch_runtime_bridge.rs"

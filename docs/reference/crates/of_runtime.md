@@ -14,6 +14,7 @@ multiline declarations, and implementation-specific detail.
 ## Features
 
 - `default`: empty feature
+- `nasdaq-itch`: `of_adapters/nasdaq_itch`
 - `tickbar`: `of_core/tickbar`
 - `async-supervisor`: `dep:tokio`
 

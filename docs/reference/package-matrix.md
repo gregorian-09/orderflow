@@ -68,6 +68,7 @@ destinations. Cargo manifests remain the source of truth.
 | `of_persist` | `(none)` | `(empty feature)` |
 | `of_persist_parquet` | `(none)` | `(empty feature)` |
 | `of_runtime` | `default` | `(empty feature)` |
+| `of_runtime` | `nasdaq-itch` | `of_adapters/nasdaq_itch` |
 | `of_runtime` | `tickbar` | `of_core/tickbar` |
 | `of_runtime` | `async-supervisor` | `dep:tokio` |
 | `of_ffi_c` | `default` | `(empty feature)` |

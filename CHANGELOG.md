@@ -7,6 +7,15 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Added
 
+- Added the opt-in `ItchMarketDataAdapter` canonical runtime bridge (N15), with
+  explicit stock-locate/core-ID maps, checked integer scales and session-day
+  epoch conversion, aggregate ranked quotes, ordered E/C/P/Q trade evidence,
+  explicit application-side classification, and two-phase service/output
+  publication. Default unclassified and non-printable trades emit no invented
+  side. Broken-trade retractions and later snapshot-covered trade-history gaps
+  fail closed unless explicit quote-recovery policy permits the latter.
+  Added runtime `nasdaq-itch` feature forwarding and native Engine composition.
+
 - Added `ItchRecoveryService` (N14), owning configured MoldUDP64 live/recovery
   sockets and a SoupBinTCP GLIMPSE client with bounded retention/reordering,
   retransmission scheduling, snapshot fallback/retries, original recovery

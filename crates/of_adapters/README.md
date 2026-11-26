@@ -3,6 +3,45 @@
 `of_adapters` defines the provider boundary between venue-specific feeds and the normalized Orderflow runtime.
 It standardizes lifecycle, subscription, polling, and health reporting while keeping provider protocol details isolated.
 
+## Nasdaq canonical runtime bridge
+
+`ItchMarketDataAdapter<C>` owns the Nasdaq recovery service and implements the
+existing `MarketDataAdapter` trait. It validates explicit stock-locate/core-ID
+mappings, checked price/quantity scales, and a host-resolved source-midnight UTC
+epoch anchor. Displayed orders aggregate into depth-ranked quotes; tentative
+order transitions and trades remain in application order. Late normalization
+failure preserves caller output and accepted book/diagnostic state.
+
+The default `ItchNoAggressor` records trades without inventing a core side.
+Applications supply an explicit `ItchTradeClassifier` to emit TradePrint, with
+classification provenance available alongside unclassified/non-printable
+observations. Later snapshot-covered trade-history gaps fail closed by default;
+quote-only recovery requires an explicit policy and reports the gap. Broken
+trades require host analytics rebuild because RawEvent has no retraction form.
+See the [canonical bridge runbook](https://github.com/gregorian-09/orderflow/blob/main/docs/ops/nasdaq-canonical-bridge.md).
+
+```no_run
+# #[cfg(feature = "nasdaq_itch")]
+# fn example(service: of_adapters::ItchServiceConfig, source_midnight_epoch_ns: u64)
+# -> Result<(), Box<dyn std::error::Error>> {
+use of_adapters::{FixedPointScale, ItchMarketDataAdapter, ItchNoAggressor,
+    ItchNormalizationConfig, ItchSymbolMapping, MarketDataAdapter, SubscribeReq};
+use of_core::SymbolId;
+let symbol = SymbolId { venue: "NASDAQ".into(), symbol: "AAPL".into() };
+let mapping = ItchSymbolMapping::new(1, *b"AAPL    ", symbol.clone(),
+    FixedPointScale::new(4)?, FixedPointScale::new(0)?)?;
+let normalization = ItchNormalizationConfig::new(vec![mapping],
+    source_midnight_epoch_ns, 10, 4096)?;
+let mut adapter = ItchMarketDataAdapter::new(service, normalization, ItchNoAggressor)?;
+adapter.connect()?;
+adapter.subscribe(SubscribeReq { symbol, depth_levels: 10 })?;
+let mut events = Vec::new();
+adapter.poll(&mut events)?;
+// Pass the adapter to of_runtime::Engine::new for the canonical runtime path.
+# Ok(())
+# }
+```
+
 ## Nasdaq live and recovery service
 
 With `nasdaq_itch`, `ItchRecoveryService` owns configured MoldUDP64 live and

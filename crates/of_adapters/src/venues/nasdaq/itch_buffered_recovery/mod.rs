@@ -12,6 +12,7 @@ use crate::{
 mod storage;
 mod transaction;
 use storage::PayloadQueue;
+pub(crate) use transaction::ReplayObservation;
 
 /// Failure during bounded ITCH capture or replay.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

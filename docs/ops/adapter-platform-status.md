@@ -44,14 +44,14 @@ plan in `new_features.md`.
 
 | Status | Work packages |
 | --- | ---: |
-| Complete within its stated component boundary | 60 |
-| Partial: implemented foundation with named missing work | 14 |
+| Complete within its stated component boundary | 61 |
+| Partial: implemented foundation with named missing work | 13 |
 | Not started in the audited surfaces | 0 |
 | External maturity gates | 2 |
 | Deferred expansion | 6 |
 | **Total inventoried** | **82** |
 
-**14 implementation work packages remain** (14 partial + 0 not started).
+**13 implementation work packages remain** (13 partial + 0 not started).
 There are also 2 external maturity gates and 6 deferred expansion packages.
 These are planning units with explicit acceptance boundaries, not estimates of
 atomic commits or equal-sized features. No production-readiness percentage is
@@ -214,7 +214,17 @@ External certification and runtime canonical event integration are E08/N15.
 | ID | Capability | Status | Source / test evidence | Completion boundary or missing acceptance |
 | --- | --- | --- | --- | --- |
 | N14 | Nasdaq retransmission/GLIMPSE service orchestration | Complete | [service owner](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/nasdaq/itch_service/mod.rs), [contracts](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/nasdaq/itch_service/contracts.rs), [scheduler/replay](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/nasdaq/itch_service/controller.rs), [GLIMPSE connection](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/nasdaq/itch_service/glimpse.rs), [retained ordering](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/nasdaq/itch_service/pending.rs), [TCP/UDP/TLS journeys](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/tests/venues/nasdaq/itch_recovery_service.rs); [runbook](nasdaq-recovery-service.md) | Opt-in ItchRecoveryService owns configured MoldUDP64 live/retransmission sockets and SoupBinTCP GLIMPSE login/snapshot transport, with pinned session/source identity, packet-wide bounded unique retention, missing-range requests/retries, fresh-snapshot fallback, original generation/attempt deadlines, cancellation/socket cleanup, and atomic complete-book replay. GLIMPSE disconnect/truncation reconnects under bounded attempts; explicit restart preserves the prior accepted anchor and observed high-water mark before fresh recovery. Bootstrap, reordered responses, fallback, source/session conflicts, malformed/late book errors, overflow, heartbeat gaps, fragmentation, expiry, restart, exhaustion and verified TLS are tested. Hosts poll regularly and authorize network endpoints; metadata completeness, normalized runtime events, permission and external certification remain N13/N15/R17/E08 contracts. |
-| N15 | Nasdaq normalization and runtime adapter bridge | Partial | [itch_projection.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/nasdaq/itch_projection.rs), [adapter_contract.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/contracts/adapter_contract.rs) | Aggregate order mutations into price levels, resolve core SymbolId, scale prices/quantities and assign supported trade classification/provenance explicitly; emit BookUpdate/TradePrint through MarketDataAdapter. Do not reinterpret ITCH order side as an inferred aggressor. |
+| N15 | Nasdaq normalization and runtime adapter bridge | Complete | [adapter](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/nasdaq/itch_bridge/mod.rs), [identity/classification contracts](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/nasdaq/itch_bridge/contracts.rs), [rank aggregation](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/nasdaq/itch_bridge/normalizer/book.rs), [trade conversion](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/nasdaq/itch_bridge/normalizer/trades.rs), [native journeys](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/tests/venues/nasdaq/itch_runtime_bridge.rs), [runtime composition](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/tests/composition/nasdaq_composition.rs); [runbook](nasdaq-canonical-bridge.md) | Opt-in ItchMarketDataAdapter owns the N14 service and stages canonical identity/scaling/time conversion before either service or caller publication. Snapshot baselines and each order transition aggregate into ranked quotes, including hidden promotion and idle subscription reprojection; E/C/P/Q trade evidence stays in application order. Only explicit application classifications emit TradePrint; no ITCH indicator/resting side is inferred as an aggressor. Unclassified/non-printable observations, session/generation/match/order/cross/receipt provenance and trade-history coverage are exposed. Unknown/conflicting identities, inexact/overflowed values, unsupported retractions, capacity errors and forbidden snapshot-covered trade gaps fail closed, including across reconnect. Native Engine books/analytics/signals and independent price-map oracle tests pass. Defaults/factory/C ABI are unchanged; runtime nasdaq-itch forwarding is additive. Metadata freshness, enforced consumer permission, broader telemetry/performance/certification remain N13/R17/R19/E07/E08. |
+
+N15 passed 16 native canonical adapter journeys plus one owned-transport Engine
+composition journey, also under ASan/LeakSanitizer. Miri passed three numeric/
+identity/120-step independent price-map model tests, nine atomic replay journeys,
+and four retention/receipt tests. Adapter/runtime/C ABI matrices passed 739
+all-feature and 432 no-default-feature tests (14 existing ignored doctests each).
+Strict Clippy, formatting, rustdoc/missing-doc coverage, generated references,
+strict docs build and C ABI manifest/103 export checks passed. Compatibility
+review confirms unchanged existing signatures/layouts/defaults, no dependencies
+added, and one additive runtime feature; no factory provider was repurposed.
 
 ### Open CME integration
 
@@ -266,14 +276,14 @@ External certification and runtime canonical event integration are E08/N15.
 
 | Old checklist entry | Reconciled status | Canonical ledger IDs |
 | --- | --- | --- |
-| WebSocket depth update continuity | Partial overall: opt-in price-keyed reconstruction is complete, but automatic snapshot/bootstrap/recovery is not | W05 complete; W04 remains |
+| WebSocket depth update continuity | Complete for opt-in price-keyed reconstruction and configured automatic snapshot/bootstrap/recovery | W05 and W04; external certification remains separate |
 | WebSocket fixture replay | Complete within bounded message/session fixture workflows | W03 and T03; live recording hooks and transport/retry policy remain host-owned |
 | Parse variable-length ITCH messages safely | Complete for supported bounded frames/payloads | F02, N01 |
 | Maintain order-level state | Complete for bounded displayed orders | N05 |
-| Map stock-locate and symbols | Complete for day-scoped wire directory lookup | N04; canonical runtime SymbolId bridge is N15 |
-| Emit canonical book/trade events | Partial: wire-semantic callbacks exist; core normalized events do not | N06 complete, N15 remaining |
+| Map stock-locate and symbols | Complete for day-scoped wire directory and configured canonical runtime identities | N04 and N15 |
+| Emit canonical book/trade events | Complete for configured canonical quotes and explicitly classified trade publication | N06 and N15; unclassified evidence is preserved without an invented side |
 | Test order/trade/system/directory messages | Complete for implemented codec/book/observation contracts | N01–N12 and their tests |
-| Test duplicate/gap/malformed/unknown/reconnect/recovery paths | Partial: component tests exist; composed live service failure/reconnect matrix is missing | N02/N03/N08/E02 complete; N14/E08 remaining |
+| Test duplicate/gap/malformed/unknown/reconnect/recovery paths | Native configured-service and canonical bridge journeys complete; independent certification bundles remain partial | N02/N03/N08/N14/N15/E02 complete; E08 remains |
 | Keep transport and payload tests separate | Complete in current module/integration organization | N01, N02, N03, W01 |
 
 ## Scope and stale-claim corrections

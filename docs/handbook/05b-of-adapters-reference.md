@@ -4515,3 +4515,16 @@ only accepted live continuity; metadata and execution permission remain separate
 See [Nasdaq live and recovery service](../ops/nasdaq-recovery-service.md) for
 configuration, memory bounds, failure guarantees, restart constraints, and
 native TCP/UDP/TLS verification evidence.
+
+### Nasdaq canonical runtime bridge
+
+`ItchMarketDataAdapter<C>` composes the owned recovery service with explicit
+`ItchNormalizationConfig` and `ItchSymbolMapping` values. It aggregates displayed
+orders into price ranks and emits canonical events in application order. Explicit
+`ItchTradeClassifier` decisions carry nonzero provenance IDs; the default
+`ItchNoAggressor` records observations without guessing a core side. Checked
+scales and host-resolved source-midnight epochs prevent implicit unit/date
+assumptions. Normalization failure rejects the tentative service publication
+and caller output together. [Canonical bridge operations](../ops/nasdaq-canonical-bridge.md)
+documents snapshot/trade-history policies, unsupported retractions, and runtime
+composition evidence. Metadata/execution permission remains a separate contract.

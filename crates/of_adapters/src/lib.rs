@@ -56,6 +56,9 @@ mod framing;
 #[path = "venues/nasdaq/itch.rs"]
 pub mod itch;
 #[cfg(feature = "nasdaq_itch")]
+#[path = "venues/nasdaq/itch_bridge/mod.rs"]
+mod itch_bridge;
+#[cfg(feature = "nasdaq_itch")]
 #[path = "venues/nasdaq/itch_buffered_recovery/mod.rs"]
 mod itch_buffered_recovery;
 #[cfg(feature = "nasdaq_itch")]
@@ -189,6 +192,8 @@ pub use datagram_replay::*;
 pub use discovery::*;
 pub use factory::*;
 pub use framing::*;
+#[cfg(feature = "nasdaq_itch")]
+pub use itch_bridge::*;
 #[cfg(feature = "nasdaq_itch")]
 pub use itch_buffered_recovery::*;
 #[cfg(feature = "nasdaq_itch")]

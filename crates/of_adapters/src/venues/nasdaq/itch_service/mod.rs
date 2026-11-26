@@ -2,6 +2,7 @@
 mod contracts;
 mod controller;
 mod glimpse;
+mod observer;
 mod pending;
 use crate::{
     transport::{DatagramTransport, TransportCancellation, TransportControl},
@@ -10,6 +11,7 @@ use crate::{
 };
 use contracts::transport;
 pub use contracts::*;
+pub(crate) use observer::{ServiceCommit, ServiceMessage, ServiceObserver};
 use std::{fmt, net::SocketAddr, time::Instant};
 
 /// Poll-driven Nasdaq book-continuity service with owned bounded transports.
@@ -145,6 +147,9 @@ impl ItchRecoveryService {
             receive,
         })
     }
+    pub(crate) fn cancellation_token(&self) -> TransportCancellation {
+        self.cancellation.clone()
+    }
     /// Returns current book-continuity progress, without implying metadata readiness.
     pub fn status(&self) -> ItchServiceStatus {
         ItchServiceStatus {
@@ -225,7 +230,14 @@ impl ItchRecoveryService {
     /// Returns terminal wire/session/conflict/capacity/book errors, exhausted
     /// attempts, cancellation, expiry, transport failure, or an invalid lifecycle.
     pub fn poll(&mut self) -> Result<ItchServiceStatus, ItchServiceError> {
-        match self.advance() {
+        self.poll_observed(0, &mut observer::Ignore)
+    }
+    pub(crate) fn poll_observed(
+        &mut self,
+        received_ns: u64,
+        observer: &mut impl ServiceObserver,
+    ) -> Result<ItchServiceStatus, ItchServiceError> {
+        match self.advance(received_ns, observer) {
             Ok(()) => Ok(self.status()),
             Err(error) => {
                 self.close();

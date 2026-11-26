@@ -22,7 +22,11 @@ impl ItchRecoveryService {
         }
         Ok(())
     }
-    pub(super) fn advance(&mut self) -> Result<(), Error> {
+    pub(super) fn advance(
+        &mut self,
+        received_ns: u64,
+        observer: &mut impl super::ServiceObserver,
+    ) -> Result<(), Error> {
         self.check()?;
         // One bounded read budget per socket prevents either lane starving the other.
         for recovery in [false, true] {
@@ -78,8 +82,12 @@ impl ItchRecoveryService {
                 let high = packet
                     .last_sequence()
                     .or_else(|| packet.first_sequence().checked_sub(1));
-                self.pending
-                    .admit(&packet, self.current.recovery().last_sequence())?;
+                self.pending.admit(
+                    &packet,
+                    self.current.recovery().last_sequence(),
+                    received_ns,
+                    recovery,
+                )?;
                 if let Some(high) = high.filter(|_| !recovery) {
                     self.target = Some(self.target.map_or(high, |old| old.max(high)));
                 }
@@ -117,7 +125,7 @@ impl ItchRecoveryService {
                 .missing(anchor, self.target.unwrap_or(anchor))
                 .is_none()
             {
-                return self.publish(anchor);
+                return self.publish(anchor, received_ns, observer);
             }
             // A sealed GLIMPSE snapshot can still need missing incrementals.
             self.state = State::Retransmission;
@@ -235,16 +243,58 @@ impl ItchRecoveryService {
             .ok_or(Error::InvalidConfiguration)?;
         Ok(())
     }
-    fn publish(&mut self, anchor: u64) -> Result<(), Error> {
+    fn publish(
+        &mut self,
+        anchor: u64,
+        received_ns: u64,
+        observer: &mut impl super::ServiceObserver,
+    ) -> Result<(), Error> {
+        observer.begin(super::ServiceCommit {
+            generation: self.generation,
+            session: self.config.glimpse.session,
+            previous: self
+                .current
+                .recovery()
+                .last_sequence()
+                .or(self.minimum_snapshot),
+            snapshot: anchor,
+            received_ns,
+        })?;
         self.candidate.reset();
         for (seq, payload) in self.pending.iter().filter(|(seq, _)| *seq > anchor) {
             self.candidate
                 .observe_payload(seq, payload)
                 .map_err(|_| Error::Book)?;
         }
-        self.candidate
-            .install_snapshot_replay(&self.snapshot, &mut self.scratch)
-            .map_err(|_| Error::Book)?;
+        self.candidate.install_snapshot_replay_with(
+            &self.snapshot,
+            &mut self.scratch,
+            |observation| match observation {
+                crate::itch_buffered_recovery::ReplayObservation::Snapshot(book) => {
+                    observer.baseline(book)
+                }
+                crate::itch_buffered_recovery::ReplayObservation::Message {
+                    sequence,
+                    payload,
+                    decision,
+                } => {
+                    let message = self.pending.provenance(sequence).ok_or(Error::Book)?;
+                    let transition = match decision {
+                        crate::ItchOrderBookRecoveryDecision::Applied { transition, .. } => {
+                            transition
+                        }
+                        _ => return Err(Error::Book),
+                    };
+                    observer.message(message, payload, transition)
+                }
+            },
+        )?;
+        let sequence = self
+            .candidate
+            .recovery()
+            .last_sequence()
+            .ok_or(Error::Book)?;
+        observer.book(self.candidate.recovery().order_book(), sequence)?;
         self.check()?;
         std::mem::swap(&mut self.current, &mut self.candidate);
         self.pending.reset();

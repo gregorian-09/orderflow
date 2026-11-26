@@ -3,6 +3,15 @@
 use super::{ItchBufferedOrderBookRecovery, ItchBufferedRecoveryError};
 use crate::{itch::decode_itch5, ItchGlimpseOrderSnapshot, ItchOrderBookRecovery};
 
+pub(crate) enum ReplayObservation<'a> {
+    Snapshot(&'a crate::ItchOrderBook),
+    Message {
+        sequence: u64,
+        payload: &'a [u8],
+        decision: crate::ItchOrderBookRecoveryDecision,
+    },
+}
+
 impl ItchBufferedOrderBookRecovery {
     /// Installs a sealed snapshot and replays all retained payloads atomically.
     ///
@@ -46,16 +55,33 @@ impl ItchBufferedOrderBookRecovery {
         snapshot: &ItchGlimpseOrderSnapshot,
         scratch: &mut ItchOrderBookRecovery,
     ) -> Result<(), ItchBufferedRecoveryError> {
+        self.install_snapshot_replay_with(snapshot, scratch, |_| Ok(()))
+    }
+
+    /// Observes tentative baseline/messages before destination publication.
+    /// Observer effects must stay private: a later replay error preserves this
+    /// owner but does not roll back the observer's disposable workspace.
+    pub(crate) fn install_snapshot_replay_with<E, F>(
+        &mut self,
+        snapshot: &ItchGlimpseOrderSnapshot,
+        scratch: &mut ItchOrderBookRecovery,
+        mut observe: F,
+    ) -> Result<(), E>
+    where
+        E: From<ItchBufferedRecoveryError>,
+        F: FnMut(ReplayObservation<'_>) -> Result<(), E>,
+    {
         if scratch.domain() != self.recovery.domain()
             || scratch.order_book().capacity() != self.recovery.order_book().capacity()
             || scratch.max_buffered_incrementals() != self.recovery.max_buffered_incrementals()
         {
-            return Err(ItchBufferedRecoveryError::IncompatibleReplayScratch);
+            return Err(ItchBufferedRecoveryError::IncompatibleReplayScratch.into());
         }
         scratch.stage_recovery_from(&self.recovery);
         snapshot
             .install_into(scratch)
             .map_err(ItchBufferedRecoveryError::Snapshot)?;
+        observe(ReplayObservation::Snapshot(scratch.order_book()))?;
         for (sequence, payload) in self.payloads.iter() {
             if scratch.last_sequence().is_some_and(|last| sequence <= last) {
                 scratch
@@ -67,12 +93,18 @@ impl ItchBufferedOrderBookRecovery {
                 return Err(ItchBufferedRecoveryError::ReplayNotContiguous {
                     expected: scratch.next_expected(),
                     received: sequence,
-                });
+                }
+                .into());
             }
             let message = decode_itch5(payload).map_err(ItchBufferedRecoveryError::Decode)?;
-            scratch
+            let decision = scratch
                 .observe_message(sequence, &message)
                 .map_err(ItchBufferedRecoveryError::Recovery)?;
+            observe(ReplayObservation::Message {
+                sequence,
+                payload,
+                decision,
+            })?;
         }
         scratch
             .complete_replay()

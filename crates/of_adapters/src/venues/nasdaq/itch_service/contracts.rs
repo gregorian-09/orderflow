@@ -18,6 +18,8 @@ pub enum ItchServiceError {
     ConflictingReplay,
     /// A staged snapshot or incremental failed book validation.
     Book,
+    /// An internal canonical consumer rejected the tentative publication.
+    ConsumerRejected,
     /// A transport operation failed without exposing its platform message.
     Transport,
     /// The fixed recovery deadline expired.
@@ -189,6 +191,9 @@ pub struct ItchServiceConfig {
     pub(super) limits: ItchServiceLimits,
 }
 impl ItchServiceConfig {
+    pub(crate) fn order_capacity(&self) -> usize {
+        self.limits.orders
+    }
     /// Validates all resolved service endpoints before socket ownership begins.
     ///
     /// Live and retransmission sources are pinned by address and ten-byte session.
@@ -260,4 +265,10 @@ pub struct ItchServiceStatus {
     pub requests: u16,
     /// Opened GLIMPSE connection attempts in the current recovery attempt.
     pub snapshot_attempts: u16,
+}
+
+impl From<crate::ItchBufferedRecoveryError> for ItchServiceError {
+    fn from(_: crate::ItchBufferedRecoveryError) -> Self {
+        Self::Book
+    }
 }
