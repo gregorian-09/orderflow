@@ -6,17 +6,29 @@ use of_core::{
     AnalyticsSnapshot, BookSnapshot, DataQualityFlags, SignalSnapshot, SignalState, SymbolId,
 };
 
+#[path = "models/builtin.rs"]
 mod builtin;
+#[path = "evaluation/calibration.rs"]
 mod calibration;
+#[path = "persistence/checkpoint.rs"]
 mod checkpoint;
+#[path = "models/ensemble.rs"]
 mod ensemble;
+#[path = "evaluation/explanation.rs"]
 mod explanation;
+#[path = "contracts/features.rs"]
 mod features;
+#[path = "contracts/foundation.rs"]
 mod foundation;
+#[path = "models/models.rs"]
 mod models;
+#[path = "models/registry.rs"]
 mod registry;
+#[path = "evaluation/shadow.rs"]
 mod shadow;
+#[path = "evaluation/stabilizer.rs"]
 mod stabilizer;
+#[path = "evaluation/validation.rs"]
 mod validation;
 
 #[allow(unused_imports)]
@@ -55,4 +67,4 @@ pub use shadow::*;
 pub use stabilizer::*;
 pub use validation::*;
 
-include!("tests.rs");
+include!("testing/tests.rs");

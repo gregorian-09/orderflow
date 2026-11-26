@@ -34,13 +34,13 @@ pub(crate) const DEFAULT_BATCH_ROWS: usize = 32_768;
 pub(crate) const DEFAULT_ROW_GROUP_ROWS: usize = 131_072;
 pub(crate) const HASH_BUFFER_BYTES: usize = 64 * 1024;
 
-#[path = "parquet_helpers.rs"]
+#[path = "storage/parquet_helpers.rs"]
 mod helpers;
-#[path = "parquet_temp.rs"]
+#[path = "storage/parquet_temp.rs"]
 mod temp;
-#[path = "parquet_types.rs"]
+#[path = "contracts/parquet_types.rs"]
 mod types;
-#[path = "parquet_writer.rs"]
+#[path = "storage/parquet_writer.rs"]
 mod writer;
 
 pub(crate) use helpers::*;
@@ -48,4 +48,4 @@ pub(crate) use temp::TemporaryExport;
 pub use types::*;
 pub use writer::*;
 
-include!("parquet_tests.rs");
+include!("testing/parquet_tests.rs");

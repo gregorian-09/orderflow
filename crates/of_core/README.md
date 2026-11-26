@@ -359,3 +359,13 @@ A common progression is:
 2. test threshold logic over [`AnalyticsSnapshot`] and [`DerivedAnalyticsSnapshot`]
 3. once stable, move the logic into an `of_signals::SignalModule`
 4. finally run it inside `of_runtime` for live or replay orchestration
+
+## Source organization
+
+`src/lib.rs` preserves the existing module hierarchy and public re-exports.
+Related files are grouped by responsibility:
+
+- `src/analytics/`: `accumulator`, `patterns`, `quality`, `specialized`, `statistics`, `tracking`.
+- `src/domain/`: `domain`.
+- `src/support/`: `support`.
+- `src/testing/`: `tests`.

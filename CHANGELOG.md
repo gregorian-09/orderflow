@@ -145,18 +145,18 @@ and this project follows [Semantic Versioning](https://semver.org/).
   packet boundaries and elapsed offsets for timed replay; invalid identity,
   timestamps, budgets, truncation and trailing data fail before publication.
   Writer validation leaves output untouched; I/O failures retain ordinary
-  reader/writer prefix semantics. See `crates/of_adapters/tests/datagram_capture.rs`.
+  reader/writer prefix semantics. See `crates/of_adapters/tests/capture/datagram_capture.rs`.
 - Added allocation-free `TimedDatagramFixtureReplay` with caller-supplied
   elapsed-time scheduling, equal-offset bursts, explicit waits/delivery/EOF,
   and independent rewind/clone state. Clock or buffer errors preserve packet
   position, destination bytes and the last successful clock sample. Capture
   files and host scheduling remain separate. See
-  `crates/of_adapters/tests/timed_datagram_replay.rs`.
+  `crates/of_adapters/tests/capture/timed_datagram_replay.rs`.
 - Added reusable runtime poll input storage with a configurable retained-slot
   budget (4,096 by default, zero to disable) and capacity diagnostics. Returned
   success/error paths clear payloads and reuse within-budget storage; oversized
   allocations are released without changing event admission or `last_events()`
-  behavior. See `crates/of_runtime/tests/poll_buffer.rs` for failure cleanup,
+  behavior. See `crates/of_runtime/tests/engine/poll_buffer.rs` for failure cleanup,
   backpressure, state-hash equivalence and warm-up allocation-growth evidence.
 - Added opt-in bounded Binance Spot price-keyed depth reconciliation with
   strict snapshot/delta JSON decoding, explicit local readiness, and atomic
@@ -165,12 +165,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
   unsubscribe reconcile consumer levels. Errors preserve accepted books,
   sequences and pending events; stream errors require fresh snapshots.
   Existing defaults remain compatible. REST fetching and pre-snapshot live
-  buffering remain host-owned. See `crates/of_adapters/tests/binance_depth.rs`.
+  buffering remain host-owned. See `crates/of_adapters/tests/venues/binance/binance_depth.rs`.
 - Added optional `ItchRegShoTable` observations for ITCH `Y` messages, with copied
   per-locate symbols, headers, sequences, and typed/unknown action codes.
   Admission is allocation-free after construction; malformed, stale,
   conflicting, and changed-symbol updates preserve all accepted evidence.
-  See `crates/of_adapters/tests/itch_reg_sho.rs` for reset, buffer ownership,
+  See `crates/of_adapters/tests/venues/nasdaq/itch_reg_sho.rs` for reset, buffer ownership,
   sequence-boundary, and fragmented SoupBinTCP integration evidence.
 - Added allocation-free `ItchMwcbTracker` observations behind `nasdaq_itch`,
   preserving raw decline prices and typed/unknown breach codes with independent
@@ -232,7 +232,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
   and issue-subtype fields. Return `ItchDirectoryError::InvalidFieldLength`
   before changing any mapping or count instead of panicking during a copy.
   Existing valid replacements and reserved-locate errors remain unchanged.
-  See `crates/of_adapters/tests/itch_directory_admission.rs` for rejection,
+  See `crates/of_adapters/tests/venues/nasdaq/itch_directory_admission.rs` for rejection,
   ownership, and corrected-retry regression coverage.
 - Decode canonical 25-byte ITCH Stock Trading Action (`H`) messages according
   to the pinned Nasdaq 2015-03-06 specification, section 4.2.2. Continue accepting

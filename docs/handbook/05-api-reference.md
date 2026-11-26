@@ -162,7 +162,7 @@ Public functions/methods:
 
 `MarketDataAdapter` trait methods:
 
-- [`MarketDataAdapter::connect()`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/adapter_contract.rs) — Opens or establishes the provider/session connection.
+- [`MarketDataAdapter::connect()`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/contracts/adapter_contract.rs) — Opens or establishes the provider/session connection.
 - `subscribe(SubscribeReq)` — Registers a symbol or stream and records the requested subscription state.
 - `unsubscribe(SymbolId)` — Removes a symbol or stream subscription and releases its active state.
 - `poll(&mut Vec<RawEvent>)` — Processes one bounded unit of provider work and emits normalized events.
@@ -294,8 +294,8 @@ Validation functions and methods:
 
 Calibration functions and methods:
 
-- `SignalCalibrationConfig::new(bin_width_bps) -> SignalCalibrationConfig` — Creates a new signal with absolute delta threshold.
-- `SignalCalibrationPoint::new(raw_confidence_bps, calibrated_confidence_bps) -> SignalCalibrationPoint` — Creates a new signal with absolute delta threshold.
+- `SignalCalibrationConfig::new(bin_width_bps) -> SignalCalibrationConfig` — Creates calibration config from a bin width in basis points.
+- `SignalCalibrationPoint::new(raw_confidence_bps, calibrated_confidence_bps) -> SignalCalibrationPoint` — Creates a calibration point.
 - `SignalCalibrationCurve::new(points) -> SignalCalibrationCurve` — Creates a curve from calibration points sorted by raw confidence.
 - `SignalConfidenceCalibrator::calibrate_confidence_bps(raw_confidence_bps) -> u16` — Maps a raw confidence value through the configured calibration curve.
 - `SignalOutcomeRecord::new(module_id, state, confidence_bps, predicted_direction, markout_direction, correct) -> SignalOutcomeRecord` — Creates a signal outcome record.
@@ -318,7 +318,7 @@ Ensemble functions and methods:
 - `SignalEnsemblePolicy::with_conflict_policy(policy) -> SignalEnsemblePolicy` — Returns this policy with a different conflict policy.
 - `SignalEnsemblePolicy::with_veto_policy(policy) -> SignalEnsemblePolicy` — Returns this policy with a different veto policy.
 - `SignalEnsemblePolicy::with_min_confidence_bps(min_confidence_bps) -> SignalEnsemblePolicy` — Returns this policy with a minimum child confidence.
-- `SignalEnsembleVote::new(module_id, state, confidence_bps) -> SignalEnsembleVote` — Creates a new signal with absolute delta threshold.
+- `SignalEnsembleVote::new(module_id, state, confidence_bps) -> SignalEnsembleVote` — Creates a child ensemble vote.
 - `SignalEnsembleVote::from_snapshot(&SignalSnapshot) -> SignalEnsembleVote` — Creates an ensemble vote from a signal snapshot.
 - `SignalEnsembleVote::from_explanation(&SignalExplanation) -> SignalEnsembleVote` — Creates an ensemble vote from a signal explanation.
 - `SignalEnsembleVote::with_weight_bps(weight_bps) -> SignalEnsembleVote` — Returns this vote with a different child weight.
@@ -331,7 +331,7 @@ Checkpoint and shadow-mode functions and methods:
 
 - `SignalCheckpoint::new(module_id, signal_version, state) -> SignalCheckpoint` — Creates checkpoint metadata for a signal state.
 - `SignalCheckpoint::from_snapshot(&SignalSnapshot, signal_version) -> SignalCheckpoint` — Creates checkpoint metadata from a signal snapshot.
-- `SignalCheckpointRestorePolicy::new() -> SignalCheckpointRestorePolicy` — Creates a new signal with absolute delta threshold.
+- `SignalCheckpointRestorePolicy::new() -> SignalCheckpointRestorePolicy` — Creates a restore policy that accepts the current checkpoint schema.
 - `validate_signal_checkpoint_restore(&SignalCheckpoint, &SignalCheckpointRestorePolicy) -> SignalCheckpointValidationReport` — Validates checkpoint metadata against a restore policy.
 - `CheckpointableSignal::checkpoint() -> SignalCheckpoint` — Captures the component state needed for deterministic restart.
 - `CheckpointableSignal::restore_checkpoint(&SignalCheckpoint) -> Result<(), SignalCheckpointRestoreError>` — Validates and restores a previously captured component state.
@@ -355,7 +355,7 @@ Feature vector and model-support functions and methods:
 - `FeatureSchema::with_feature(feature) -> FeatureSchema` — Returns this schema with an appended feature descriptor.
 - `FeatureSchema::feature_index(id) -> Option<usize>` — Returns the index for a feature id.
 - `FeatureSchema::feature(id) -> Option<&FeatureDescriptor>` — Returns a feature descriptor by id.
-- `FeatureVectorView::new(schema, values, quality, timestamp_ns) -> FeatureVectorView` — Creates a new signal with absolute delta threshold.
+- `FeatureVectorView::new(schema, values, quality, timestamp_ns) -> FeatureVectorView` — Creates a borrowed feature vector view.
 - `FeatureVectorView::value(id) -> Option<f64>` — Returns a feature value by id.
 - `FeatureVectorView::quality(id) -> Option<FeatureQualityFlags>` — Returns feature quality flags by id.
 - `FeatureVectorView::validate(now_ns) -> FeatureVectorValidationReport` — Validates this feature vector against its schema.
@@ -442,7 +442,7 @@ Public runtime methods:
 - `Engine::apply_config_reload(ConfigReloadPlan)` — Applies a prepared candidate at an exclusive control-plane boundary.
 
 - `with_persistence(Option<RollingStore>)` — Injects optional persistence backend.
-- `start()` — Starts an asynchronous supervisor on the currently entered Tokio runtime.
+- `start()` — Connects adapter and marks runtime as started.
 - `stop()` — Drains ready adapter events, then stops runtime state and emits a health transition.
 - `subscribe(SymbolId, depth_levels)` — Subscribes to symbol stream through adapter.
 - `unsubscribe(SymbolId)` — Unsubscribes symbol from adapter stream.

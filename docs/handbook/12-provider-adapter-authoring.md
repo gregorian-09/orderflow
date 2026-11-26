@@ -162,12 +162,12 @@ Before implementing an adapter, read these sources in order:
 
 1. `crates/of_execution/src/lib.rs` for the execution trait, capabilities,
    health, errors, routes, buffers, and engine integration;
-2. `crates/of_execution/src/oms.rs` for factories, lifecycle, throttling,
+2. `crates/of_execution/src/oms/oms.rs` for factories, lifecycle, throttling,
    and convenience helpers;
 3. `crates/of_adapters/src/lib.rs` for market-data contracts and status;
 4. the closest existing provider module under `crates/of_adapters/src/`;
 5. `crates/of_fix/src/lib.rs` and `session.rs` for FIX behavior;
-6. `crates/of_execution_adapters/src/fix.rs` and its `fix/`
+6. `crates/of_execution_adapters/src/fix/mod.rs` and its `fix/`
    modules for the live FIX composition;
 7. the relevant crate README and handbook reference page;
 8. provider conformance and certification tests;

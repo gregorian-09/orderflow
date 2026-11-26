@@ -1,7 +1,10 @@
 #![doc = include_str!("../README.md")]
 
+#[path = "config/config.rs"]
 mod config;
+#[path = "engine/engine.rs"]
 mod engine;
+#[path = "observability/wire_discovery.rs"]
 mod wire_discovery;
 
 pub use wire_discovery::{wire_profile_inventory_json, wire_profile_json};
@@ -35,4 +38,4 @@ pub use engine::{
 pub(crate) use engine::rotated_path;
 
 #[cfg(test)]
-include!("tests.rs");
+include!("testing/tests.rs");

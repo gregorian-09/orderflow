@@ -533,3 +533,13 @@ Additional project documentation:
 - `docs/handbook/05g-of-execution-core-reference.md`
 - `docs/handbook/09-oms-architecture.md`
 - `docs/handbook/11-low-latency-design.md`
+
+## Source organization
+
+`src/lib.rs` preserves the existing module hierarchy and public re-exports.
+Related files are grouped by responsibility:
+
+- `src/contracts/`: `execution_core_foundation`, `execution_core_orders`.
+- `src/journal/`: `execution_core_wal`.
+- `src/risk/`: `execution_core_risk`.
+- `src/testing/`: `execution_core_tests`.

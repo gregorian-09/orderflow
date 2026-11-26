@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "of_runtime"
 version.workspace = true
 edition.workspace = true
@@ -31,3 +32,19 @@ serde_json = "1"
 sha2 = { version = "0.11.0", default-features = false }
 toml = "0.8"
 tokio = { version = "1.53.1", default-features = false, features = ["macros", "rt", "sync", "time"], optional = true }
+
+[[test]]
+name = "config_reload"
+path = "tests/config/config_reload.rs"
+
+[[test]]
+name = "poll_buffer"
+path = "tests/engine/poll_buffer.rs"
+
+[[test]]
+name = "sdk_composition"
+path = "tests/composition/sdk_composition.rs"
+
+[[test]]
+name = "subscription_batch"
+path = "tests/subscriptions/subscription_batch.rs"

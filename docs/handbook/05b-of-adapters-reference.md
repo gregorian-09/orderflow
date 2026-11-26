@@ -1551,7 +1551,7 @@ policy the host chooses cannot silently expose a partially recovered book.
 ### CME conformance fault matrix
 
 The pinned CME profile has a cross-component test matrix in
-`crates/of_adapters/src/cme_conformance.rs`. The matrix is intentionally
+`crates/of_adapters/src/venues/cme/cme_conformance.rs`. The matrix is intentionally
 small, deterministic, and independent from sockets or licensed market data.
 It exercises the public profile boundaries as a consumer would use them:
 

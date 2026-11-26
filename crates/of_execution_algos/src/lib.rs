@@ -18,16 +18,27 @@ pub const DEFAULT_ALGO_RISK_VIOLATION_CAPACITY: usize = 16;
 /// Current algorithm checkpoint schema version.
 pub const ALGO_CHECKPOINT_SCHEMA_VERSION: u16 = 1;
 
+#[path = "strategies/liquidity_seeking.rs"]
 mod liquidity_seeking;
+#[path = "strategies/market_making.rs"]
 mod market_making;
+#[path = "contracts/model.rs"]
 mod model;
+#[path = "strategies/passive.rs"]
 mod passive;
+#[path = "strategies/portfolio.rs"]
 mod portfolio;
+#[path = "replay/replay.rs"]
 mod replay;
+#[path = "strategies/shortfall.rs"]
 mod shortfall;
+#[path = "strategies/slicing.rs"]
 mod slicing;
+#[path = "strategies/sor.rs"]
 mod sor;
+#[path = "support/support.rs"]
 mod support;
+#[path = "strategies/sweep.rs"]
 mod sweep;
 
 pub use liquidity_seeking::*;
@@ -42,4 +53,4 @@ pub use sor::*;
 pub(crate) use support::*;
 pub use sweep::*;
 
-include!("tests.rs");
+include!("testing/tests.rs");

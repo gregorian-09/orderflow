@@ -1204,3 +1204,14 @@ Failed submissions are discarded, and fills/statuses are folded back into
 progress. Borrowed VWAP curves and caller-owned SOR/liquidity/basket candidate
 arrays remain native Rust APIs so portable wrappers do not hide allocation and
 lifetime costs.
+
+## Source organization
+
+`src/lib.rs` preserves the existing module hierarchy and public re-exports.
+Related files are grouped by responsibility:
+
+- `src/contracts/`: `model`.
+- `src/replay/`: `replay`.
+- `src/strategies/`: `liquidity_seeking`, `market_making`, `passive`, `portfolio`, `shortfall`, `slicing`, `sor`, `sweep`.
+- `src/support/`: `support`.
+- `src/testing/`: `tests`.

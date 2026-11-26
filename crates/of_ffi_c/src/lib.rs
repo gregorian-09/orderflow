@@ -2,14 +2,23 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 #![doc = include_str!("../README.md")]
 
+#[path = "exports/analytics.rs"]
 mod analytics;
+#[path = "exports/execution.rs"]
 mod execution;
+#[path = "support/helpers.rs"]
 mod helpers;
+#[path = "exports/lifecycle.rs"]
 mod lifecycle;
+#[path = "exports/runtime.rs"]
 mod runtime;
+#[path = "exports/signals.rs"]
 mod signals;
+#[path = "support/support.rs"]
 mod support;
+#[path = "support/types.rs"]
 mod types;
+#[path = "exports/wire_profiles.rs"]
 mod wire_profiles;
 
 use std::ffi::{c_char, c_void, CString};
@@ -84,4 +93,4 @@ pub use types::*;
 pub use wire_profiles::*;
 
 #[cfg(test)]
-include!("tests.rs");
+include!("testing/tests.rs");

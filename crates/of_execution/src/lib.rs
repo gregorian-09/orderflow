@@ -19,26 +19,38 @@ pub(crate) use of_execution_core::{
     RiskContext, RiskLimits, RiskRejectReason, RouteId, TimeInForce, VenueOrderId,
 };
 
-#[path = "execution_concurrent.rs"]
+#[path = "engine/execution_concurrent.rs"]
 mod concurrent;
-#[path = "execution_contract.rs"]
+#[path = "engine/execution_contract.rs"]
 mod contract;
-#[path = "execution_engine.rs"]
+#[path = "engine/execution_engine.rs"]
 mod engine;
-#[path = "execution_sim.rs"]
+#[path = "engine/execution_sim.rs"]
 mod simulation;
 
+#[path = "operations/audit_bundle.rs"]
 mod audit_bundle;
+#[path = "operations/certification_venue.rs"]
 mod certification_venue;
+#[path = "state/drop_copy.rs"]
 mod drop_copy;
+#[path = "operations/execution_slo.rs"]
 mod execution_slo;
+#[path = "state/idempotency.rs"]
 mod idempotency;
+#[path = "risk/kill_switch.rs"]
 mod kill_switch;
+#[path = "oms/oms.rs"]
 mod oms;
+#[path = "operations/operator_control.rs"]
 mod operator_control;
+#[path = "state/order_intent.rs"]
 mod order_intent;
+#[path = "state/position_ledger.rs"]
 mod position_ledger;
+#[path = "risk/production_risk.rs"]
 mod production_risk;
+#[path = "state/reconciliation.rs"]
 mod reconciliation;
 
 pub use audit_bundle::*;
@@ -62,4 +74,4 @@ pub(crate) use simulation::{
     build_route_index, execution_price, route_reject, state_matches_route, unix_ts_nanos,
 };
 
-include!("execution_tests.rs");
+include!("testing/execution_tests.rs");

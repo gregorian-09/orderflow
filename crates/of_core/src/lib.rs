@@ -5,13 +5,21 @@ pub(crate) use std::fmt;
 pub(crate) use std::hash::Hash;
 pub(crate) use std::ops::BitOr;
 
+#[path = "analytics/accumulator.rs"]
 mod accumulator;
+#[path = "domain/domain.rs"]
 mod domain;
+#[path = "analytics/patterns.rs"]
 mod patterns;
+#[path = "analytics/quality.rs"]
 mod quality;
+#[path = "analytics/specialized.rs"]
 mod specialized;
+#[path = "analytics/statistics.rs"]
 mod statistics;
+#[path = "support/support.rs"]
 mod support;
+#[path = "analytics/tracking.rs"]
 mod tracking;
 
 pub use accumulator::*;
@@ -23,4 +31,4 @@ pub use statistics::*;
 pub(crate) use support::*;
 pub use tracking::*;
 
-include!("tests.rs");
+include!("testing/tests.rs");

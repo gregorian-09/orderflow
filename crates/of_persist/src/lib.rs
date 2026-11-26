@@ -1,14 +1,24 @@
 #![doc = include_str!("../README.md")]
 
+#[path = "recovery/checkpoint.rs"]
 mod checkpoint;
+#[path = "storage/common.rs"]
 mod common;
+#[path = "market_data/market_data_segmented.rs"]
 mod market_data_segmented;
+#[path = "market_data/market_data_writer.rs"]
 mod market_data_writer;
+#[path = "market_data/normalized_codec.rs"]
 mod normalized_codec;
+#[path = "storage/policy.rs"]
 mod policy;
+#[path = "market_data/raw_capture.rs"]
 mod raw_capture;
+#[path = "storage/retention.rs"]
 mod retention;
+#[path = "storage/rolling.rs"]
 mod rolling;
+#[path = "recovery/wal.rs"]
 mod wal;
 
 pub use checkpoint::*;
@@ -72,4 +82,4 @@ pub(crate) use rolling::{
     FileMeta, StoredBookEventWire, StoredTradeEventWire,
 };
 
-include!("tests.rs");
+include!("testing/tests.rs");

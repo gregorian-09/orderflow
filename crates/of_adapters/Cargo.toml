@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "of_adapters"
 version.workspace = true
 edition.workspace = true
@@ -34,3 +35,131 @@ of_core = { path = "../of_core", version = "0.5.0" }
 socket2.workspace = true
 native-tls = { workspace = true, optional = true }
 tungstenite = { workspace = true, optional = true }
+
+[[test]]
+name = "binance_depth"
+path = "tests/venues/binance/binance_depth.rs"
+
+[[test]]
+name = "binance_depth_replay"
+path = "tests/venues/binance/binance_depth_replay.rs"
+
+[[test]]
+name = "binance_snapshot_service"
+path = "tests/venues/binance/binance_snapshot_service.rs"
+
+[[test]]
+name = "cme_buffered"
+path = "tests/venues/cme/cme_buffered.rs"
+
+[[test]]
+name = "cme_recovery_channel_progress"
+path = "tests/venues/cme/cme_recovery_channel_progress.rs"
+
+[[test]]
+name = "datagram_capture"
+path = "tests/capture/datagram_capture.rs"
+
+[[test]]
+name = "datagram_fixture_replay"
+path = "tests/capture/datagram_fixture_replay.rs"
+
+[[test]]
+name = "datagram_transport"
+path = "tests/transport/datagram_transport.rs"
+
+[[test]]
+name = "http_transport"
+path = "tests/transport/http_transport.rs"
+
+[[test]]
+name = "itch_buffered_recovery"
+path = "tests/venues/nasdaq/itch_buffered_recovery.rs"
+
+[[test]]
+name = "itch_directory_admission"
+path = "tests/venues/nasdaq/itch_directory_admission.rs"
+
+[[test]]
+name = "itch_glimpse_snapshot"
+path = "tests/venues/nasdaq/itch_glimpse_snapshot.rs"
+
+[[test]]
+name = "itch_metadata"
+path = "tests/venues/nasdaq/itch_metadata.rs"
+
+[[test]]
+name = "itch_mwcb_state"
+path = "tests/venues/nasdaq/itch_mwcb_state.rs"
+
+[[test]]
+name = "itch_reg_sho"
+path = "tests/venues/nasdaq/itch_reg_sho.rs"
+
+[[test]]
+name = "itch_replay_discard"
+path = "tests/venues/nasdaq/itch_replay_discard.rs"
+
+[[test]]
+name = "itch_system_event"
+path = "tests/venues/nasdaq/itch_system_event.rs"
+
+[[test]]
+name = "itch_trading_action"
+path = "tests/venues/nasdaq/itch_trading_action.rs"
+
+[[test]]
+name = "itch_trading_action_state"
+path = "tests/venues/nasdaq/itch_trading_action_state.rs"
+
+[[test]]
+name = "recovery_deadline"
+path = "tests/recovery/recovery_deadline.rs"
+
+[[test]]
+name = "sdk_transport"
+path = "tests/sdk/sdk_transport.rs"
+
+[[test]]
+name = "stream_capture"
+path = "tests/capture/stream_capture.rs"
+
+[[test]]
+name = "stream_end_of_input"
+path = "tests/transport/stream_end_of_input.rs"
+
+[[test]]
+name = "stream_replay"
+path = "tests/capture/stream_replay.rs"
+
+[[test]]
+name = "stream_transport"
+path = "tests/transport/stream_transport.rs"
+
+[[test]]
+name = "timed_datagram_replay"
+path = "tests/capture/timed_datagram_replay.rs"
+
+[[test]]
+name = "timed_stream_replay"
+path = "tests/capture/timed_stream_replay.rs"
+
+[[test]]
+name = "websocket_capture"
+path = "tests/capture/websocket_capture.rs"
+
+[[test]]
+name = "websocket_control"
+path = "tests/websocket/websocket_control.rs"
+
+[[test]]
+name = "websocket_replay"
+path = "tests/capture/websocket_replay.rs"
+
+[[test]]
+name = "websocket_session_capture"
+path = "tests/capture/websocket_session_capture.rs"
+
+[[test]]
+name = "websocket_session_replay"
+path = "tests/capture/websocket_session_replay.rs"

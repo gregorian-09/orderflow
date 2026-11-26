@@ -141,3 +141,12 @@ This crate begins at `0.1.0`. It depends on the established `of_persist 0.4`
 record model but does not modify it. Applications adopt the columnar path by
 adding this crate explicitly; existing APIs, serialized JSONL files, native ABI,
 Python binding, and Java binding remain valid.
+
+## Source organization
+
+`src/lib.rs` preserves the existing module hierarchy and public re-exports.
+Related files are grouped by responsibility:
+
+- `src/contracts/`: `parquet_types`.
+- `src/storage/`: `parquet_helpers`, `parquet_temp`, `parquet_writer`.
+- `src/testing/`: `parquet_tests`.

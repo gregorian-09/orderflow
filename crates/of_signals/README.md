@@ -1530,3 +1530,14 @@ impl SignalModule for POCReclaimSignal {
     }
 }
 ```
+
+## Source organization
+
+`src/lib.rs` preserves the existing module hierarchy and public re-exports.
+Related files are grouped by responsibility:
+
+- `src/contracts/`: `features`, `foundation`.
+- `src/evaluation/`: `calibration`, `explanation`, `shadow`, `stabilizer`, `validation`.
+- `src/models/`: `builtin`, `ensemble`, `models`, `registry`.
+- `src/persistence/`: `checkpoint`.
+- `src/testing/`: `tests`.

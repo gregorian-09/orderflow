@@ -559,3 +559,15 @@ assert!(diagnostic.iv_richness_bps() > 0);
 - Borrow existing `of_core` book levels instead of copying snapshots.
 - Use integer arithmetic for prices, quantities, spreads, and basis points.
 - Keep batch/research features separate from live hot-path trackers.
+
+## Source organization
+
+`src/lib.rs` preserves the existing module hierarchy and public re-exports.
+Related files are grouped by responsibility:
+
+- `src/context/`: `cross_asset`, `derivatives`, `patterns`, `regime`, `route`.
+- `src/contracts/`: `error`, `features`, `quality`.
+- `src/liquidity/`: `depth`, `impact`, `liquidity`, `queue`, `resiliency`.
+- `src/market/`: `market_quality`, `toxicity`, `volatility`.
+- `src/support/`: `support`.
+- `src/testing/`: `tests`.

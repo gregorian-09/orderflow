@@ -1131,3 +1131,13 @@ fn main() {
     }
 }
 ```
+
+## Source organization
+
+`src/lib.rs` preserves the existing module hierarchy and public re-exports.
+Related files are grouped by responsibility:
+
+- `src/market_data/`: `market_data_segmented`, `market_data_writer`, `normalized_codec`, `raw_capture`.
+- `src/recovery/`: `checkpoint`, `wal`.
+- `src/storage/`: `common`, `policy`, `retention`, `rolling`.
+- `src/testing/`: `tests`.

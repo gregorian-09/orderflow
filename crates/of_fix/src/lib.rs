@@ -8,6 +8,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
+#[path = "session/session.rs"]
 mod session;
 
 pub use session::*;
@@ -21,12 +22,19 @@ const SEQUENCE_SNAPSHOT_TMP_FILE: &str = "fix-sequence.snapshot.tmp";
 const DURABLE_RESEND_MAGIC: &[u8; 8] = b"OFIXRSD\0";
 const DURABLE_RESEND_VERSION: u16 = 1;
 
+#[path = "codec/codec.rs"]
 mod codec;
+#[path = "contracts/errors.rs"]
 mod errors;
+#[path = "contracts/foundation.rs"]
 mod foundation;
+#[path = "contracts/profile.rs"]
 mod profile;
+#[path = "session/resend.rs"]
 mod resend;
+#[path = "session/sequence.rs"]
 mod sequence;
+#[path = "session/transcript.rs"]
 mod transcript;
 
 #[allow(unused_imports)]
@@ -53,4 +61,4 @@ pub use resend::*;
 pub use sequence::*;
 pub use transcript::*;
 
-include!("tests.rs");
+include!("testing/tests.rs");

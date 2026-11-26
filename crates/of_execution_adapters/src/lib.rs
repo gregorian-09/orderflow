@@ -3,4 +3,5 @@
 
 #[cfg(feature = "fix")]
 /// FIX execution adapter integration.
+#[path = "fix/mod.rs"]
 pub mod fix;

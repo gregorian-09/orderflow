@@ -3,6 +3,27 @@
 `of_adapters` defines the provider boundary between venue-specific feeds and the normalized Orderflow runtime.
 It standardizes lifecycle, subscription, polling, and health reporting while keeping provider protocol details isolated.
 
+## Source organization
+
+Related implementations live under these umbrella directories in `src/`:
+
+| Directory | Responsibility |
+| --- | --- |
+| `contracts/` | Adapter configuration, lifecycle contracts, discovery, factories, status, and normalization. |
+| `protocols/` | Binary decoding, framing, datagrams, SoupBinTCP, MoldUDP64, and SBE. |
+| `profiles/` | Wire profiles, discovery evidence, and profile conformance. |
+| `recovery/` | Shared sequence tracking, recovery coordination, deadlines, and REST snapshot policy. |
+| `capture/` | Capture containers, deterministic replay, timing, and recorded session events. |
+| `websocket/` | Shared WebSocket transport, close handling, and connection policy. |
+| `venues/` | Binance, CQG, and Rithmic adapters, plus CME and Nasdaq protocol families. |
+| `sdk/` | Transport and venue composition contracts and orchestration. |
+| `transport/` | Bounded TCP, TLS, UDP, multicast, and HTTP backends. |
+| `testing/` | Shared crate-level adapter tests. |
+
+`lib.rs` retains the existing module names, feature gates, and re-exports.
+Filesystem grouping does not change public imports such as
+`of_adapters::binance`, `of_adapters::itch`, or `of_adapters::transport`.
+
 ## Reusable binary streams
 
 [`transport::StreamTransport`] provides bounded nonblocking TCP and verified TLS

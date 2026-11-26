@@ -2502,3 +2502,15 @@ Additional project documentation:
 - `docs/handbook/10-oms-cookbook.md`
 - `docs/handbook/11-low-latency-design.md`
 - `docs/handbook/13-recovery-and-operations.md`
+
+## Source organization
+
+`src/lib.rs` preserves the existing module hierarchy and public re-exports.
+Related files are grouped by responsibility:
+
+- `src/engine/`: `execution_concurrent`, `execution_contract`, `execution_engine`, `execution_sim`.
+- `src/oms/`: `oms`, `oms_allocation`, `oms_foundation`, `oms_journal`, `oms_reconciliation`, `oms_recovery`, `oms_routing`, `oms_safety`, `oms_telemetry`.
+- `src/operations/`: `audit_bundle`, `certification_venue`, `execution_slo`, `operator_control`.
+- `src/risk/`: `kill_switch`, `production_risk`.
+- `src/state/`: `drop_copy`, `idempotency`, `order_intent`, `position_ledger`, `reconciliation`.
+- `src/testing/`: `execution_tests`, `oms_tests`.

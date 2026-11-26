@@ -582,3 +582,12 @@ The additive `nasdaq_itch` feature enables the Nasdaq profile code in this build
 disabled profiles remain discoverable with `compiled: false`. The legacy provider
 inventory, existing function signatures/struct layouts and C ABI version remain
 unchanged.
+
+## Source organization
+
+`src/lib.rs` preserves the existing module hierarchy and public re-exports.
+Related files are grouped by responsibility:
+
+- `src/exports/`: `analytics`, `execution`, `lifecycle`, `runtime`, `signals`, `wire_profiles`.
+- `src/support/`: `helpers`, `support`, `types`.
+- `src/testing/`: `tests`.

@@ -13,7 +13,7 @@ SUMMARY_ROW = re.compile(r"^\| `([^`]+)` \| `([^`]+)` \| (.+) \| \[`.*?\]\(.*?\)
 BULLET = re.compile(r"^(\s*- )`([^`]+)`(.*)$")
 CRATE_HEADING = re.compile(r"^### `([^`]+)`$")
 IMPL = re.compile(r"^\s*impl(?:<[^>]+>)?\s+([A-Za-z_][A-Za-z0-9_]*)")
-FUNCTION = re.compile(r"^\s*pub(?:\([^)]*\))?\s+(?:async\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)")
+FUNCTION = re.compile(r"^\s*pub(?:\([^)]*\))?\s+(?:(?:async|const)\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)")
 BINDING_DESCRIPTIONS = {
     "StreamKind": "Selects the event or snapshot stream delivered by the engine.",
     "Side": "Identifies bid/ask direction using the binding's stable numeric mapping.",

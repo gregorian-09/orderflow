@@ -785,3 +785,13 @@ quantities are rounded, whether a mass-cancel or mass-status scope is enabled
 at a venue, or which party groups, clearing instructions, or custom tags a
 venue requires. Those checks belong in profile/certification layers above the
 codec.
+
+## Source organization
+
+`src/lib.rs` preserves the existing module hierarchy and public re-exports.
+Related files are grouped by responsibility:
+
+- `src/codec/`: `codec`.
+- `src/contracts/`: `errors`, `foundation`, `profile`.
+- `src/session/`: `resend`, `sequence`, `session`, `transcript`.
+- `src/testing/`: `tests`.

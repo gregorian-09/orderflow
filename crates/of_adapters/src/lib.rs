@@ -6,127 +6,163 @@ pub(crate) use std::fmt;
 #[cfg(any(feature = "binance", feature = "cqg", feature = "rithmic"))]
 pub(crate) use std::{env, path::Path};
 
-#[path = "binary.rs"]
+// Files are grouped by responsibility; explicit paths preserve the established
+// module hierarchy, public imports, and crate-internal visibility boundaries.
+#[path = "protocols/binary.rs"]
 mod binary;
+#[path = "capture/capture_container.rs"]
 mod capture_container;
+#[path = "venues/cme/cme_buffered.rs"]
 mod cme_buffered;
-#[path = "cme_channel.rs"]
+#[path = "venues/cme/cme_channel.rs"]
 mod cme_channel;
-#[path = "cme_identity.rs"]
+#[path = "venues/cme/cme_identity.rs"]
 mod cme_identity;
-#[path = "cme_incremental.rs"]
+#[path = "venues/cme/cme_incremental.rs"]
 mod cme_incremental;
-#[path = "cme_instrument_definition.rs"]
+#[path = "venues/cme/cme_instrument_definition.rs"]
 mod cme_instrument_definition;
-#[path = "cme_instrument_sequence.rs"]
+#[path = "venues/cme/cme_instrument_sequence.rs"]
 mod cme_instrument_sequence;
-#[path = "cme_mbp.rs"]
+#[path = "venues/cme/cme_mbp.rs"]
 mod cme_mbp;
-#[path = "cme_mdp.rs"]
+#[path = "venues/cme/cme_mdp.rs"]
 mod cme_mdp;
-#[path = "cme_mdp_profile.rs"]
+#[path = "venues/cme/cme_mdp_profile.rs"]
 mod cme_mdp_profile;
-#[path = "cme_recovery.rs"]
+#[path = "venues/cme/cme_recovery.rs"]
 mod cme_recovery;
-#[path = "cme_recovery_session.rs"]
+#[path = "venues/cme/cme_recovery_session.rs"]
 mod cme_recovery_session;
+#[path = "venues/cme/cme_wire.rs"]
 mod cme_wire;
-#[path = "adapter_config.rs"]
+#[path = "contracts/adapter_config.rs"]
 mod config;
-#[path = "adapter_contract.rs"]
+#[path = "contracts/adapter_contract.rs"]
 mod contract;
-#[path = "datagram.rs"]
+#[path = "protocols/datagram.rs"]
 mod datagram;
+#[path = "capture/datagram_capture.rs"]
 mod datagram_capture;
+#[path = "capture/datagram_replay.rs"]
 mod datagram_replay;
-#[path = "adapter_discovery.rs"]
+#[path = "contracts/adapter_discovery.rs"]
 mod discovery;
-#[path = "adapter_factory.rs"]
+#[path = "contracts/adapter_factory.rs"]
 mod factory;
-#[path = "framing.rs"]
+#[path = "protocols/framing.rs"]
 mod framing;
 #[cfg(feature = "nasdaq_itch")]
+#[path = "venues/nasdaq/itch.rs"]
 pub mod itch;
 #[cfg(feature = "nasdaq_itch")]
+#[path = "venues/nasdaq/itch_buffered_recovery/mod.rs"]
 mod itch_buffered_recovery;
 #[cfg(feature = "nasdaq_itch")]
+#[path = "venues/nasdaq/itch_directory.rs"]
 pub mod itch_directory;
 #[cfg(feature = "nasdaq_itch")]
+#[path = "venues/nasdaq/itch_glimpse.rs"]
 pub mod itch_glimpse;
 #[cfg(feature = "nasdaq_itch")]
+#[path = "venues/nasdaq/itch_glimpse_snapshot.rs"]
 mod itch_glimpse_snapshot;
 #[cfg(feature = "nasdaq_itch")]
+#[path = "venues/nasdaq/itch_metadata.rs"]
 mod itch_metadata;
 #[cfg(feature = "nasdaq_itch")]
+#[path = "venues/nasdaq/itch_moldupd64.rs"]
 pub mod itch_moldupd64;
 #[cfg(feature = "nasdaq_itch")]
+#[path = "venues/nasdaq/itch_mwcb_state.rs"]
 mod itch_mwcb_state;
 #[cfg(feature = "nasdaq_itch")]
+#[path = "venues/nasdaq/itch_order_book.rs"]
 pub mod itch_order_book;
 #[cfg(feature = "nasdaq_itch")]
+#[path = "venues/nasdaq/itch_projection.rs"]
 pub mod itch_projection;
 #[cfg(feature = "nasdaq_itch")]
+#[path = "venues/nasdaq/itch_recovery.rs"]
 pub mod itch_recovery;
 #[cfg(feature = "nasdaq_itch")]
+#[path = "venues/nasdaq/itch_reg_sho.rs"]
 mod itch_reg_sho;
 #[cfg(feature = "nasdaq_itch")]
+#[path = "venues/nasdaq/itch_soupbintcp.rs"]
 pub mod itch_soupbintcp;
 #[cfg(feature = "nasdaq_itch")]
+#[path = "venues/nasdaq/itch_system_event.rs"]
 mod itch_system_event;
 #[cfg(feature = "nasdaq_itch")]
+#[path = "venues/nasdaq/itch_trading_action.rs"]
 mod itch_trading_action;
-#[path = "message_policy.rs"]
+#[path = "protocols/message_policy.rs"]
 mod message_policy;
-#[path = "adapter_mock.rs"]
+#[path = "contracts/adapter_mock.rs"]
 mod mock;
 #[cfg(feature = "moldupd64")]
+#[path = "protocols/moldupd64.rs"]
 pub mod moldupd64;
-#[path = "normalization.rs"]
+#[path = "contracts/normalization.rs"]
 mod normalization;
-#[path = "profile.rs"]
+#[path = "profiles/profile.rs"]
 mod profile;
 #[cfg(test)]
+#[path = "profiles/profile_conformance_matrix.rs"]
 mod profile_conformance_matrix;
-#[path = "recovery.rs"]
+#[path = "recovery/recovery.rs"]
 mod recovery;
+#[path = "recovery/recovery_deadline.rs"]
 mod recovery_deadline;
-#[path = "replay_transcript.rs"]
+#[path = "capture/replay_transcript.rs"]
 mod replay_transcript;
-#[path = "rest_snapshot.rs"]
+#[path = "recovery/rest_snapshot.rs"]
 mod rest_snapshot;
-#[path = "sbe.rs"]
+#[path = "protocols/sbe.rs"]
 mod sbe;
-#[path = "sbe_group.rs"]
+#[path = "protocols/sbe_group.rs"]
 mod sbe_group;
-#[path = "sbe_variable.rs"]
+#[path = "protocols/sbe_variable.rs"]
 mod sbe_variable;
 /// Typed composition of bounded transport and venue protocol policy.
 pub mod sdk;
-#[path = "sequence.rs"]
+#[path = "recovery/sequence.rs"]
 mod sequence;
 #[cfg(feature = "soupbintcp")]
+#[path = "protocols/soupbintcp.rs"]
 pub mod soupbintcp;
-#[path = "adapter_status.rs"]
+#[path = "contracts/adapter_status.rs"]
 mod status;
+#[path = "capture/stream_capture.rs"]
 mod stream_capture;
+#[path = "capture/stream_replay.rs"]
 mod stream_replay;
+#[path = "capture/timed_datagram_replay.rs"]
 mod timed_datagram_replay;
+#[path = "capture/timed_stream_replay.rs"]
 mod timed_stream_replay;
 /// Reusable bounded socket backends with shared deadlines and cancellation.
 pub mod transport;
+#[path = "capture/websocket_capture.rs"]
 mod websocket_capture;
+#[path = "websocket/websocket_close.rs"]
 mod websocket_close;
-#[path = "websocket_policy.rs"]
+#[path = "websocket/websocket_policy.rs"]
 mod websocket_policy;
+#[path = "capture/websocket_replay.rs"]
 mod websocket_replay;
+#[path = "capture/websocket_session_capture.rs"]
 mod websocket_session_capture;
+#[path = "capture/websocket_session_replay.rs"]
 mod websocket_session_replay;
-#[path = "wire_profile.rs"]
+#[path = "profiles/wire_profile.rs"]
 mod wire_profile;
-#[path = "wire_profile_conformance.rs"]
+#[path = "profiles/wire_profile_conformance.rs"]
 mod wire_profile_conformance;
 
 #[cfg(any(feature = "binance", feature = "cqg", feature = "rithmic"))]
+#[path = "websocket/websocket.rs"]
 mod websocket;
 pub use binary::*;
 pub use capture_container::CaptureContainerError;
@@ -212,17 +248,21 @@ pub use wire_profile_conformance::*;
 
 #[cfg(feature = "rithmic")]
 /// Rithmic adapter implementation (feature-gated).
+#[path = "venues/rithmic.rs"]
 pub mod rithmic;
 
 #[cfg(feature = "cqg")]
 /// CQG adapter implementation (feature-gated).
+#[path = "venues/cqg/mod.rs"]
 pub mod cqg;
 
 #[cfg(feature = "binance")]
 /// Binance adapter implementation (feature-gated).
+#[path = "venues/binance/mod.rs"]
 pub mod binance;
 
 #[cfg(test)]
+#[path = "venues/cme/cme_conformance.rs"]
 mod cme_conformance;
 
-include!("adapter_tests.rs");
+include!("testing/adapter_tests.rs");

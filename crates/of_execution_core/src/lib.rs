@@ -5,13 +5,13 @@ pub(crate) use std::error::Error;
 pub(crate) use std::fmt;
 pub(crate) use std::hash::{Hash, Hasher};
 
-#[path = "execution_core_foundation.rs"]
+#[path = "contracts/execution_core_foundation.rs"]
 mod foundation;
-#[path = "execution_core_orders.rs"]
+#[path = "contracts/execution_core_orders.rs"]
 mod orders;
-#[path = "execution_core_risk.rs"]
+#[path = "risk/execution_core_risk.rs"]
 mod risk;
-#[path = "execution_core_wal.rs"]
+#[path = "journal/execution_core_wal.rs"]
 mod wal;
 
 pub use foundation::*;
@@ -19,4 +19,4 @@ pub use orders::*;
 pub use risk::*;
 pub use wal::*;
 
-include!("execution_core_tests.rs");
+include!("testing/execution_core_tests.rs");

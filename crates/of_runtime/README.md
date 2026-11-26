@@ -1067,3 +1067,20 @@ invalidate nothing. Ordinary adapter polling can still change remote state;
 plans freeze commands rather than remote snapshots. The audit intent records
 only count/policy. Existing individual subscription APIs and adapter traits
 remain compatible, sharing the same adapter/audit execution helper.
+
+## Source organization
+
+`src/lib.rs` preserves the existing module hierarchy and public re-exports.
+Related files are grouped by responsibility:
+
+- `src/config/`: `config`, `config_reload`.
+- `src/engine/`: `clock`, `engine`, `engine_core`, `engine_diagnostics`, `engine_poll`, `engine_types`, `subscriptions`.
+- `src/observability/`: `metrics`, `wire_discovery`.
+- `src/persistence/`: `checkpoint`.
+- `src/supervision/`: `async_supervisor`, `supervisor`.
+- `src/testing/`: `subscription_audit_tests`, `tests`.
+- `src/validation/`: `validation`.
+
+Integration tests are grouped under `tests/config/`, `tests/engine/`,
+`tests/subscriptions/`, and `tests/composition/`. Explicit `[[test]]` entries
+preserve the existing Cargo target names.

@@ -724,3 +724,11 @@ Additional project documentation:
 - `docs/handbook/05i-of-execution-adapters-reference.md`
 - `docs/handbook/12-provider-adapter-authoring.md`
 - `docs/handbook/11-low-latency-design.md`
+
+## Source organization
+
+`src/lib.rs` preserves the existing module hierarchy and public re-exports.
+Related files are grouped by responsibility:
+
+- `src/fix/`: `fix_mapping`, `fix_model`, `fix_shell`, `fix_support`.
+- `src/testing/`: `fix_tests`.
