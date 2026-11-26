@@ -59,6 +59,50 @@ Neither method infers the deployed dimension type, validates an artifact hash,
 or validates following MBO group bytes. A deployment must bind those separately.
 Local count-width fixtures are synthetic, not captured CME conformance evidence.
 
+### Group complete match events before publication
+
+`CmeMdpMatchEventPublisher` owns multi-instrument event candidates separately
+from the published baseline. The owner checks canonical framing and schema
+identity/version 1/13. Configure one `CmeMdpMatchEventTemplate` per supported
+template using the exact artifact's minimum root and MatchEventIndicator offset.
+Mark only validated administrative messages outside events; reject unsupported
+reset/recovery semantics. Unknown templates close readiness rather than being
+skipped. A complete statically dispatched semantic decoder must validate all
+fields, rows, nested/following groups and tails before returning success.
+
+CME defines bit 2 as the last customer quote message and bit 7 as the end of
+the whole event in its [MBP/MBOFD message specification](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457227795).
+The owner therefore publishes only on bit 7. The
+[CME decoding example](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457638169)
+also documents a one-byte group count, but its illustrated schema is version 9;
+it must not be substituted for the required deployment version-13 artifact.
+
+Call `on_packet_with` with the Feed A/B identity, datagram and monotonic receive
+time. Route each tracked row through the supplied checked application. Consume
+all `completed_event` snapshots before the next owner call. Multiple complete
+events retain separate snapshots in event order; an open next event stays private.
+Any later packet error revokes all completed prefixes of that packet. Failed
+rows cannot be hidden by swallowing their errors in the decoder. A callback must
+not publish or mutate external state because those effects cannot be rolled back.
+
+Set finite input/event/output budgets and call `check_deadline` during idle
+periods. The original event deadline is not extended by duplicate/heartbeat
+traffic. Errors, callback panics and external `invalidate` close the gate while
+preserving the published books. Reopen only through a strictly newer generation
+and trusted complete-event baseline covering every decoded UDP packet header,
+even when its embedded message was malformed. The baseline must represent every
+message in its anchor packet, with no unfinished suffix. A completed event in
+the middle of a packet is not a restart baseline; a known open anchor is rejected.
+Weekly/reset sequence changes
+require the separate reset/recovery workflow; older redundant packets cannot
+establish a new session. Only the latest duplicate's bytes are compared.
+
+The current workflow fixture uses explicit synthetic offsets and marker IDs;
+it proves local publication/failure guarantees, not deployment schema identity,
+production support for all channel templates, or certification. M12 remains
+Partial until its exact-schema semantic decoder and independent wire evidence
+are installed alongside M11/M14. No package counts change for this workflow.
+
 For each CME environment in use, obtain the current MDP development and
 connectivity materials through the authorized CME Client Systems resources.
 The current [Configuration and Connectivity Details](https://www.cmegroup.com/solutions/market-access/globex/globex-resources.html)

@@ -232,7 +232,7 @@ added, and one additive runtime feature; no factory provider was repurposed.
 | --- | --- | --- | --- | --- |
 | M09 | CME snapshot/replay service and wire-snapshot ingestion | Partial | [cme_recovery.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_recovery.rs), [cme_recovery_session.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_recovery_session.rs); [cme-mdp3-channel310.md](../ops/cme-mdp3-channel310.md) | Decode the selected recovery wire template and compose configured market-recovery/replay services, snapshot completion, validated boundaries, timeouts and reconnect. Current session accepts caller-decoded levels. |
 | M11 | CME Security Definition wire ingestion | Partial | [cme_instrument_definition.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_instrument_definition.rs), [cme_identity.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_identity.rs) | Bind exact supported definition templates to the existing reference-data state, validate artifact identity and deletion/update semantics, and gate unresolved instruments. |
-| M12 | CME match-event grouping and atomic publication | Partial | [cme_incremental.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_incremental.rs), [cme_mbp.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_mbp.rs) | Use MatchEventIndicator and the pinned schema to group updates across messages/packets; publish only complete validated events, with gap/restart/overflow tests. Exposing the raw indicator is not this workflow. |
+| M12 | CME match-event grouping and atomic publication | Partial | [cme_match_event](https://github.com/gregorian-09/orderflow/tree/main/crates/of_adapters/src/venues/cme/cme_match_event), [workflow tests](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/tests/venues/cme/cme_match_event.rs) | Bounded host-decoder workflow now groups across packets, publishes every complete event only after full-packet validation, and covers gap/restart/overflow/deadline/panic failures. Bind the exact production-schema semantic decoder and independent wire fixtures (overlaps M11/M14); synthetic template/layout evidence alone does not close this package. |
 | M13 | CME channel-reset control workflow | Partial | [cme_channel.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_channel.rs); [cme-mdp3-channel310.md](../ops/cme-mdp3-channel310.md) | Decode the selected reset indication, invalidate all affected books/reference generations as required, recover, and reopen only at a proven boundary. An explicit sequence reset helper alone is insufficient. |
 | M14 | CME normalization and runtime adapter bridge | Partial | [cme_incremental.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_incremental.rs), [cme_identity.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_identity.rs), [cme_recovery_session.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_recovery_session.rs) | Compose packet, template, instrument, book and recovery owners with integer scaling and provenance into MarketDataAdapter events; verify multi-instrument channel readiness before publication. |
 
@@ -350,22 +350,22 @@ the W04 service workflow or any external maturity gate.
 
 ## Recommended implementation order
 
-The current CME prerequisite adds explicit schema-selected SBE group count
-widths to fixed, nested and MBP decoding, with cursor rollback on the new
-fixed-group path. `sbe_count_width` covers synthetic canonical packet
-composition, truncation, bounds and legacy behavior. M11 and M12 remain
-Partial: this does not verify the deployment artifact or provide grouped
-event publication. No package counts change for this prerequisite.
+The CME count-width prerequisite (`301f708`) is now composed with a bounded
+match-event publication owner and multi-instrument failure/restart tests.
+The workflow accepts a complete host semantic decoder and explicit schema-13
+template bindings; it does not authenticate the deployment artifact or supply
+all production template decoders. M11/M12 remain Partial until that exact-schema
+binding and independent wire evidence are installed. Counts remain unchanged.
 
-1. W05 is complete in the opt-in path (`e3d1514`). Finish W04 next with bounded
-   snapshot fetching, pre-snapshot retention, stale retry and automatic replay.
-2. N13 is complete. Finish N14 and N15; choose explicit control/normalization policies
-   instead of adding further observation tables without a readiness consumer.
+1. W04/W05 are complete in their explicitly enabled paths. Preserve their legacy
+   defaults and include their composed recovery evidence in E07/E08.
+2. N13/N14/N15 are complete. Include their owned recovery and canonical-runtime
+   journeys in E07/E08 rather than counting their components a second time.
 3. M10 is complete. Finish M09/M11, then M12/M13/M14 with exact schema/fixture evidence.
 4. R14/R16/R18 are complete. Integrate runtime R11/R17/R15, then R12/R13/R19 without widening
    existing configuration layouts or changing legacy defaults.
-5. Expose T01/T02/T03 and I01 as their ownership contracts stabilize; assemble
-   E07/E08 before attempting external gates X01/X02.
+5. T01/T02/T03 and I01 are complete. Assemble E07/E08 before attempting external
+   gates X01/X02.
 
 These dependencies overlap; the order is a planning guide, not another set of
 counted features. Reconcile this ledger whenever a work package reaches its

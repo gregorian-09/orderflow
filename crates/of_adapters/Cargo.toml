@@ -53,6 +53,10 @@ name = "cme_buffered"
 path = "tests/venues/cme/cme_buffered.rs"
 
 [[test]]
+name = "cme_match_event"
+path = "tests/venues/cme/cme_match_event.rs"
+
+[[test]]
 name = "sbe_count_width"
 path = "tests/protocols/sbe_count_width.rs"
 

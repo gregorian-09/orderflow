@@ -7,6 +7,16 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Added
 
+- Added a bounded CME match-event publication owner for schema 1/version 13.
+  Explicit template bindings and a complete host semantic decoder stage multiple
+  instruments across messages/packets; bit 7 publishes complete event snapshots
+  only after the entire packet validates. Gaps, conflicting latest copies,
+  malformed rows/tails, limits, original-deadline expiry and decoder panics close
+  readiness while preserving published books. Restart requires a newer generation
+  and a trusted complete-event baseline covering observed packet headers. Exact
+  production-schema/decoder binding remains open under M11/M12/M14; synthetic
+  workflow tests do not constitute venue certification.
+
 - Added explicit schema-selected `uint8`/`uint16` SBE group count widths for
   fixed, nested/variable-tail and CME MBP decoding. The new fixed-group method
   preserves the input cursor on failure; existing decoders retain their wire

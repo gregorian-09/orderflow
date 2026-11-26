@@ -566,6 +566,36 @@ same explicit selection while retaining separate validation of following MBO
 groups. These primitives do not authenticate a CME artifact or complete M12
 match-event publication.
 
+[`CmeMdpMatchEventPublisher`] now owns the grouped publication workflow. It
+checks canonical datagram framing and schema identity/version 1/13, then uses
+explicit [`CmeMdpMatchEventTemplate`] bindings from the exact deployment schema
+to read event indicators. A statically dispatched host decoder validates each
+whole message, including following groups and untracked rows, and routes tracked
+MBP rows through [`CmeMdpMatchEventApplication`]. An entry failure poisons the
+transaction even if the callback swallows the error. Unknown templates and live
+recovery/reserved indicator bits fail closed. Control/reset messages must be
+rejected until their own recovery workflow is supported.
+
+Bit 2 ends quote messages, not the whole event. Only bit 7 completes an event.
+Across packets, candidate books remain private. Within a packet, every complete
+event snapshot is retained in order, but none is visible before the entire
+packet validates. A later incomplete event never leaks into earlier snapshots.
+Consumers must read the completed output before the next owner call. The last
+published books remain available for diagnostics when readiness closes.
+
+The owner preallocates input/output and book staging. Budgets cover packet and
+event bytes, event messages/packets/rows, completed events per datagram and
+instruments. A monotonic receive-time deadline starts with the first event
+message; duplicates and heartbeats cannot extend it. Errors and decoder panics
+close publication. Restart requires a new generation and trusted complete-event
+books covering the entire anchor packet at or beyond every decoded UDP header,
+including malformed-message packets. The anchor packet must end between events;
+a mid-packet event would lose its later suffix. A known open anchor cannot be
+reused. Supplying a packet anchor alone cannot establish an event boundary.
+Recovery-service orchestration, authentic schema binding and normalized runtime
+events remain M09/M11/M14 responsibilities; M12 still needs deployment-schema
+decoder/fixture evidence beyond this tested host-decoder workflow.
+
 The additive [`CmeMdpChannel310BookProfile`] binds the first CME profile to
 the current official channel-310 contract: CME MDP Premium, CME Globex
 Equity Futures including E-mini S&P 500 futures, core schema identifier 1,
