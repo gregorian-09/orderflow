@@ -7,6 +7,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Added
 
+- Added bounded, versioned checkpoints for 25 native auxiliary analytics owners,
+  including effective configuration, pending samples and exact floating-point bits.
+  Typed restore validates shape and aggregate storage budgets before replacing any
+  owner; failed restore preserves the owner and shared budget. Full runtime
+  checkpoint composition and deterministic pattern replay remain open under R13.
+
 - Added atomic native signal checkpoint restoration for delta momentum, volume
   imbalance, cumulative delta, absorption, exhaustion and sweep detection, with
   fallible capture, exact configuration binding, arithmetic checks, output

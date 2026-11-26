@@ -423,3 +423,43 @@ This payload contains no authentication, checksum, runtime book state, signal
 state or WAL anchor. Durable stores and runtime recovery must validate those
 separately before consuming a candidate. Native state serialization is a
 prerequisite for runtime restoration, not a complete runtime checkpoint workflow.
+
+## Auxiliary analytics owner checkpoints
+
+All 25 native auxiliary owners implement [`AnalyticsOwnerCheckpoint`] and the
+existing [`StateCheckpoint`] byte interface. This covers spread/book/resiliency
+tracking, classification, VPIN/Kyle/Amihud/CVD, patterns, volatility/noise/VAR,
+impact/spread/duration/regime models, kinetic energy, dark/options/futures flow,
+volatility signatures, agent classification, dark/lit correlation, institutional
+flow and open interest. Accumulator state uses its separate existing contract.
+
+Capture includes effective owner configuration, retained history and pending work
+such as partial VPIN buckets, unfinished resiliency samples and classifier memory.
+Typed restoration builds an independent candidate, validates its shape and budgets,
+reserves configured vector windows, then replaces the receiver. Returned errors
+leave both the receiver and shared [`AnalyticsOwnerStateBudget`] unchanged.
+Restored configuration replaces the receiver's configuration; hosts must check
+runtime configuration permissions separately. No transport, readiness, WAL or
+persistence handles are saved.
+
+Schema one starts with `OFOWNER\0`, little-endian `u16` version, `u16` owner kind
+and `u32` body length. Explicit field lists in `analytics/owner_state` freeze each
+body's order and types; changes to live fields require deliberate schema review.
+Integers are little endian, `usize` uses checked `u64`, floating values retain
+exact IEEE bits, collections have `u32` lengths, tags are validated and maps use
+strictly sorted unique keys. Parsing rejects trailing data and unknown versions
+or owner kinds. Framing alone does not validate the body: call typed restoration.
+
+[`AnalyticsOwnerStateLimits`] bounds encoded bytes, aggregate decoded collection
+rows and accounted heap/scratch bytes; window configuration shares the row cap.
+Shared budgets cover multiple owners and conservatively include temporary decode
+storage and vector growth, excluding allocator bookkeeping and caller input
+frames. Defaults permit 16 MiB encoded, 1,048,576 rows and 64 MiB accounted heap.
+Allocation reservations are fallible. The byte trait uses these defaults; typed
+methods allow explicit limits. Frames supply no checksum, authentication, runtime
+identity, WAL anchor or readiness evidence.
+
+Pattern state preserves map contents, but its existing hash-based pruning and
+wall-clock book observations do not guarantee deterministic replay at capacity.
+Full runtime composition, identity/configuration checks, integrity/WAL validation
+and replay before readiness remain R13 work.

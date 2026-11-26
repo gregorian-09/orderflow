@@ -1,3 +1,5 @@
+#[path = "owner_state/statistics.rs"]
+mod checkpoint_state;
 use super::*;
 
 /// Realised volatility estimators: Classic, Parkinson, Garman-Klass, Yang-Zhang.

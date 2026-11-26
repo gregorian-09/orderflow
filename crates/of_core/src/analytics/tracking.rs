@@ -1,3 +1,5 @@
+#[path = "owner_state/tracking.rs"]
+mod checkpoint_state;
 use super::*;
 
 /// Tracks effective and realised spread for recent trades.

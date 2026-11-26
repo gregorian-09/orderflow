@@ -1,3 +1,5 @@
+#[path = "owner_state/patterns.rs"]
+mod checkpoint_state;
 use super::*;
 
 /// All detected practitioner patterns in one snapshot.

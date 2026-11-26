@@ -1,3 +1,5 @@
+#[path = "owner_state/specialized.rs"]
+mod checkpoint_state;
 use super::*;
 
 /// Kinetic energy of order book activity.

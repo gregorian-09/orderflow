@@ -5,6 +5,10 @@ pub(crate) use std::fmt;
 pub(crate) use std::hash::Hash;
 pub(crate) use std::ops::BitOr;
 
+#[path = "analytics/owner_state/mod.rs"]
+mod owner_state;
+pub use owner_state::*;
+
 #[path = "analytics/accumulator.rs"]
 mod accumulator;
 #[path = "domain/domain.rs"]

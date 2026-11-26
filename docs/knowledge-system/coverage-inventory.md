@@ -39,7 +39,7 @@ Coverage states are:
 
 | Surface | Authority | Baseline |
 | --- | --- | ---: |
-| Rust declaration candidates | Cargo package `src/` trees | `5752` |
+| Rust declaration candidates | Cargo package `src/` trees | `5767` |
 | C ABI symbol references | `bindings/api_manifest.toml` | `103` |
 | Python public classes | `bindings/python/orderflow/` | `74` |
 | Python public methods | `bindings/python/orderflow/` | `91` |
@@ -70,7 +70,7 @@ A subsystem moves from `scaffold` to `documented` only when its pages explain th
 
 ## `of_core` Source Surface
 
-Candidate public declarations: `218`
+Candidate public declarations: `233`
 
 | Source file | Candidate declarations |
 | --- | ---: |
@@ -78,6 +78,8 @@ Candidate public declarations: `218`
 | `crates/of_core/src/analytics/checkpoint/contracts.rs` | `5` |
 | `crates/of_core/src/analytics/checkpoint/mod.rs` | `4` |
 | `crates/of_core/src/analytics/checkpoint/wire.rs` | `2` |
+| `crates/of_core/src/analytics/owner_state/contracts.rs` | `8` |
+| `crates/of_core/src/analytics/owner_state/mod.rs` | `7` |
 | `crates/of_core/src/analytics/patterns.rs` | `7` |
 | `crates/of_core/src/analytics/quality.rs` | `13` |
 | `crates/of_core/src/analytics/specialized.rs` | `54` |

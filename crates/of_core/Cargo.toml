@@ -27,3 +27,7 @@ tickbar = ["dep:tickbar"]
 [[test]]
 name = "accumulator_state"
 path = "tests/persistence/accumulator_state.rs"
+
+[[test]]
+name = "owner_state"
+path = "tests/persistence/owner_state.rs"
