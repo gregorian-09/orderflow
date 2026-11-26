@@ -13,8 +13,8 @@ use std::fmt;
 use crate::{
     BinaryByteOrder, BinaryDecodeError, ByteCursor, CmeMdpBookTemplate,
     CmeMdpChannel310BookProfile, CmeMdpMbpLevel, CmeMdpMbpSide, CmeMdpMbpUpdate,
-    CmeMdpMbpUpdateAction, SbeDecodeError, SbeGroupLimits, SbeMessage, SbeRepeatingGroup,
-    SbeRepeatingGroupIter,
+    CmeMdpMbpUpdateAction, SbeDecodeError, SbeGroupCountWidth, SbeGroupLimits, SbeMessage,
+    SbeRepeatingGroup, SbeRepeatingGroupIter,
 };
 
 const I64_WIDTH: usize = 8;
@@ -491,6 +491,29 @@ impl<'a> CmeMdpMbpIncremental<'a> {
         layout: CmeMdpMbpIncrementalLayout,
         limits: SbeGroupLimits,
     ) -> Result<Self, CmeMdpMbpDecodeError> {
+        Self::decode_with_count_width(message, profile, layout, limits, SbeGroupCountWidth::U16)
+    }
+
+    /// Decodes the MBP group with an explicit schema-selected count width.
+    ///
+    /// Select `count_width` from the exact deployment schema's group dimension
+    /// composite. This method does not acquire or authenticate that artifact.
+    /// The root and entry layout, channel-310 schema identity and template-46
+    /// checks are the same as [`Self::decode`], which retains its `uint16`
+    /// count behavior for existing callers. Following MBO bytes remain borrowed
+    /// and require separate schema validation before complete-message acceptance.
+    ///
+    /// # Errors
+    /// Rejects unsupported headers, invalid layout offsets, truncated dimensions
+    /// or fixed entries, and group-budget overflow. Individual entry semantics
+    /// are validated lazily by [`Self::entries`].
+    pub fn decode_with_count_width(
+        message: SbeMessage<'a>,
+        profile: CmeMdpChannel310BookProfile,
+        layout: CmeMdpMbpIncrementalLayout,
+        limits: SbeGroupLimits,
+        count_width: SbeGroupCountWidth,
+    ) -> Result<Self, CmeMdpMbpDecodeError> {
         let template = profile.validate_message(message, layout.root_block_length_min())?;
         if template != CmeMdpBookTemplate::MboMbpCombined {
             return Err(CmeMdpMbpDecodeError::TemplateNotMbp {
@@ -504,7 +527,8 @@ impl<'a> CmeMdpMbpIncremental<'a> {
         let match_event_indicator =
             read_u8(root, usize::from(layout.match_event_indicator_offset))?;
         let mut extension = crate::ByteCursor::new(message.extension_body()?);
-        let entries = SbeRepeatingGroup::decode(&mut extension, order, limits)?;
+        let entries =
+            SbeRepeatingGroup::decode_with_count_width(&mut extension, order, limits, count_width)?;
         layout.entry.validate(entries.block_length())?;
         let trailing_bytes = extension.remaining_bytes();
         Ok(Self {

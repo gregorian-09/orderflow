@@ -350,6 +350,13 @@ the W04 service workflow or any external maturity gate.
 
 ## Recommended implementation order
 
+The current CME prerequisite adds explicit schema-selected SBE group count
+widths to fixed, nested and MBP decoding, with cursor rollback on the new
+fixed-group path. `sbe_count_width` covers synthetic canonical packet
+composition, truncation, bounds and legacy behavior. M11 and M12 remain
+Partial: this does not verify the deployment artifact or provide grouped
+event publication. No package counts change for this prerequisite.
+
 1. W05 is complete in the opt-in path (`e3d1514`). Finish W04 next with bounded
    snapshot fetching, pre-snapshot retention, stale retry and automatic replay.
 2. N13 is complete. Finish N14 and N15; choose explicit control/normalization policies

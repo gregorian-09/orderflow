@@ -9,9 +9,10 @@
 use std::error::Error;
 use std::fmt;
 
-use crate::sbe::decode_group_dimensions;
+use crate::sbe::decode_group_dimensions_with_count_width;
 use crate::{
-    BinaryByteOrder, BinaryDecodeError, ByteCursor, SbeDecodeError, SbeGroupEntry, SbeGroupLimits,
+    BinaryByteOrder, BinaryDecodeError, ByteCursor, SbeDecodeError, SbeGroupCountWidth,
+    SbeGroupEntry, SbeGroupLimits,
 };
 
 /// Failure returned while traversing a nested or variable-data SBE group.
@@ -104,8 +105,28 @@ impl<'a> SbeRepeatingGroupCursor<'a> {
         order: BinaryByteOrder,
         limits: SbeGroupLimits,
     ) -> Result<Self, SbeDecodeError> {
+        Self::decode_with_count_width(bytes, order, limits, SbeGroupCountWidth::U16)
+    }
+
+    /// Opens a group with a schema-selected `numInGroup` width.
+    ///
+    /// Dimensions contain a `uint16` block length followed by the selected
+    /// count, without additional dimension fields. Nested groups and variable
+    /// entry tails retain the explicit traversal contract of [`Self::decode`].
+    ///
+    /// # Errors
+    /// Rejects truncated dimensions and count/aggregate-fixed-byte budget
+    /// overflow. Fixed entries and their tails are checked during traversal;
+    /// successful construction alone does not validate the complete group.
+    pub fn decode_with_count_width(
+        bytes: &'a [u8],
+        order: BinaryByteOrder,
+        limits: SbeGroupLimits,
+        count_width: SbeGroupCountWidth,
+    ) -> Result<Self, SbeDecodeError> {
         let mut cursor = ByteCursor::new(bytes);
-        let (block_length, count, _) = decode_group_dimensions(&mut cursor, order, limits)?;
+        let (block_length, count, _) =
+            decode_group_dimensions_with_count_width(&mut cursor, order, limits, count_width)?;
         Ok(Self {
             block_length,
             remaining_entries: count,

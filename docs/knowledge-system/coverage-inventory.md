@@ -38,7 +38,7 @@ Coverage states are:
 
 | Surface | Authority | Baseline |
 | --- | --- | ---: |
-| Rust declaration candidates | Cargo package `src/` trees | `5654` |
+| Rust declaration candidates | Cargo package `src/` trees | `5658` |
 | C ABI symbol references | `bindings/api_manifest.toml` | `103` |
 | Python public classes | `bindings/python/orderflow/` | `74` |
 | Python public methods | `bindings/python/orderflow/` | `91` |
@@ -193,7 +193,7 @@ Candidate public declarations: `197`
 
 ## `of_adapters` Source Surface
 
-Candidate public declarations: `1425`
+Candidate public declarations: `1429`
 
 | Source file | Candidate declarations |
 | --- | ---: |
@@ -225,8 +225,8 @@ Candidate public declarations: `1425`
 | `crates/of_adapters/src/protocols/framing.rs` | `16` |
 | `crates/of_adapters/src/protocols/message_policy.rs` | `21` |
 | `crates/of_adapters/src/protocols/moldupd64.rs` | `44` |
-| `crates/of_adapters/src/protocols/sbe.rs` | `35` |
-| `crates/of_adapters/src/protocols/sbe_group.rs` | `11` |
+| `crates/of_adapters/src/protocols/sbe.rs` | `37` |
+| `crates/of_adapters/src/protocols/sbe_group.rs` | `12` |
 | `crates/of_adapters/src/protocols/sbe_variable.rs` | `10` |
 | `crates/of_adapters/src/protocols/soupbintcp.rs` | `56` |
 | `crates/of_adapters/src/recovery/recovery.rs` | `20` |
@@ -257,7 +257,7 @@ Candidate public declarations: `1425`
 | `crates/of_adapters/src/venues/cme/cme_buffered.rs` | `15` |
 | `crates/of_adapters/src/venues/cme/cme_channel.rs` | `24` |
 | `crates/of_adapters/src/venues/cme/cme_identity.rs` | `26` |
-| `crates/of_adapters/src/venues/cme/cme_incremental.rs` | `26` |
+| `crates/of_adapters/src/venues/cme/cme_incremental.rs` | `27` |
 | `crates/of_adapters/src/venues/cme/cme_instrument_definition.rs` | `18` |
 | `crates/of_adapters/src/venues/cme/cme_instrument_sequence.rs` | `13` |
 | `crates/of_adapters/src/venues/cme/cme_mbp.rs` | `24` |

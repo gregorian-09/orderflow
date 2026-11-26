@@ -50,6 +50,15 @@ add an explicit, tested profile update. Unknown wire layouts must fail closed.
 
 ### Obtain authoritative environment artifacts
 
+The SBE group APIs support an explicit `SbeGroupCountWidth` (`U8` or `U16`)
+for a two-field dimension composite with a `uint16` block length. This follows
+the [FIX SBE standard's group-count encodings](https://www.fixtrading.org/wp-content/uploads/download-manager-files/Simple_Binary_Encoding_V1.0_with_Errata_November_2020.pdf).
+`CmeMdpMbpIncremental::decode_with_count_width` accepts this selection alongside
+the exact root/entry layout. The legacy `decode` retains its `U16` contract.
+Neither method infers the deployed dimension type, validates an artifact hash,
+or validates following MBO group bytes. A deployment must bind those separately.
+Local count-width fixtures are synthetic, not captured CME conformance evidence.
+
 For each CME environment in use, obtain the current MDP development and
 connectivity materials through the authorized CME Client Systems resources.
 The current [Configuration and Connectivity Details](https://www.cmegroup.com/solutions/market-access/globex/globex-resources.html)

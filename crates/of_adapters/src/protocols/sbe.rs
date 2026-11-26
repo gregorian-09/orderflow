@@ -16,6 +16,21 @@ pub const SBE_MESSAGE_HEADER_LEN: usize = 8;
 /// The standard SBE repeating-group dimension-header size in bytes.
 pub const SBE_GROUP_DIMENSION_HEADER_LEN: usize = 4;
 
+/// Schema-selected width of a repeating group's `numInGroup` field.
+///
+/// The supported dimension composite consists of a `uint16` block length
+/// followed immediately by this unsigned count. Select the width from the
+/// exact schema's `dimensionType`; it cannot be inferred from packet bytes.
+/// Composites containing additional dimension fields require another decoder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SbeGroupCountWidth {
+    /// One-byte unsigned entry count.
+    U8,
+    /// Two-byte unsigned entry count in the selected byte order.
+    U16,
+}
+
 /// Failure returned when an SBE frame or schema-shaped value is invalid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -369,8 +384,20 @@ pub(crate) fn decode_group_dimensions(
     order: BinaryByteOrder,
     limits: SbeGroupLimits,
 ) -> Result<(usize, usize, usize), SbeDecodeError> {
+    decode_group_dimensions_with_count_width(cursor, order, limits, SbeGroupCountWidth::U16)
+}
+
+pub(crate) fn decode_group_dimensions_with_count_width(
+    cursor: &mut ByteCursor<'_>,
+    order: BinaryByteOrder,
+    limits: SbeGroupLimits,
+    count_width: SbeGroupCountWidth,
+) -> Result<(usize, usize, usize), SbeDecodeError> {
     let block_length = usize::from(cursor.read_u16(order)?);
-    let count = usize::from(cursor.read_u16(order)?);
+    let count = match count_width {
+        SbeGroupCountWidth::U8 => usize::from(cursor.read_u8()?),
+        SbeGroupCountWidth::U16 => usize::from(cursor.read_u16(order)?),
+    };
     if count > limits.max_entries {
         return Err(SbeDecodeError::GroupLimitExceeded {
             count,
@@ -414,6 +441,47 @@ impl<'a> SbeRepeatingGroup<'a> {
     ) -> Result<Self, SbeDecodeError> {
         let (block_length, count, total_bytes) = decode_group_dimensions(cursor, order, limits)?;
         let entries = cursor.read_bytes(total_bytes)?;
+        Ok(Self {
+            block_length,
+            count,
+            entries,
+        })
+    }
+
+    /// Decodes a fixed-entry group using the schema's explicit count width.
+    ///
+    /// Entry bytes remain borrowed. A successful read advances `cursor` past
+    /// the dimensions and entries, leaving subsequent groups untouched.
+    /// Unlike the legacy [`Self::decode`], an error leaves `cursor` unchanged.
+    ///
+    /// # Errors
+    /// Rejects truncated dimensions/entries and count or aggregate-byte budget
+    /// overflow. This supports only a `uint16` block length followed by the
+    /// selected count, with no additional dimension fields or entry tails.
+    ///
+    /// # Example
+    /// ```
+    /// use of_adapters::{BinaryByteOrder, ByteCursor, SbeGroupCountWidth,
+    ///     SbeGroupLimits, SbeRepeatingGroup};
+    /// let mut cursor = ByteCursor::new(&[2, 0, 1, 7, 8, 99]);
+    /// let group = SbeRepeatingGroup::decode_with_count_width(
+    ///     &mut cursor, BinaryByteOrder::LittleEndian,
+    ///     SbeGroupLimits::new(4, 16)?, SbeGroupCountWidth::U8)?;
+    /// assert_eq!(group.entries().next().unwrap().bytes(), &[7, 8]);
+    /// assert_eq!(cursor.remaining_bytes(), &[99]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn decode_with_count_width(
+        cursor: &mut ByteCursor<'a>,
+        order: BinaryByteOrder,
+        limits: SbeGroupLimits,
+        count_width: SbeGroupCountWidth,
+    ) -> Result<Self, SbeDecodeError> {
+        let mut candidate = *cursor;
+        let (block_length, count, total_bytes) =
+            decode_group_dimensions_with_count_width(&mut candidate, order, limits, count_width)?;
+        let entries = candidate.read_bytes(total_bytes)?;
+        *cursor = candidate;
         Ok(Self {
             block_length,
             count,

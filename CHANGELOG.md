@@ -7,6 +7,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Added
 
+- Added explicit schema-selected `uint8`/`uint16` SBE group count widths for
+  fixed, nested/variable-tail and CME MBP decoding. The new fixed-group method
+  preserves the input cursor on failure; existing decoders retain their wire
+  and error-cursor contracts. This is an M12 prerequisite, not completed CME
+  match-event grouping or an authenticated deployment-schema binding.
+
 - Added the opt-in `ItchMarketDataAdapter` canonical runtime bridge (N15), with
   explicit stock-locate/core-ID maps, checked integer scales and session-day
   epoch conversion, aggregate ranked quotes, ordered E/C/P/Q trade evidence,

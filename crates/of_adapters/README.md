@@ -555,6 +555,17 @@ cannot be mistaken for the fixed block of the next entry. This is a small
 amount of deliberate control-plane code around a zero-allocation data-plane
 view, and it makes malformed depth-first layouts fail closed.
 
+Both group views also accept an explicit [`SbeGroupCountWidth`] through
+`decode_with_count_width`: a `uint16` block length followed by a `uint8` or
+`uint16` entry count. Select this from the exact schema's dimension composite;
+never guess from payload bytes. Additional dimension fields need a separate
+decoder. The fixed-entry method leaves the caller's cursor unchanged on error.
+Existing `decode` methods retain their `uint16` count behavior, including the
+legacy fixed-entry cursor position on failure. The CME MBP view exposes the
+same explicit selection while retaining separate validation of following MBO
+groups. These primitives do not authenticate a CME artifact or complete M12
+match-event publication.
+
 The additive [`CmeMdpChannel310BookProfile`] binds the first CME profile to
 the current official channel-310 contract: CME MDP Premium, CME Globex
 Equity Futures including E-mini S&P 500 futures, core schema identifier 1,
