@@ -2056,29 +2056,23 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         if let Err(error) = persistence.producer.try_append_normalized_owned(input) {
             persistence.rejected_records = persistence.rejected_records.saturating_add(1);
             persistence.last_error = Some(error.to_string());
-            match persistence.failure_action {
+            return match persistence.failure_action {
                 MarketDataPersistenceFailureAction::MarkDegraded
-                | MarketDataPersistenceFailureAction::StopTrading => return Ok(()),
+                | MarketDataPersistenceFailureAction::StopTrading => Ok(()),
                 MarketDataPersistenceFailureAction::MemoryOnly => {
                     persistence.memory_only = true;
-                    return Ok(());
+                    Ok(())
                 }
-                MarketDataPersistenceFailureAction::StopMarketData => {
-                    return Err(RuntimeError::Io(format!(
-                        "market-data persistence stopped event processing: {error}"
-                    )));
-                }
-                MarketDataPersistenceFailureAction::FailProcess => {
-                    return Err(RuntimeError::Io(format!(
-                        "market-data persistence fail-closed policy triggered: {error}"
-                    )));
-                }
-                _ => {
-                    return Err(RuntimeError::Io(format!(
-                        "unknown market-data persistence failure action triggered: {error}"
-                    )));
-                }
-            }
+                MarketDataPersistenceFailureAction::StopMarketData => Err(RuntimeError::Io(
+                    format!("market-data persistence stopped event processing: {error}"),
+                )),
+                MarketDataPersistenceFailureAction::FailProcess => Err(RuntimeError::Io(format!(
+                    "market-data persistence fail-closed policy triggered: {error}"
+                ))),
+                _ => Err(RuntimeError::Io(format!(
+                    "unknown market-data persistence failure action triggered: {error}"
+                ))),
+            };
         }
         Ok(())
     }
