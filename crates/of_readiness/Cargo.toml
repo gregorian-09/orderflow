@@ -1,0 +1,23 @@
+[package]
+name = "of_readiness"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Scoped readiness admission contracts shared by Orderflow consumers"
+readme = "README.md"
+documentation = "https://docs.rs/of_readiness"
+keywords = ["orderflow", "readiness", "market-data", "trading", "safety"]
+categories = ["finance"]
+autotests = false
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[[test]]
+name = "admission"
+path = "tests/gate/admission.rs"

@@ -1161,3 +1161,42 @@ feature set remain unchanged. Native composition tests verify quotes, classified
 trade volume/delta, and signal state through the unchanged engine contract.
 See [Nasdaq canonical runtime bridge](https://github.com/gregorian-09/orderflow/blob/main/docs/ops/nasdaq-canonical-bridge.md)
 for classification provenance, snapshot-covered trade gaps, and failure bounds.
+
+## Opt-in scoped consumer readiness
+
+Use the re-exported `readiness` contract (`of_readiness`) to register immutable
+source/partition/venue/instrument/profile scopes. Retain the trusted authority and
+clone consumer handles into `configure_consumer_gate` before starting the engine.
+The runtime closes scopes on start, stop, recovery, failure, bad event quality,
+reset and unsubscribe; transport/global external-feed failures close all scopes.
+Fresh metadata and a validated recovery barrier must be published after startup.
+Legacy `mark_market_data_ready` and a permissive strategy quality gate cannot
+open consumer admission.
+
+The controller must read the actual pinned-profile metadata/recovery owners,
+validate their generation, freshness, recovery anchor and permission decisions,
+call `begin_recovery`, construct epoch-bound evidence, then prepare and publish.
+Revoke before any metadata, permission, source or session replacement. Evidence
+is a trusted-host attestation, not artifact authentication, venue entitlement or
+an automatic network-recovery service. Use one shared scope for the market-data
+engine and each execution route consuming that exact feed partition/instrument.
+
+Read `of_runtime::Engine::readiness_signal_snapshot` and pass its stamp to execution's
+`submit_with_readiness`/`amend_with_readiness`. Concurrent users pass it through
+`command_sender().send_with_readiness` or `try_send_with_readiness`; the worker
+rechecks readiness after queue residence. Missing, stale, foreign, expired or
+forbidden evidence blocks before order journal, OMS, output or adapter mutation.
+Readiness failures use the existing `SymbolDisabled` risk result; inspect
+`last_readiness_rejection` for the typed cause on the synchronous engine. Risk
+rejection counters advance. Cancels and reconciliation retain their contracts.
+
+Reopening does not revive cached signals or queued stamps; evaluate a new trade.
+The runtime's legacy signal getter returns `Blocked` for closed or unknown gated
+symbols and explanations are unavailable for stale epochs. Analytics can continue
+while signal callbacks are blocked. Admissions hold no lock over caller code or
+I/O; operations already admitted may finish after revocation. The final consumer
+must validate the copied stamp. Unwinding while admitted revokes the scope.
+Ungated engines retain their existing behavior and APIs.
+
+Legacy readiness snapshots and runtime state hashes retain their existing scope;
+they do not replace current stamped consumer admission.

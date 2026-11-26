@@ -48,6 +48,7 @@ Package versions for this release:
 | Python binding: `orderflow-gregorian09` | `0.5.0` | Matches the native `of_ffi_c` package line |
 | Java binding: `orderflow-java-binding` | `0.5.0` | Matches the native `of_ffi_c` package line |
 | New Rust crates: `of_analytics`, `of_fix`, `of_persist_parquet` | `0.1.0` | New advanced analytics/FIX/cold-storage crate family, intentionally versioned from its own first public release |
+| `of_readiness` | `0.5.0` | Opt-in scoped admission shared by signals and execution; host-attested profile, metadata and recovery evidence |
 | `of_execution_core`, `of_execution` | `0.2.0` | Additive execution-domain and OMS expansion after their published `0.1.0` releases |
 | `of_execution_algos` | `0.1.0` | First publication of the execution-algorithm crate against `of_execution_core 0.2.0` |
 | `of_execution_adapters` | `0.2.0` | Additive FIX execution adapter and certification capabilities |

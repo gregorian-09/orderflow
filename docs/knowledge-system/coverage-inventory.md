@@ -19,6 +19,7 @@ Coverage states are:
 | Package | Version | Source authority | Existing reference | Initial state |
 | --- | --- | --- | --- | --- |
 | `of_core` | `0.5.0` | `crates/of_core/src` | `docs/handbook/05a-of-core-reference.md` | `inventory` |
+| `of_readiness` | `0.5.0` | `crates/of_readiness/src` | `-` | `inventory` |
 | `of_analytics` | `0.1.0` | `crates/of_analytics/src` | `docs/handbook/05l-of-analytics-reference.md` | `inventory` |
 | `of_execution_core` | `0.2.0` | `crates/of_execution_core/src` | `docs/handbook/05g-of-execution-core-reference.md` | `inventory` |
 | `of_fix` | `0.1.0` | `crates/of_fix/src` | `docs/handbook/05j-of-fix-reference.md` | `inventory` |
@@ -38,7 +39,7 @@ Coverage states are:
 
 | Surface | Authority | Baseline |
 | --- | --- | ---: |
-| Rust declaration candidates | Cargo package `src/` trees | `5698` |
+| Rust declaration candidates | Cargo package `src/` trees | `5734` |
 | C ABI symbol references | `bindings/api_manifest.toml` | `103` |
 | Python public classes | `bindings/python/orderflow/` | `74` |
 | Python public methods | `bindings/python/orderflow/` | `91` |
@@ -80,6 +81,16 @@ Candidate public declarations: `207`
 | `crates/of_core/src/analytics/statistics.rs` | `36` |
 | `crates/of_core/src/analytics/tracking.rs` | `67` |
 | `crates/of_core/src/domain/domain.rs` | `19` |
+
+## `of_readiness` Source Surface
+
+Candidate public declarations: `27`
+
+| Source file | Candidate declarations |
+| --- | ---: |
+| `crates/of_readiness/src/gate/authority.rs` | `8` |
+| `crates/of_readiness/src/gate/contracts.rs` | `11` |
+| `crates/of_readiness/src/gate/mod.rs` | `8` |
 
 ## `of_analytics` Source Surface
 
@@ -150,11 +161,11 @@ Candidate public declarations: `527`
 
 ## `of_execution` Source Surface
 
-Candidate public declarations: `1047`
+Candidate public declarations: `1053`
 
 | Source file | Candidate declarations |
 | --- | ---: |
-| `crates/of_execution/src/engine/execution_concurrent.rs` | `26` |
+| `crates/of_execution/src/engine/execution_concurrent.rs` | `28` |
 | `crates/of_execution/src/engine/execution_contract.rs` | `34` |
 | `crates/of_execution/src/engine/execution_engine.rs` | `22` |
 | `crates/of_execution/src/engine/execution_sim.rs` | `4` |
@@ -172,6 +183,7 @@ Candidate public declarations: `1047`
 | `crates/of_execution/src/operations/operator_control.rs` | `61` |
 | `crates/of_execution/src/risk/kill_switch.rs` | `57` |
 | `crates/of_execution/src/risk/production_risk.rs` | `44` |
+| `crates/of_execution/src/safety/consumer_gate.rs` | `4` |
 | `crates/of_execution/src/state/drop_copy.rs` | `72` |
 | `crates/of_execution/src/state/idempotency.rs` | `65` |
 | `crates/of_execution/src/state/order_intent.rs` | `42` |
@@ -350,7 +362,7 @@ Candidate public declarations: `30`
 
 ## `of_runtime` Source Surface
 
-Candidate public declarations: `264`
+Candidate public declarations: `267`
 
 | Source file | Candidate declarations |
 | --- | ---: |
@@ -367,6 +379,7 @@ Candidate public declarations: `264`
 | `crates/of_runtime/src/observability/source_metrics/export.rs` | `1` |
 | `crates/of_runtime/src/observability/wire_discovery.rs` | `2` |
 | `crates/of_runtime/src/persistence/checkpoint.rs` | `1` |
+| `crates/of_runtime/src/safety/consumer_gate.rs` | `3` |
 | `crates/of_runtime/src/supervision/async_supervisor.rs` | `19` |
 | `crates/of_runtime/src/supervision/supervisor.rs` | `42` |
 | `crates/of_runtime/src/validation/validation.rs` | `13` |

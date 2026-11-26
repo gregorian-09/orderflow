@@ -43,5 +43,11 @@ pub use engine::{
 #[cfg(test)]
 pub(crate) use engine::rotated_path;
 
+/// Shared scoped readiness admission contracts.
+pub use of_readiness as readiness;
+
+/// Signal output carrying its readiness epoch for execution admission.
+pub use engine::ReadinessSignalSnapshot;
+
 #[cfg(test)]
 include!("testing/tests.rs");

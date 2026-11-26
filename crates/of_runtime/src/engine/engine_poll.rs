@@ -93,12 +93,16 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             return Err(RuntimeError::NotStarted);
         }
 
+        if quality_flags.bits() != 0 {
+            self.revoke_consumer_scopes();
+        }
         let now_ns = self.clock.now_ns();
         let faults = self.fault_injection.begin_poll();
         self.runtime_metrics.record_poll();
         if self.circuit_breaker.is_open_at(now_ns) {
             self.runtime_metrics.record_poll_error();
             self.source_telemetry.poll_error();
+            self.revoke_consumer_scopes();
             self.fault_injection.finish_poll();
             let effective_quality =
                 combine_quality_flags(quality_flags, DataQualityFlags::ADAPTER_DEGRADED);
@@ -117,6 +121,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
                 .apply_batch_faults(&faults, &mut Vec::new());
             self.runtime_metrics.record_poll_error();
             self.source_telemetry.poll_error();
+            self.revoke_consumer_scopes();
             let finished_ns = self.clock.now_ns();
             self.runtime_metrics
                 .record_poll_latency(finished_ns.saturating_sub(now_ns));
@@ -148,6 +153,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             self.source_telemetry.discard(events.len());
             self.runtime_metrics.record_poll_error();
             self.source_telemetry.poll_error();
+            self.revoke_consumer_scopes();
             let finished_ns = self.clock.now_ns();
             self.runtime_metrics
                 .record_poll_latency(finished_ns.saturating_sub(now_ns));
@@ -195,6 +201,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             });
 
         if backpressure.is_some() {
+            self.revoke_consumer_scopes();
             effective_quality =
                 combine_quality_flags(effective_quality, DataQualityFlags::ADAPTER_DEGRADED);
         }

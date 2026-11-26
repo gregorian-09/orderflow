@@ -7,6 +7,13 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Added
 
+- Added opt-in scoped readiness enforcement shared by runtime signals and OMS/
+  execution. Exact profile identities, fresh metadata/permission attestations and
+  recovery epochs gate signal callbacks, cached signal publication and stamped
+  submit/amend dispatch. Queued orders are rechecked at worker dispatch;
+  cancellation remains available. Existing APIs, layouts and ungated defaults are
+  preserved. Hosts still validate actual profile owners and drive recovery.
+
 - Completed R19 runtime source telemetry with fixed-stage queue, receive/ingest,
   processing, transport-recovery and market-data-recovery histograms; independent
   per-source readiness, occupancy, loss and original-start recovery diagnostics;

@@ -11,6 +11,7 @@ destinations. Cargo manifests remain the source of truth.
 | Package | Version | Description | Local dependencies | Reference | README |
 | --- | --- | --- | --- | --- | --- |
 | `of_core` | `0.5.0` | Core domain models and analytics primitives for the Orderflow engine | `(none)` | [handbook](../handbook/05a-of-core-reference.md) | [README](https://github.com/gregorian-09/orderflow/blob/main/crates/of_core/README.md) |
+| `of_readiness` | `0.5.0` | Scoped readiness admission contracts shared by Orderflow consumers | `(none)` | `example` | [README](https://github.com/gregorian-09/orderflow/blob/main/crates/of_readiness/README.md) |
 | `of_analytics` | `0.1.0` | Advanced market microstructure analytics for Orderflow | `of_core` | [handbook](../handbook/05l-of-analytics-reference.md) | [README](https://github.com/gregorian-09/orderflow/blob/main/crates/of_analytics/README.md) |
 | `of_execution_core` | `0.2.0` | Low-latency execution domain model, order state machine, and risk primitives for Orderflow | `(none)` | [handbook](../handbook/05g-of-execution-core-reference.md) | [README](https://github.com/gregorian-09/orderflow/blob/main/crates/of_execution_core/README.md) |
 | `of_fix` | `0.1.0` | Low-allocation FIX tag-value codec primitives for Orderflow execution adapters | `(none)` | [handbook](../handbook/05j-of-fix-reference.md) | [README](https://github.com/gregorian-09/orderflow/blob/main/crates/of_fix/README.md) |
@@ -21,7 +22,7 @@ destinations. Cargo manifests remain the source of truth.
 | `of_signals` | `0.5.0` | Signal modules and gating policy for the Orderflow engine | `of_core` | [handbook](../handbook/05c-of-signals-reference.md) | [README](https://github.com/gregorian-09/orderflow/blob/main/crates/of_signals/README.md) |
 | `of_persist` | `0.5.0` | Persistence and retention utilities for Orderflow normalized data | `of_core` | [handbook](../handbook/05d-of-persist-reference.md) | [README](https://github.com/gregorian-09/orderflow/blob/main/crates/of_persist/README.md) |
 | `of_persist_parquet` | `0.1.0` | Verified Apache Parquet cold export for Orderflow market-data WALs | `of_core`, `of_persist` | [handbook](../handbook/05m-of-persist-parquet-reference.md) | [README](https://github.com/gregorian-09/orderflow/blob/main/crates/of_persist_parquet/README.md) |
-| `of_runtime` | `0.5.0` | Runtime orchestration and health supervision for the Orderflow engine | `of_adapters`, `of_core`, `of_persist`, `of_signals` | [handbook](../handbook/05e-of-runtime-reference.md) | [README](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/README.md) |
+| `of_runtime` | `0.5.0` | Runtime orchestration and health supervision for the Orderflow engine | `of_adapters`, `of_core`, `of_execution`, `of_execution_core`, `of_persist`, `of_signals` | [handbook](../handbook/05e-of-runtime-reference.md) | [README](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/README.md) |
 | `of_ffi_c` | `0.5.0` | C ABI facade for the Orderflow runtime | `of_adapters`, `of_core`, `of_execution`, `of_execution_algos`, `of_execution_core`, `of_persist`, `of_runtime`, `of_signals` | [handbook](../handbook/05f-of-ffi-c-reference.md) | [README](https://github.com/gregorian-09/orderflow/blob/main/crates/of_ffi_c/README.md) |
 | `replay_cli` | `0.5.0` |  | `of_persist` | `example` | `missing` |
 | `perf_harness` | `0.5.0` |  | `of_adapters`, `of_core`, `of_runtime`, `of_signals` | `example` | `missing` |
@@ -32,6 +33,7 @@ destinations. Cargo manifests remain the source of truth.
 | --- | --- | --- |
 | `of_core` | `default` | `(empty feature)` |
 | `of_core` | `tickbar` | `dep:tickbar` |
+| `of_readiness` | `(none)` | `(empty feature)` |
 | `of_analytics` | `default` | `market-quality`, `liquidity` |
 | `of_analytics` | `market-quality` | `(empty feature)` |
 | `of_analytics` | `liquidity` | `(empty feature)` |

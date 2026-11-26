@@ -80,10 +80,27 @@ where
     R: RiskCheck,
     J: ExecutionJournal,
 {
+    execute_command_stamped(engine, command, events, None)
+}
+
+fn execute_command_stamped<A: ExecutionAdapter, R: RiskCheck, J: ExecutionJournal>(
+    engine: &mut ExecutionEngine<A, R, J>,
+    command: ExecutionCommand,
+    events: &mut ExecutionEventBuffer,
+    stamp: Option<of_readiness::ReadinessStamp>,
+) -> ExecutionResult<usize> {
     match command {
-        ExecutionCommand::Submit(req) => engine.submit(req, events).map(|()| events.len()),
+        ExecutionCommand::Submit(req) => match stamp {
+            Some(stamp) => engine.submit_with_readiness(req, stamp, events),
+            None => engine.submit(req, events),
+        }
+        .map(|()| events.len()),
         ExecutionCommand::Cancel(req) => engine.cancel(req, events).map(|()| events.len()),
-        ExecutionCommand::Amend(req) => engine.amend(req, events).map(|()| events.len()),
+        ExecutionCommand::Amend(req) => match stamp {
+            Some(stamp) => engine.amend_with_readiness(req, stamp, events),
+            None => engine.amend(req, events),
+        }
+        .map(|()| events.len()),
         ExecutionCommand::Poll => engine.poll(events),
         ExecutionCommand::RecoverOpenOrders => engine.recover_open_orders(events),
         ExecutionCommand::Stop => Ok(0),
@@ -139,6 +156,7 @@ impl From<ExecutionError> for ConcurrentExecutionError {
 struct WorkerCommand {
     sequence: u64,
     command: ExecutionCommand,
+    stamp: Option<of_readiness::ReadinessStamp>,
 }
 
 /// Cloneable concurrent command handle for an execution worker.
@@ -155,9 +173,33 @@ impl ExecutionCommandSender {
     ///
     /// Returns [`ConcurrentExecutionError::Stopped`] if the worker has stopped.
     pub fn send(&self, command: ExecutionCommand) -> Result<u64, ConcurrentExecutionError> {
+        self.send_stamped(command, None)
+    }
+
+    /// Enqueues an intent stamp for validation at worker dispatch, not queue insertion.
+    ///
+    /// # Errors
+    /// Returns stopped-worker errors; readiness rejection arrives in the command report.
+    pub fn send_with_readiness(
+        &self,
+        command: ExecutionCommand,
+        stamp: of_readiness::ReadinessStamp,
+    ) -> Result<u64, ConcurrentExecutionError> {
+        self.send_stamped(command, Some(stamp))
+    }
+
+    fn send_stamped(
+        &self,
+        command: ExecutionCommand,
+        stamp: Option<of_readiness::ReadinessStamp>,
+    ) -> Result<u64, ConcurrentExecutionError> {
         let sequence = self.next_sequence();
         self.tx
-            .send(WorkerCommand { sequence, command })
+            .send(WorkerCommand {
+                sequence,
+                command,
+                stamp,
+            })
             .map_err(|_| ConcurrentExecutionError::Stopped)?;
         Ok(sequence)
     }
@@ -170,8 +212,32 @@ impl ExecutionCommandSender {
     /// is full, or [`ConcurrentExecutionError::Stopped`] when the worker has
     /// stopped.
     pub fn try_send(&self, command: ExecutionCommand) -> Result<u64, ConcurrentExecutionError> {
+        self.try_send_stamped(command, None)
+    }
+
+    /// Attempts to enqueue a stamped intent without blocking; dispatch rechecks readiness.
+    ///
+    /// # Errors
+    /// Returns queue-full or stopped-worker errors; readiness failures arrive in reports.
+    pub fn try_send_with_readiness(
+        &self,
+        command: ExecutionCommand,
+        stamp: of_readiness::ReadinessStamp,
+    ) -> Result<u64, ConcurrentExecutionError> {
+        self.try_send_stamped(command, Some(stamp))
+    }
+
+    fn try_send_stamped(
+        &self,
+        command: ExecutionCommand,
+        stamp: Option<of_readiness::ReadinessStamp>,
+    ) -> Result<u64, ConcurrentExecutionError> {
         let sequence = self.next_sequence();
-        match self.tx.try_send(WorkerCommand { sequence, command }) {
+        match self.tx.try_send(WorkerCommand {
+            sequence,
+            command,
+            stamp,
+        }) {
             Ok(()) => Ok(sequence),
             Err(TrySendError::Full(_)) => Err(ConcurrentExecutionError::Backpressure),
             Err(TrySendError::Disconnected(_)) => Err(ConcurrentExecutionError::Stopped),
@@ -434,7 +500,12 @@ fn run_execution_worker<A, R, J>(
     while let Ok(worker_command) = rx.recv() {
         events.clear();
         let kind = worker_command.command.kind();
-        let result = execute_command(&mut engine, worker_command.command, &mut events);
+        let result = execute_command_stamped(
+            &mut engine,
+            worker_command.command,
+            &mut events,
+            worker_command.stamp,
+        );
         let report = ExecutionCommandReport {
             sequence: worker_command.sequence,
             kind,

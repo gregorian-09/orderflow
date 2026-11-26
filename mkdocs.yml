@@ -88,6 +88,7 @@ nav:
           - of_persist: reference/crates/of_persist.md
           - of_persist_parquet: reference/crates/of_persist_parquet.md
           - of_runtime: reference/crates/of_runtime.md
+          - of_readiness: reference/crates/of_readiness.md
           - of_execution_core: reference/crates/of_execution_core.md
           - of_execution: reference/crates/of_execution.md
           - of_execution_adapters: reference/crates/of_execution_adapters.md

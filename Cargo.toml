@@ -1,6 +1,7 @@
 [workspace]
 members = [
   "crates/of_core",
+  "crates/of_readiness",
   "crates/of_analytics",
   "crates/of_execution_core",
   "crates/of_fix",
@@ -27,6 +28,7 @@ repository = "https://github.com/gregorian-09/orderflow"
 homepage = "https://github.com/gregorian-09/orderflow"
 
 [workspace.dependencies]
+of_readiness = { path = "crates/of_readiness", version = "0.5.0" }
 serde = "1.0"
 serde_json = "1.0"
 native-tls = "0.2.18"

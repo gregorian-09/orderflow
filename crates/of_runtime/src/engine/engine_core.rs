@@ -4,6 +4,9 @@ use std::sync::Arc;
 
 #[path = "../config/config_reload.rs"]
 mod config_reload;
+#[path = "../safety/consumer_gate.rs"]
+mod consumer_gate;
+pub use consumer_gate::ReadinessSignalSnapshot;
 #[path = "engine_poll.rs"]
 mod poll;
 #[path = "../observability/source_metrics/engine.rs"]
@@ -25,6 +28,9 @@ pub struct Engine<A: MarketDataAdapter, S: SignalModule> {
     books: HashMap<SymbolId, BookState>,
     analytics: HashMap<SymbolId, AnalyticsAccumulator>,
     latest_signals: HashMap<SymbolId, SignalSnapshot>,
+    consumer_gates: Option<consumer_gate::ConsumerGates>,
+    consumer_gate_configuration_locked: bool,
+    signal_stamps: HashMap<SymbolId, of_readiness::ReadinessStamp>,
     latest_signal_explanations: HashMap<SymbolId, String>,
     processed_events: u64,
     runtime_metrics: RuntimeMetrics,
@@ -132,6 +138,9 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             books: HashMap::new(),
             analytics: HashMap::new(),
             latest_signals: HashMap::new(),
+            consumer_gates: None,
+            consumer_gate_configuration_locked: false,
+            signal_stamps: HashMap::new(),
             latest_signal_explanations: HashMap::new(),
             processed_events: 0,
             runtime_metrics: RuntimeMetrics::default(),
@@ -513,6 +522,8 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
 
     /// Connects adapter and marks runtime as started.
     pub fn start(&mut self) -> Result<(), RuntimeError> {
+        self.consumer_gate_configuration_locked = true;
+        self.revoke_consumer_scopes();
         self.invalidate_subscription_plans();
         self.adapter
             .connect()
@@ -538,6 +549,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
     /// path before new ingestion is disabled. The operation remains best effort because the
     /// existing public signature does not return an error.
     pub fn stop(&mut self) {
+        self.revoke_consumer_scopes();
         self.invalidate_subscription_plans();
         let _ = self.audit_event("engine_stopping", "{\"draining\":true}");
         // Drain while started so the normal ingestion path can process the
@@ -599,6 +611,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         }
         self.source_telemetry
             .begin_recovery(RuntimeLatencyStage::MarketDataRecovery, self.clock.now_ns());
+        self.revoke_consumer_scopes();
         self.readiness = RuntimeReadiness::Recovering;
         self.audit_event("market_data_recovery_started", "{}")?;
         self.update_health_state(DataQualityFlags::from_bits_truncate(
@@ -639,6 +652,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
     /// trait has no disconnect operation. It prevents runtime polling and
     /// external ingestion by transitioning the engine out of the started state.
     pub fn fail_closed(&mut self) -> Result<(), RuntimeError> {
+        self.revoke_consumer_scopes();
         self.started = false;
         self.source_telemetry.cancel_recovery();
         self.readiness = RuntimeReadiness::FailedClosed;
@@ -666,12 +680,17 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
 
     /// Resets per-symbol analytics/session state.
     pub fn reset_symbol_session(&mut self, symbol: SymbolId) -> Result<(), RuntimeError> {
+        self.revoke_consumer_symbol(&symbol);
         if let Some(acc) = self.analytics.get_mut(&symbol) {
             acc.reset_session();
             let snap = acc.snapshot();
-            self.signal_module.on_analytics(&snap);
-            self.latest_signals
-                .insert(symbol.clone(), self.signal_module.snapshot());
+            let signal = if self.consumer_gates.is_none() {
+                self.signal_module.on_analytics(&snap);
+                self.signal_module.snapshot()
+            } else {
+                self.evaluate_consumer_signal(&symbol, &snap, DataQualityFlags::NONE)?
+            };
+            self.latest_signals.insert(symbol.clone(), signal);
             self.cache_signal_explanation(&symbol, None);
         }
         self.audit_event(
@@ -695,6 +714,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         }
         self.external.enabled = true;
         self.external.policy = policy;
+        self.check_consumer_health();
         self.audit_event(
             "external_feed_configured",
             &format!(
@@ -713,6 +733,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         }
         self.external.enabled = true;
         self.external.reconnecting = reconnecting;
+        self.check_consumer_health();
         self.audit_event(
             "external_feed_reconnecting",
             &format!("{{\"reconnecting\":{reconnecting}}}"),
@@ -727,6 +748,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             return Err(RuntimeError::NotStarted);
         }
         self.external.enabled = true;
+        self.check_consumer_health();
         self.update_health_state(self.external_quality_flags());
         Ok(())
     }
@@ -741,6 +763,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             return Err(RuntimeError::NotStarted);
         }
         self.external.enabled = true;
+        self.check_consumer_health();
         let mut effective_quality =
             combine_quality_flags(quality_flags, self.external_quality_flags());
         let seq_flags = self.external_sequence_flags(&trade.symbol, trade.sequence, true);
@@ -763,6 +786,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             return Err(RuntimeError::NotStarted);
         }
         self.external.enabled = true;
+        self.check_consumer_health();
         let mut effective_quality =
             combine_quality_flags(quality_flags, self.external_quality_flags());
         let seq_flags = self.external_sequence_flags(&book.symbol, book.sequence, false);
@@ -1149,11 +1173,21 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
 
     /// Returns latest signal snapshot for symbol if available.
     pub fn signal_snapshot(&self, symbol: &SymbolId) -> Option<SignalSnapshot> {
+        if self.consumer_gates.is_some() {
+            return Some(
+                self.readiness_signal_snapshot(symbol)
+                    .map(|v| v.signal)
+                    .unwrap_or_else(|_| consumer_gate::blocked_signal(DataQualityFlags::NONE)),
+            );
+        }
         self.latest_signals.get(symbol).cloned()
     }
 
     /// Returns latest signal explanation JSON for symbol if available.
     pub fn signal_explanation_json(&self, symbol: &SymbolId) -> Option<String> {
+        if self.consumer_gates.is_some() && self.readiness_signal_snapshot(symbol).is_err() {
+            return None;
+        }
         self.latest_signal_explanations.get(symbol).cloned()
     }
 
@@ -1238,7 +1272,12 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         let mut quality_flagged = 0_u64;
         let mut confidence_sum = 0_u64;
 
-        for snapshot in self.latest_signals.values() {
+        for (symbol, cached) in &self.latest_signals {
+            let guarded = self
+                .consumer_gates
+                .as_ref()
+                .and_then(|_| self.signal_snapshot(symbol));
+            let snapshot = guarded.as_ref().unwrap_or(cached);
             match snapshot.state {
                 SignalState::Neutral => neutral += 1,
                 SignalState::LongBias => long_bias += 1,
@@ -1647,7 +1686,22 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         quality_flags: DataQualityFlags,
         persist_to_wal: bool,
     ) -> Result<(), RuntimeError> {
+        self.check_consumer_health();
         let started_ns = self.clock.now_ns();
+        let symbol = match &event {
+            RawEvent::Trade(t) => &t.symbol,
+            RawEvent::Book(b) => &b.symbol,
+        };
+        let event_scope = self
+            .consumer_gates
+            .as_ref()
+            .and_then(|g| g.get(symbol))
+            .cloned();
+        if quality_flags.bits() != 0 {
+            if let Some(scope) = &event_scope {
+                let _ = scope.revoke();
+            }
+        }
         self.source_telemetry.attempt();
         self.source_telemetry.receive(&event, started_ns);
         let result = self.process_event_inner(event, quality_flags, persist_to_wal);
@@ -1662,6 +1716,9 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         if result.is_ok() {
             self.source_telemetry.success();
         } else {
+            if let Some(scope) = &event_scope {
+                let _ = scope.revoke();
+            }
             self.source_telemetry.error();
         }
         result
@@ -1960,23 +2017,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
                 });
                 acc.on_trade(&trade);
                 let snap = acc.snapshot();
-                self.signal_module.on_analytics(&snap);
-
-                let mut signal = self.signal_module.snapshot();
-                if self.signal_module.quality_gate(quality_flags) == SignalGateDecision::Block {
-                    signal.state = SignalState::Blocked;
-                    signal.quality_flags = quality_flags.bits();
-                    signal.reason = "blocked_by_quality_gate".to_string();
-                    self.audit_event(
-                        "signal_blocked",
-                        &format!(
-                            "{{\"venue\":\"{}\",\"symbol\":\"{}\",\"quality_flags\":{}}}",
-                            symbol.venue,
-                            symbol.symbol,
-                            quality_flags.bits()
-                        ),
-                    )?;
-                }
+                let signal = self.evaluate_consumer_signal(&symbol, &snap, quality_flags)?;
                 self.cache_signal_explanation(&symbol, Some(&signal));
                 self.latest_signals.insert(symbol.clone(), signal);
 
@@ -2078,6 +2119,28 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
     }
 
     fn cache_signal_explanation(&mut self, symbol: &SymbolId, emitted: Option<&SignalSnapshot>) {
+        let scope = self
+            .consumer_gates
+            .as_ref()
+            .and_then(|g| g.get(symbol))
+            .cloned();
+        let _admission = if self.consumer_gates.is_some() {
+            match scope.as_ref().and_then(|scope| {
+                self.signal_stamps.get(symbol).and_then(|stamp| {
+                    scope
+                        .admit_stamp(stamp, of_readiness::ReadinessAction::Signal)
+                        .ok()
+                })
+            }) {
+                Some(admission) => Some(admission),
+                None => {
+                    self.latest_signal_explanations.remove(symbol);
+                    return;
+                }
+            }
+        } else {
+            None
+        };
         let explanation = match emitted {
             Some(snapshot) if snapshot.state == SignalState::Blocked => Some(
                 SignalExplanation::from_snapshot(snapshot, SignalReasonCode::QualityBlocked),
@@ -2115,6 +2178,9 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             self.readiness = RuntimeReadiness::Degraded;
         }
         let adapter_health = self.adapter.health();
+        if !adapter_health.connected || adapter_health.degraded {
+            self.revoke_consumer_scopes();
+        }
         let persistence_health = self.market_data_persistence_health();
         let fingerprint = format!(
             "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",

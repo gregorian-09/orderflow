@@ -679,6 +679,7 @@ name = "of_execution"
 version = "0.2.0"
 dependencies = [
  "of_execution_core",
+ "of_readiness",
  "serde",
  "serde_json",
  "sha2",
@@ -745,12 +746,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "of_readiness"
+version = "0.5.0"
+
+[[package]]
 name = "of_runtime"
 version = "0.5.0"
 dependencies = [
  "of_adapters",
  "of_core",
+ "of_execution",
+ "of_execution_core",
  "of_persist",
+ "of_readiness",
  "of_signals",
  "serde",
  "serde_json",

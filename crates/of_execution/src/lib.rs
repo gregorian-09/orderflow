@@ -74,4 +74,7 @@ pub(crate) use simulation::{
     build_route_index, execution_price, route_reject, state_matches_route, unix_ts_nanos,
 };
 
+/// Shared scoped readiness admission contracts.
+pub use of_readiness as readiness;
+
 include!("testing/execution_tests.rs");

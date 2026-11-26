@@ -217,6 +217,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
                 )
             }
             SubscriptionChange::Unsubscribe(symbol) => {
+                self.revoke_consumer_symbol(symbol);
                 self.adapter
                     .unsubscribe(symbol.clone())
                     .map_err(|e| AttemptError::Adapter(RuntimeError::Adapter(e.to_string())))?;

@@ -1,4 +1,6 @@
 use super::*;
+#[path = "../safety/consumer_gate.rs"]
+mod consumer_gate;
 
 /// Execution engine for one adapter and one route set.
 pub struct ExecutionEngine<A: ExecutionAdapter, R: RiskCheck, J: ExecutionJournal> {
@@ -17,6 +19,8 @@ pub struct ExecutionEngine<A: ExecutionAdapter, R: RiskCheck, J: ExecutionJourna
     pub(crate) metrics: ExecutionMetrics,
     pub(crate) scratch: ExecutionEventBuffer,
     pub(crate) started: bool,
+    consumer_gates: Option<HashMap<RouteKey, of_readiness::ReadinessScope>>,
+    last_readiness_rejection: Option<of_readiness::ReadinessError>,
 }
 
 impl<A: ExecutionAdapter, R: RiskCheck, J: ExecutionJournal> ExecutionEngine<A, R, J> {
@@ -39,6 +43,8 @@ impl<A: ExecutionAdapter, R: RiskCheck, J: ExecutionJournal> ExecutionEngine<A, 
             metrics: ExecutionMetrics::default(),
             scratch: ExecutionEventBuffer::default(),
             started: false,
+            consumer_gates: None,
+            last_readiness_rejection: None,
         }
     }
 
@@ -100,6 +106,7 @@ impl<A: ExecutionAdapter, R: RiskCheck, J: ExecutionJournal> ExecutionEngine<A, 
                     && !route.risk_limits.kill_switch
                     && !self.operator_draining_routes.contains(&key)
                     && !self.operator_degraded_routes.contains(&key)
+                    && self.consumer_route_ready(&key)
             })
             .count();
         let open_order_count = self
@@ -120,7 +127,14 @@ impl<A: ExecutionAdapter, R: RiskCheck, J: ExecutionJournal> ExecutionEngine<A, 
             || self.operator_submissions_paused
             || !self.operator_draining_routes.is_empty()
             || !self.operator_degraded_routes.is_empty()
-            || self.metrics.adapter_errors > 0;
+            || self.metrics.adapter_errors > 0
+            || self.routes.iter().any(|route| {
+                !self.consumer_route_ready(&RouteKey::new(
+                    route.route_id,
+                    route.account_id,
+                    route.symbol,
+                ))
+            });
 
         ExecutionRunbookSnapshot {
             started: self.started,
@@ -245,6 +259,15 @@ impl<A: ExecutionAdapter, R: RiskCheck, J: ExecutionJournal> ExecutionEngine<A, 
         req: OrderRequest,
         out: &mut ExecutionEventBuffer,
     ) -> ExecutionResult<()> {
+        self.submit_inner(req, out, None)
+    }
+
+    fn submit_inner(
+        &mut self,
+        req: OrderRequest,
+        out: &mut ExecutionEventBuffer,
+        stamp: Option<of_readiness::ReadinessStamp>,
+    ) -> ExecutionResult<()> {
         if !self.started {
             return Err(ExecutionError::Disconnected);
         }
@@ -256,6 +279,11 @@ impl<A: ExecutionAdapter, R: RiskCheck, J: ExecutionJournal> ExecutionEngine<A, 
         else {
             return Err(ExecutionError::RouteNotFound);
         };
+        let scope = self.readiness_scope(
+            RouteKey::new(req.route_id, req.account_id, req.symbol),
+            &stamp,
+        )?;
+        let _admission = self.admit_consumer_order(&scope, &stamp)?;
         let route_key = RouteKey::new(route.route_id, route.account_id, route.symbol);
         if self.operator_submissions_paused
             || self.operator_draining_routes.contains(&route_key)
@@ -349,6 +377,15 @@ impl<A: ExecutionAdapter, R: RiskCheck, J: ExecutionJournal> ExecutionEngine<A, 
         req: AmendRequest,
         out: &mut ExecutionEventBuffer,
     ) -> ExecutionResult<()> {
+        self.amend_inner(req, out, None)
+    }
+
+    fn amend_inner(
+        &mut self,
+        req: AmendRequest,
+        out: &mut ExecutionEventBuffer,
+        stamp: Option<of_readiness::ReadinessStamp>,
+    ) -> ExecutionResult<()> {
         if !self.started {
             return Err(ExecutionError::Disconnected);
         }
@@ -364,6 +401,11 @@ impl<A: ExecutionAdapter, R: RiskCheck, J: ExecutionJournal> ExecutionEngine<A, 
         else {
             return Err(ExecutionError::RouteNotFound);
         };
+        let scope = self.readiness_scope(
+            RouteKey::new(req.route_id, req.account_id, req.symbol),
+            &stamp,
+        )?;
+        let _admission = self.admit_consumer_order(&scope, &stamp)?;
         let ctx = self.risk_context(&req.client_order_id, &route, true, true);
         let decision = self.check_route_amend(&req, &route, &ctx);
         if !decision.allowed {
