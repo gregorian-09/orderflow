@@ -50,6 +50,8 @@ pub enum BinanceDepthError {
     TimestampOverflow,
     /// Snapshot recovery replay exceeds 8192 messages or 64 MiB of aggregate JSON.
     ReplayCapacity,
+    /// A service-supplied recovery deadline elapsed before atomic publication.
+    RecoveryDeadline,
 }
 
 impl fmt::Display for BinanceDepthError {
@@ -72,6 +74,7 @@ impl fmt::Display for BinanceDepthError {
             Self::EventCapacity => "depth batch exceeds the pending-event budget",
             Self::TimestampOverflow => "depth timestamp overflows nanoseconds",
             Self::ReplayCapacity => "depth recovery replay count or byte budget exceeded",
+            Self::RecoveryDeadline => "depth recovery deadline elapsed",
         };
         write!(f, "Binance Spot {reason}")
     }

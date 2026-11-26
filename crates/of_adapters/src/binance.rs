@@ -3,9 +3,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 mod depth;
 mod reconciled;
+mod snapshot_service;
 pub use depth::BinanceDepthError;
 pub use reconciled::BinanceDepthReplayMessage;
 use reconciled::ReconciledDepth;
+pub use snapshot_service::{
+    BinanceSnapshotAdapter, BinanceSnapshotError, BinanceSnapshotPolicy, BinanceSnapshotState,
+    BinanceSnapshotStatus,
+};
 
 use of_core::{BookAction, BookUpdate, Side, SymbolId, TradePrint};
 

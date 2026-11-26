@@ -6,11 +6,18 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- Completed W04 with an opt-in Binance REST snapshot/bootstrap and live gap-recovery
+  adapter: one bounded HTTP/HTTPS worker, owned capture, first-range stale guards,
+  automatic retry/replay, generation revocation and symbol-scoped failure/readiness.
+  Bounded live batches stage before publication, preventing lost un-emitted rank
+  changes on a later gap. IP-wide Retry-After gates all REST symbols; ambiguous
+  backoff fails closed. Native lifecycle, HTTPS identity, reconnect/cancel, budget
+  failures and scoped recovery journeys preserve the legacy adapter/factory APIs.
 - Added bounded atomic Binance snapshot-plus-replay installation. Full candidate
   validation and final output admission precede publication; a missing bridge
   publishes nothing, and late replay/queue failures preserve prior book, readiness
-  and events for retry. This is a W04 prerequisite; fetching, retention and service
-  scheduling remain open. Existing supplied-snapshot behavior is preserved.
+  and events for retry. The opt-in W04 service now composes this prerequisite.
+  Existing supplied-snapshot behavior is preserved.
 - Added a typed composable adapter SDK (T01), joining reusable TCP/TLS or UDP
   transports and independent venue processor state into the existing runtime
   adapter contract. Checked preallocated command/event sinks, bounded subscriptions,

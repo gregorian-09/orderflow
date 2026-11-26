@@ -113,6 +113,14 @@ pub struct TransportControl {
 }
 
 impl TransportControl {
+    /// Keeps an admitted absolute deadline unchanged across internal scheduling stages.
+    #[cfg(feature = "binance")]
+    pub(crate) fn at_deadline(deadline: Instant, cancellation: TransportCancellation) -> Self {
+        Self {
+            deadline,
+            cancellation,
+        }
+    }
     /// Starts one operation budget. Cloning retains its original deadline.
     ///
     /// # Errors

@@ -90,6 +90,24 @@ impl BinanceAdapter {
         snapshot_ts_recv_ns: u64,
         messages: &[BinanceDepthReplayMessage<'_>],
     ) -> Result<bool, BinanceDepthError> {
+        self.install_depth_replay_before(
+            symbol,
+            snapshot_payload,
+            snapshot_ts_recv_ns,
+            messages,
+            None,
+        )
+    }
+
+    pub(in crate::binance) fn install_depth_replay_before(
+        &mut self,
+        symbol: &SymbolId,
+        snapshot_payload: &str,
+        snapshot_ts_recv_ns: u64,
+        messages: &[BinanceDepthReplayMessage<'_>],
+        deadline: Option<Instant>,
+    ) -> Result<bool, BinanceDepthError> {
+        check_deadline(deadline)?;
         let config = self
             .reconciled_depth
             .as_ref()
@@ -120,6 +138,7 @@ impl BinanceAdapter {
         let mut candidate =
             DepthBook::from_snapshot(snapshot, config.level_capacity, snapshot_ts_recv_ns)?;
         for message in messages {
+            check_deadline(deadline)?;
             let delta = depth::delta(message.payload, config.payload_capacity)?
                 .ok_or(BinanceDepthError::InvalidPayload)?;
             if delta.symbol != symbol.symbol {
@@ -131,6 +150,7 @@ impl BinanceAdapter {
                 candidate = updated;
             }
         }
+        check_deadline(deadline)?;
         if !candidate.synchronized {
             return Ok(false);
         }
@@ -138,5 +158,13 @@ impl BinanceAdapter {
         self.last_market_data_at = Some(Instant::now());
         self.healthy_since.get_or_insert_with(Instant::now);
         Ok(true)
+    }
+}
+
+fn check_deadline(deadline: Option<Instant>) -> Result<(), BinanceDepthError> {
+    if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+        Err(BinanceDepthError::RecoveryDeadline)
+    } else {
+        Ok(())
     }
 }

@@ -243,7 +243,7 @@ impl BinanceAdapter {
         })
     }
 
-    fn apply_depth_delta(
+    pub(super) fn apply_depth_delta(
         &mut self,
         delta: Delta,
         ts_recv_ns: u64,
@@ -272,7 +272,7 @@ impl BinanceAdapter {
         Ok(())
     }
 
-    fn commit_depth_book(
+    pub(super) fn commit_depth_book(
         &mut self,
         symbol: &SymbolId,
         mut candidate: DepthBook,
@@ -345,6 +345,10 @@ impl BinanceAdapter {
             Some(config) => config.event_capacity.min(self.max_queue_depth),
             None => self.max_queue_depth,
         }
+    }
+
+    pub(super) fn depth_recovery_candidate(&self, symbol: &SymbolId) -> Option<DepthBook> {
+        self.reconciled_depth.as_ref()?.books.get(symbol).cloned()
     }
 
     pub(super) fn process_reconciled_message(&mut self, payload: &str, ts_recv_ns: u64) -> bool {

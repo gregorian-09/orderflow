@@ -175,6 +175,10 @@ impl fmt::Debug for HttpEndpoint {
     }
 }
 impl HttpEndpoint {
+    #[cfg(feature = "binance")]
+    pub(crate) fn requires_tls(&self) -> bool {
+        self.tls.is_some()
+    }
     /// Creates an HTTP origin from a resolved unicast peer, hostname/IP and origin port.
     /// The origin port can differ from the resolved peer port for explicit routing.
     ///

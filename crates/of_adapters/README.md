@@ -4885,6 +4885,66 @@ proxy environment variables or resolve DNS. Each outcome releases its connection
 Hosts own endpoint authorization, credential selection, status/schema validation
 and recovery scheduling; venue-specific snapshot integration remains separate.
 
+## Binance REST bootstrap and automatic depth recovery
+
+With the `binance` feature, `binance::BinanceSnapshotAdapter` composes the existing
+WebSocket adapter, bounded HTTP transport and price-keyed reconciler into the same
+`MarketDataAdapter` runtime contract. Existing provider factories and the standalone
+supplied-snapshot API retain their behavior. The service is selected explicitly by
+Rust hosts; it is not a new legacy provider enum variant or C configuration schema.
+The constructor's rustdoc example assembles local gateways without network I/O.
+
+Supply a resolved `HttpEndpoint`, existing WebSocket `AdapterConfig` and validated
+`BinanceSnapshotPolicy`. HTTPS requires explicit `transport-tls` and verified
+Host/certificate identity; missing backend support is rejected before connecting.
+REST paths are fixed to `/api/v3/depth`; canonical Binance symbol identifiers are
+percent-encoded as UTF-8. Subscription identity uses the exchange's exact symbol
+spelling/case. Controls/quotes/backslashes are rejected before WebSocket command
+construction. Requested depth must fit both the retained level cap and REST limit.
+The configured REST limit supports 1..=7500, subject to retained capacity; its default
+is min(level capacity,1000). Choose retained capacity with room for subsequently
+observed prices; exceeding it fails the symbol closed instead of silently pruning
+known levels. Retained depth remains a bounded view: quantities outside
+the initial snapshot limit are unknown until the exchange updates those prices.
+
+The service first captures stream ranges, then starts one owned HTTP worker while
+polling continues to retain increments. Snapshots behind the first captured `U`
+are retried within attempt/deadline budgets. A valid snapshot without a bridging
+increment stays private. Complete replay publishes only the final rank projection.
+Live input also stages candidates across each bounded poll batch, so a late gap
+cannot commit an un-emitted prefix or lose downstream rank changes. Gaps close only
+the affected book's readiness and automatically start a fresh capture/fetch/replay
+generation; other ready books may continue. Subscriptions, reconnects and explicit
+cancellation revoke obsolete HTTP generations. No stale response can revive them.
+
+REST behavior follows [Binance's depth endpoint and IP limits](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md)
+and [local-book reconciliation procedure](https://github.com/binance/binance-spot-api-docs/blob/master/web-socket-streams.md#how-to-manage-a-local-order-book-correctly).
+HTTP error/status retries are bounded. Numeric `Retry-After` applies to the entire
+REST scheduler, including other symbols and WebSocket reconnects; IP-wide backoff
+is never bypassed by switching symbols. Missing, ambiguous, nonnumeric or over-budget
+backoff directives block further REST scheduling instead of guessing an earlier
+retry. Already-ready WebSocket books may continue. Hosts coordinate this owner's
+REST budget with other processes sharing the IP; no exchange certification is inferred.
+
+Policy independently bounds input messages per poll, JSON bytes, queued events,
+active symbols, retained message count and aggregate retained raw/snapshot bytes.
+One bounded HTTP response and one bounded inbound batch are transient additions;
+JSON decoding and candidate books allocate within input/level/symbol bounds. Request
+timeouts cap individual HTTP calls; generation deadlines cover quiet streams,
+retries and replay, with checks before publication. A malformed/unready symbol
+publishes no new book. Global connection/budget/worker errors leave caller output
+and accepted book contents unchanged; diagnostic readiness closes. Trades retain
+the underlying adapter behavior and are independent of depth recovery readiness.
+
+Poll regularly to advance scheduling. `snapshot_status`, `depth_ready`,
+`depth_snapshot`, `retained_messages`, `retained_bytes` and `rest_blocked` expose
+progress without raw payloads. Accepted books remain diagnostic during recovery;
+check readiness before using them as live data. Errors preserve their underlying
+HTTP/TLS cause even after attempts are exhausted. Failed symbols stay closed for their generation; an explicit resubscription or a
+fresh WebSocket generation can restart them. A terminal owner requires reconstruction. `cancel` and Drop cancel
+and join the single worker; an OS connect may take its remaining configured request
+timeout before observing cancellation. No detached retry tasks remain.
+
 ## Atomic Binance snapshot replay
 
 In opt-in reconciled mode, `BinanceAdapter::install_depth_snapshot_with_replay`
@@ -4898,8 +4958,8 @@ Late replay/queue failures preserve the previously accepted book, readiness,
 sequence and pending events. Payloads retain original receive timestamps. Count
 and aggregate JSON caps bound each transaction (8192 messages and 64 MiB, also
 subject to per-payload configured limits). The existing separate snapshot/install
-API keeps its behavior. This primitive supports W04 recovery orchestration; HTTP
-fetching, owned incremental retention and automatic scheduling remain separate work.
+API keeps its behavior. This primitive also serves the opt-in snapshot service above; standalone callers
+continue to own their supplied payload retention and scheduling.
 The method's rustdoc example runs without external network access.
 
 ## Composable venue SDK
