@@ -1539,5 +1539,48 @@ Related files are grouped by responsibility:
 - `src/contracts/`: `features`, `foundation`.
 - `src/evaluation/`: `calibration`, `explanation`, `shadow`, `stabilizer`, `validation`.
 - `src/models/`: `builtin`, `ensemble`, `models`, `registry`.
-- `src/persistence/`: `checkpoint`.
+- `src/persistence/`: `checkpoint` metadata and `builtin_checkpoint` native payloads.
 - `src/testing/`: `tests`.
+
+## Restoring native threshold signals
+
+Delta momentum, volume imbalance, cumulative delta, absorption, exhaustion and
+sweep detection implement `CheckpointableSignal` and expose `try_checkpoint`.
+Their discovery descriptors now report checkpoint capability. The six concrete
+types are cloneable; existing constructors, evaluation and quality policy remain
+unchanged. Dynamic composite/custom modules still need their own state contract;
+`CompositeSignal` does not advertise checkpoint support.
+
+```rust
+use of_core::AnalyticsSnapshot;
+use of_signals::{CheckpointableSignal, DeltaMomentumSignal, SignalModule};
+let mut original = DeltaMomentumSignal::new(100);
+original.on_analytics(&AnalyticsSnapshot { delta: 200, ..Default::default() });
+let checkpoint = original.try_checkpoint()?;
+let mut restored = DeltaMomentumSignal::new(100);
+restored.restore_checkpoint(&checkpoint).unwrap();
+assert_eq!(original.snapshot().state, restored.snapshot().state);
+# Ok::<(), of_signals::BuiltinCheckpointError>(())
+```
+
+The fixed 83/91-byte little-endian payload includes its own schema version,
+exact constructor parameters and all eight native analytics fields. Restore
+checks the existing outer metadata schema, exact module/version, configuration
+fingerprint **and actual parameter bytes**, then validates model arithmetic and
+recomputes state, confidence, quality and reason on an independent candidate.
+Only a matching candidate replaces the receiver. Every returned restore error
+preserves its prior state/configuration. Active and inactive arithmetic branches
+follow the model's existing short-circuit rules, including zero thresholds.
+
+Use `try_checkpoint` for explicit invalid-state or payload-reservation errors.
+Negative configuration and unsafe evaluation arithmetic cannot produce restorable
+state. The existing infallible trait method returns a `Blocked` checkpoint with
+reason `unsupported_builtin_checkpoint` and an empty payload when capture fails;
+restoring that marker returns `UnsupportedPayload`. Capture never changes the
+model. Calibration/lifecycle-bearing payloads are unsupported by these six models.
+
+The fingerprint detects configuration mismatch; it is not authentication.
+Hosts must validate symbol/timestamp/WAL/recovery context and durable checksums
+separately. Native checkpoints contain model state before runtime quality gating;
+per-symbol runtime caches and enforced consumer readiness are separate owners.
+This is the signal prerequisite for R13, not full runtime checkpoint restoration.

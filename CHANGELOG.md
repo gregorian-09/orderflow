@@ -7,6 +7,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Added
 
+- Added atomic native signal checkpoint restoration for delta momentum, volume
+  imbalance, cumulative delta, absorption, exhaustion and sweep detection, with
+  fallible capture, exact configuration binding, arithmetic checks, output
+  metadata verification and truthful discovery capability flags. Existing
+  evaluation remains unchanged. Full runtime checkpoint composition is still R13.
+
 - Added versioned, bounded native accumulator state capture/restore with exact
   profile, turnover, candle and rolling-history continuation. Optional tickbar
   retention preserves completed/pending bars without draining the original;

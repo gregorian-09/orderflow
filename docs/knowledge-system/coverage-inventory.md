@@ -39,7 +39,7 @@ Coverage states are:
 
 | Surface | Authority | Baseline |
 | --- | --- | ---: |
-| Rust declaration candidates | Cargo package `src/` trees | `5745` |
+| Rust declaration candidates | Cargo package `src/` trees | `5752` |
 | C ABI symbol references | `bindings/api_manifest.toml` | `103` |
 | Python public classes | `bindings/python/orderflow/` | `74` |
 | Python public methods | `bindings/python/orderflow/` | `91` |
@@ -320,7 +320,7 @@ Candidate public declarations: `1452`
 
 ## `of_signals` Source Surface
 
-Candidate public declarations: `373`
+Candidate public declarations: `380`
 
 | Source file | Candidate declarations |
 | --- | ---: |
@@ -335,6 +335,7 @@ Candidate public declarations: `373`
 | `crates/of_signals/src/models/ensemble.rs` | `25` |
 | `crates/of_signals/src/models/models.rs` | `26` |
 | `crates/of_signals/src/models/registry.rs` | `35` |
+| `crates/of_signals/src/persistence/builtin_checkpoint/mod.rs` | `7` |
 | `crates/of_signals/src/persistence/checkpoint.rs` | `24` |
 
 ## `of_persist` Source Surface

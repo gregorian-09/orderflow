@@ -1,7 +1,10 @@
 use super::*;
+#[path = "../persistence/builtin_checkpoint/mod.rs"]
+mod checkpoint_state;
+pub use checkpoint_state::BuiltinCheckpointError;
 
 /// Reference implementation: simple delta momentum threshold signal.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct DeltaMomentumSignal {
     latest: AnalyticsSnapshot,
     threshold: i64,
@@ -88,7 +91,7 @@ impl ExplainableSignalModule for DeltaMomentumSignal {
 }
 
 /// Volume imbalance signal based on buy/sell session totals.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct VolumeImbalanceSignal {
     latest: AnalyticsSnapshot,
     threshold: i64,
@@ -188,7 +191,7 @@ impl ExplainableSignalModule for VolumeImbalanceSignal {
 }
 
 /// Cumulative delta signal tuned for session-scale directional bias.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct CumulativeDeltaSignal {
     latest: AnalyticsSnapshot,
     threshold: i64,
@@ -278,7 +281,7 @@ impl ExplainableSignalModule for CumulativeDeltaSignal {
 }
 
 /// Absorption signal that looks for strong directional flow failing to dislodge price from POC.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct AbsorptionSignal {
     latest: AnalyticsSnapshot,
     threshold: i64,
@@ -385,7 +388,7 @@ impl ExplainableSignalModule for AbsorptionSignal {
 }
 
 /// Exhaustion signal that looks for strong directional flow stalling back near POC.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ExhaustionSignal {
     latest: AnalyticsSnapshot,
     threshold: i64,
@@ -484,7 +487,7 @@ impl ExplainableSignalModule for ExhaustionSignal {
 }
 
 /// Sweep detection signal that looks for value-area breaks accompanied by directional flow.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct SweepDetectionSignal {
     latest: AnalyticsSnapshot,
     threshold: i64,
@@ -870,7 +873,7 @@ pub const DELTA_MOMENTUM_DESCRIPTOR: SignalDescriptor = SignalDescriptor {
     parameters: DELTA_MOMENTUM_PARAMS,
     output_semantics: SignalOutputSemantics::DirectionalBias,
     deterministic: true,
-    checkpointable: false,
+    checkpointable: true,
 };
 
 /// Static descriptor for `VolumeImbalanceSignal`.
@@ -884,7 +887,7 @@ pub const VOLUME_IMBALANCE_DESCRIPTOR: SignalDescriptor = SignalDescriptor {
     parameters: VOLUME_IMBALANCE_PARAMS,
     output_semantics: SignalOutputSemantics::DirectionalBias,
     deterministic: true,
-    checkpointable: false,
+    checkpointable: true,
 };
 
 /// Static descriptor for `CumulativeDeltaSignal`.
@@ -898,7 +901,7 @@ pub const CUMULATIVE_DELTA_DESCRIPTOR: SignalDescriptor = SignalDescriptor {
     parameters: CUMULATIVE_DELTA_PARAMS,
     output_semantics: SignalOutputSemantics::DirectionalBias,
     deterministic: true,
-    checkpointable: false,
+    checkpointable: true,
 };
 
 /// Static descriptor for `AbsorptionSignal`.
@@ -912,7 +915,7 @@ pub const ABSORPTION_DESCRIPTOR: SignalDescriptor = SignalDescriptor {
     parameters: ABSORPTION_PARAMS,
     output_semantics: SignalOutputSemantics::DirectionalBias,
     deterministic: true,
-    checkpointable: false,
+    checkpointable: true,
 };
 
 /// Static descriptor for `ExhaustionSignal`.
@@ -926,7 +929,7 @@ pub const EXHAUSTION_DESCRIPTOR: SignalDescriptor = SignalDescriptor {
     parameters: EXHAUSTION_PARAMS,
     output_semantics: SignalOutputSemantics::DirectionalBias,
     deterministic: true,
-    checkpointable: false,
+    checkpointable: true,
 };
 
 /// Static descriptor for `SweepDetectionSignal`.
@@ -940,7 +943,7 @@ pub const SWEEP_DETECTION_DESCRIPTOR: SignalDescriptor = SignalDescriptor {
     parameters: SWEEP_DETECTION_PARAMS,
     output_semantics: SignalOutputSemantics::DirectionalBias,
     deterministic: true,
-    checkpointable: false,
+    checkpointable: true,
 };
 
 /// Static descriptor for `CompositeSignal`.
