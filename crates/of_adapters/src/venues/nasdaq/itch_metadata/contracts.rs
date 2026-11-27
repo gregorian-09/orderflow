@@ -282,8 +282,10 @@ pub enum ItchMetadataError {
     GenerationUnavailable,
     /// Invalid descriptor or non-increasing generation ID.
     InvalidGeneration,
-    /// Receive time precedes the last admitted receive time.
+    /// Receive time, or an explicit admission clock, precedes the last accepted clock.
     ClockRegressed,
+    /// An original observation receipt is later than its host admission time.
+    ObservationAfterAdmission,
     /// Input is older than the immediately previous application sequence.
     StaleSequence,
     /// Input exceeds the pinned decoder's 50-byte maximum supported message length.
@@ -315,6 +317,9 @@ impl fmt::Display for ItchMetadataError {
                 f.write_str("ITCH metadata needs a valid, strictly newer generation")
             }
             Self::ClockRegressed => f.write_str("ITCH metadata receive clock regressed"),
+            Self::ObservationAfterAdmission => {
+                f.write_str("ITCH metadata observation follows admission time")
+            }
             Self::StaleSequence => f.write_str("ITCH metadata application sequence is stale"),
             Self::PayloadTooLong => {
                 f.write_str("ITCH metadata payload exceeds the pinned 50-byte limit")

@@ -4907,12 +4907,21 @@ Unknown required control bytes always block readiness. Optional unknowns follow
 `BlockObserved` or `AllowOptional`. Raw directory attributes/control codes remain
 available; this policy interprets unknown states only in `H`/`Y`/`S`/`W` enums.
 
-Optional maximum age applies to each required observation's monotonic receive
+Optional maximum age applies to each required observation's original host receive
 time, inclusively at the limit. Static metadata need not be retransmitted
 periodically: choose TTLs for the actual source/recovery contract. Duplicates and
 unrelated messages never refresh metadata evidence. Copied snapshots preserve
 common generation/session/origin, per-component sequence/time and the exact
 policy used. Exchange timestamps since midnight are retained as raw observations.
+
+For retained/retransmitted payloads, `admit_observed_payload` separates original
+receipt time from the monotonic host admission clock. Original receipts can be
+out of application order; neither replay nor duplicates refresh metadata age.
+The existing `admit_payload` keeps its single-clock behavior. Ready snapshots
+expose `freshness_deadline_ns`, the earliest representable exclusive expiry of
+required evidence, and barriers expose their actual `metadata_revision` sequence.
+Combine that expiry with host permission deadlines and revalidate the owner-bound
+barrier; absence of a finite expiry does not grant readiness or permission.
 
 Gaps, conflicting repeats, intraday directory remaps, sequence exhaustion, late
 start-of-messages and end-of-messages close the generation until explicit rebuild.

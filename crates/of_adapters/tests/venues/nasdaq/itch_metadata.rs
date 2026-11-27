@@ -12,6 +12,7 @@ use std::num::NonZeroU64;
 #[path = "../../support/metadata.rs"]
 mod wire;
 use wire::*;
+mod metadata_replay_time;
 
 fn generation(id: u64, first: u64) -> Generation {
     Generation::new(id, *b"SESSION001", first, Origin::Replay).unwrap()

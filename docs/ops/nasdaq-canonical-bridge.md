@@ -33,6 +33,11 @@ Each fixed-size `ItchAcceptedPayload` retains its original provider sequence,
 first receipt timestamp, retransmission flag and exact supported payload bytes.
 This includes metadata-only and unclassified trade messages that produced no
 canonical event. Snapshot-only history before the baseline is not fabricated.
+Feed retained payloads to `ItchMetadataState::admit_observed_payload` with their
+original `received_ns()` and a separate monotonic host admission sample. Reordered
+first receipts remain original freshness evidence; current replay time must not
+replace them. Ready metadata exposes an exclusive required-evidence age deadline
+for combination with independent host permission limits.
 The pinned decoder's largest supported payload is 50 bytes. The payload bound
 is independent of the normalized event bound; either can close a candidate.
 

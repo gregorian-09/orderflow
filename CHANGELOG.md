@@ -7,6 +7,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Added
 
+- Added separate Nasdaq metadata observation/admission clocks for accepted replay.
+  Reordered original receipts preserve component age; replay and duplicates cannot
+  refresh old evidence. Ready snapshots expose exact exclusive age expiry and
+  barriers expose actual metadata revision. Existing single-clock admission is
+  unchanged. This supports the remaining R11 coordinator integration.
+
 - Added opt-in Nasdaq accepted recovery evidence: owner/revision-bound baseline
   and final quote images, canonical baseline-prefix counts and fixed-size accepted
   application payloads carrying exact sequence/receipt/lane provenance. Atomic

@@ -47,6 +47,28 @@ impl ItchMetadataSnapshot {
     pub const fn as_of_ns(self) -> u64 {
         self.as_of_ns
     }
+    /// Returns the earliest representable exclusive receive-age expiry of a ready snapshot.
+    /// Required observations remain fresh at the inclusive configured age; this
+    /// returns the following nanosecond. Optional components impose no age expiry.
+    /// `None` covers unavailable readiness, disabled age expiry, or expiry beyond
+    /// the representable clock range. It grants no readiness or permission.
+    /// Recheck the owner-bound barrier and combine with independent host deadlines.
+    pub fn freshness_deadline_ns(self) -> Option<u64> {
+        if self.readiness != ItchMetadataReadiness::Ready {
+            return None;
+        }
+        let age = self.policy.max_age_ns()?.get();
+        let facts = self.facts();
+        ItchMetadataComponent::ALL
+            .into_iter()
+            .filter(|component| self.policy.requires(*component))
+            .filter_map(|component| {
+                facts[component.index()]
+                    .and_then(|(received, _)| received.checked_add(age))
+                    .and_then(|inclusive| inclusive.checked_add(1))
+            })
+            .min()
+    }
     /// Returns metadata completeness/freshness; it is not trading permission.
     pub const fn readiness(self) -> ItchMetadataReadiness {
         self.readiness
@@ -78,18 +100,8 @@ impl ItchMetadataSnapshot {
         self.status
     }
 
-    fn evaluate(&self, owner: &ItchMetadataState) -> ItchMetadataReadiness {
-        use ItchMetadataReadiness as Ready;
-        if self.generation.is_none() {
-            return Ready::AwaitingGeneration;
-        }
-        if let Some(reason) = owner.invalidated {
-            return Ready::Invalidated(reason);
-        }
-        if self.as_of_ns < owner.last_received_ns {
-            return Ready::ClockRegressed;
-        }
-        let facts = [
+    fn facts(&self) -> [Option<(u64, bool)>; ItchMetadataComponent::ALL.len()] {
+        [
             self.directory.map(|v| (v.provenance.received_ns, false)),
             self.trading.map(|v| {
                 (
@@ -116,7 +128,21 @@ impl ItchMetadataSnapshot {
                     matches!(v.value.level(), ItchMwcbLevel::Unknown(_)),
                 )
             }),
-        ];
+        ]
+    }
+
+    fn evaluate(&self, owner: &ItchMetadataState) -> ItchMetadataReadiness {
+        use ItchMetadataReadiness as Ready;
+        if self.generation.is_none() {
+            return Ready::AwaitingGeneration;
+        }
+        if let Some(reason) = owner.invalidated {
+            return Ready::Invalidated(reason);
+        }
+        if self.as_of_ns < owner.last_admitted_ns {
+            return Ready::ClockRegressed;
+        }
+        let facts = self.facts();
         for component in ItchMetadataComponent::ALL {
             let required = owner.policy.requires(component);
             let Some((received, unknown)) = facts[component.index()] else {
@@ -191,6 +217,11 @@ impl ItchMetadataReadyBarrier {
     /// Returns the complete application-stream anchor observed at barrier issuance.
     pub const fn through_sequence(&self) -> u64 {
         self.through_sequence
+    }
+    /// Returns the actual most recent metadata application sequence at issuance.
+    /// Unlike the complete stream anchor, nonmetadata input does not advance it.
+    pub const fn metadata_revision(&self) -> Option<u64> {
+        self.metadata_sequence
     }
 }
 

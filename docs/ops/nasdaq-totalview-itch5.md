@@ -270,6 +270,25 @@ times; choose them for actual static metadata/recovery behavior. Duplicates and
 unrelated feed activity never refresh evidence. Query snapshots carry the policy,
 common generation/session/origin and individual application sequence/receive time.
 
+For sequenced replay, use `admit_observed_payload(sequence, observed_ns,
+admitted_ns, payload)`. `observed_ns` preserves the original first transport
+receipt; it may regress in application order when a missing earlier message
+arrives later through retransmission. `admitted_ns` is the nondecreasing host
+processing clock and cannot precede that observation. Both clocks share one host
+epoch; no exchange-time conversion is inferred. A retained observation may predate
+the generation's admission-clock anchor. Future observations, regressing admission
+and malformed/stale input return errors without changing metadata or barriers.
+The existing `admit_payload` method retains its single-clock validation and behavior.
+
+`snapshot(...).freshness_deadline_ns()` returns the first representable stale
+nanosecond of ready required observations. It preserves inclusive age semantics:
+receipt 100 with maximum age 30 remains fresh through 130 and expires at 131.
+Optional controls do not impose receive-age expiry. Overflow never wraps; `None`
+also covers disabled age limits or unavailable readiness, so check readiness
+separately and combine the finite result with independent host permission limits.
+`metadata_revision()` on a ready barrier returns the actual latest metadata
+application sequence; unrelated data does not advance that revision.
+
 `ready_barrier(locate, now)` only succeeds when the chosen metadata requirements
 are met. Consumers must inspect that policy and call `validate_barrier` before
 handoff. Tokens bind the owner, generation, locate and current metadata revision;
