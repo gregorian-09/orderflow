@@ -4,14 +4,15 @@
 //! market-data profile needs before it can interpret an instrument's book. This
 //! module stores the validated scalar subset needed by the generic MBP boundary:
 //! `SecurityID`, `ApplID`, `MarketSegmentID`, `MarketDepth`, `LastUpdateTime`,
-//! and the raw `MDSecurityTradingStatus` value. It deliberately does not decode
-//! an SBE template or store variable-length symbol text. The selected venue
-//! profile owns those concerns and may maintain a separate symbol mapping.
+//! and the raw `MDSecurityTradingStatus` value. The selected venue profile owns
+//! SBE template decoding and may hand its borrowed symbol to the existing
+//! bounded identity directory.
 
 use std::{error::Error, fmt};
 
 use crate::{
-    BinaryDecodeError, ByteCursor, SbeDecodeError, SbeGroupCountWidth, SbeGroupLimits, SbeMessage,
+    BinaryDecodeError, ByteCursor, CmeMdpInstrumentDirectory, CmeMdpInstrumentDirectoryApply,
+    CmeMdpInstrumentDirectoryError, SbeDecodeError, SbeGroupCountWidth, SbeGroupLimits, SbeMessage,
     SbeRepeatingGroup, CME_MDP_BYTE_ORDER, CME_MDP_CHANNEL_310_SCHEMA_VERSION,
     CME_MDP_CORE_SCHEMA_ID,
 };
@@ -66,6 +67,38 @@ pub struct CmeMdpDecodedInstrumentDefinition {
     pub action: CmeMdpInstrumentDefinitionAction,
     /// Scalar reference-data fields used by the channel-310 MBP runtime.
     pub definition: CmeMdpInstrumentDefinition,
+}
+
+/// A decoded channel-310 definition paired with its borrowed tag 55 symbol.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpDecodedInstrumentDefinitionWithSymbol<'a> {
+    /// The decoded scalar definition and lifecycle action.
+    pub decoded: CmeMdpDecodedInstrumentDefinition,
+    /// Borrowed fixed-width tag 55 symbol, including CME padding bytes.
+    pub symbol: &'a [u8],
+}
+
+impl CmeMdpDecodedInstrumentDefinitionWithSymbol<'_> {
+    /// Applies this decoded action to the existing fixed-capacity identity owner.
+    ///
+    /// Initial/modify actions pass the decoded tag 55 symbol to the directory;
+    /// delete ignores it according to the directory contract. The directory
+    /// validates timestamp order and stages symbol validation before mutation.
+    ///
+    /// # Errors
+    /// Returns the directory's capacity, symbol, missing-entry, stale-update,
+    /// or ambiguous-update failure without partially changing the directory.
+    pub fn apply_to_directory<const CAPACITY: usize, const SYMBOL_CAPACITY: usize>(
+        &self,
+        directory: &mut CmeMdpInstrumentDirectory<CAPACITY, SYMBOL_CAPACITY>,
+    ) -> Result<CmeMdpInstrumentDirectoryApply<SYMBOL_CAPACITY>, CmeMdpInstrumentDirectoryError>
+    {
+        directory.apply(
+            self.decoded.action,
+            self.decoded.definition,
+            Some(self.symbol),
+        )
+    }
 }
 
 /// Failure while decoding CME template 54 into the runtime definition contract.
@@ -141,6 +174,23 @@ impl From<BinaryDecodeError> for CmeMdpInstrumentDefinitionDecodeError {
 pub fn decode_cme_mdp_futures_definition(
     message: SbeMessage<'_>,
 ) -> Result<CmeMdpDecodedInstrumentDefinition, CmeMdpInstrumentDefinitionDecodeError> {
+    decode_cme_mdp_futures_definition_with_symbol(message).map(|decoded| decoded.decoded)
+}
+
+/// Decodes template 54 and preserves its tag 55 symbol as a borrowed slice.
+///
+/// Use this entry point when applying the result to a
+/// [`CmeMdpInstrumentDirectory`]. The returned symbol borrows the message
+/// buffer, so the directory copies it into its configured fixed-capacity
+/// storage during application.
+///
+/// # Errors
+/// Returns the same profile, structure, action, depth, or field errors as
+/// [`decode_cme_mdp_futures_definition`].
+pub fn decode_cme_mdp_futures_definition_with_symbol(
+    message: SbeMessage<'_>,
+) -> Result<CmeMdpDecodedInstrumentDefinitionWithSymbol<'_>, CmeMdpInstrumentDefinitionDecodeError>
+{
     let header = message.header();
     if header.template_id() != CME_MDP_FUTURES_DEFINITION_TEMPLATE_ID
         || header.schema_id() != CME_MDP_CORE_SCHEMA_ID
@@ -150,6 +200,7 @@ pub fn decode_cme_mdp_futures_definition(
         return Err(CmeMdpInstrumentDefinitionDecodeError::WrongProfile);
     }
     let root = message.fixed_body()?;
+    let symbol = &root[35..55];
     let mut fields = ByteCursor::new(root);
     fields.read_bytes(5)?;
     let action = CmeMdpInstrumentDefinitionAction::from_wire(fields.read_u8()?)
@@ -202,7 +253,10 @@ pub fn decode_cme_mdp_futures_definition(
         trading_status,
     )
     .map_err(CmeMdpInstrumentDefinitionDecodeError::InvalidDefinition)?;
-    Ok(CmeMdpDecodedInstrumentDefinition { action, definition })
+    Ok(CmeMdpDecodedInstrumentDefinitionWithSymbol {
+        decoded: CmeMdpDecodedInstrumentDefinition { action, definition },
+        symbol,
+    })
 }
 
 fn definition_group_limits() -> SbeGroupLimits {
@@ -648,6 +702,8 @@ mod tests {
         root[14] = 17;
         root[15..17].copy_from_slice(&7_i16.to_le_bytes());
         root[17] = 2;
+        root[35..39].copy_from_slice(b"ESM6");
+        root[39..55].fill(b' ');
         root[55..59].copy_from_slice(&42_i32.to_le_bytes());
         bytes.extend_from_slice(&root);
         bytes.extend_from_slice(&[9, 0, 0]); // NoEvents
@@ -669,6 +725,48 @@ mod tests {
                 definition: CmeMdpInstrumentDefinition::new(42, 7, 2, 10, 1234, 17).unwrap(),
             })
         );
+    }
+
+    #[test]
+    fn decoded_definition_applies_to_the_existing_identity_directory() {
+        let wire = futures_definition(b'A', b"GBX\x0a");
+        let decoded = decode_cme_mdp_futures_definition_with_symbol(
+            SbeMessage::decode(&wire, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(decoded.symbol, &wire[8 + 35..8 + 55]);
+        let mut directory = CmeMdpInstrumentDirectory::<4, 16>::new().unwrap();
+        assert_eq!(
+            decoded.apply_to_directory(&mut directory),
+            Ok(CmeMdpInstrumentDirectoryApply::Inserted)
+        );
+        let identity = directory.get(42).unwrap();
+        assert_eq!(identity.symbol(), b"ESM6");
+        assert_eq!(identity.definition().market_depth, 10);
+
+        let mut modify_wire = futures_definition(b'M', b"GBX\x0c");
+        modify_wire[8 + 6..8 + 14].copy_from_slice(&1235_u64.to_le_bytes());
+        let modify = decode_cme_mdp_futures_definition_with_symbol(
+            SbeMessage::decode(&modify_wire, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap();
+        assert!(matches!(
+            modify.apply_to_directory(&mut directory),
+            Ok(CmeMdpInstrumentDirectoryApply::Updated { .. })
+        ));
+        assert_eq!(directory.get(42).unwrap().definition().market_depth, 12);
+
+        let mut delete_wire = futures_definition(b'D', b"GBX\x0c");
+        delete_wire[8 + 6..8 + 14].copy_from_slice(&1236_u64.to_le_bytes());
+        let delete = decode_cme_mdp_futures_definition_with_symbol(
+            SbeMessage::decode(&delete_wire, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap();
+        assert!(matches!(
+            delete.apply_to_directory(&mut directory),
+            Ok(CmeMdpInstrumentDirectoryApply::Deleted { .. })
+        ));
+        assert!(directory.get(42).is_none());
     }
 
     #[test]

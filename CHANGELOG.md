@@ -9,8 +9,9 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 - Added a bounded CME channel-310 schema-13 template-54 futures definition
   decoder. It validates the SBE identity, parses add/modify/delete actions, and
-  takes positive market depth only from the GBX feed entry; the existing
-  reference-data table remains the state owner.
+  takes positive market depth only from the GBX feed entry. A symbol-bearing
+  decoder applies into the existing bounded identity directory without adding
+  another state owner.
 
 - Added consuming owned shutdown tasks with bounded caller waits, cooperative
   cancellation, total drain budgets and explicit unfinished-work reports. Consumer
