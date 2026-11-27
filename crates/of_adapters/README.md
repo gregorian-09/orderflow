@@ -23,8 +23,9 @@ post-snapshot trades. Accepted raw application payloads include metadata-only
 messages with their original channel sequence, first receipt and recovery lane.
 Owner/revision checks reject stale images, subscription reprojection and closed
 sources. Evidence capture is explicitly enabled; default adapters allocate no
-evidence payload or extra quote buffers. This supplies R11 source evidence;
-automatic Nasdaq native/metadata recovery publication remains unfinished.
+evidence payload or extra quote buffers. `recovery_identity` binds the actual
+active wire locate/padded stock to canonical metadata checks. The opt-in
+`of_runtime/nasdaq-recovery` driver owns this evidence and the metadata handoff.
 
 The opt-in Binance snapshot service exposes immutable `BinanceRecoveryImage`
 values for downstream atomic recovery. Each image binds the actual service owner,

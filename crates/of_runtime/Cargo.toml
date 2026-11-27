@@ -21,6 +21,7 @@ all-features = true
 default = []
 binance-recovery = ["of_adapters/binance", "of_adapters/source-readiness"]
 nasdaq-itch = ["of_adapters/nasdaq_itch"]
+nasdaq-recovery = ["nasdaq-itch", "of_adapters/source-readiness"]
 tickbar = ["of_core/tickbar"]
 async-supervisor = ["dep:tokio"]
 
@@ -59,6 +60,10 @@ path = "tests/subscriptions/subscription_batch.rs"
 [[test]]
 name = "nasdaq_composition"
 path = "tests/composition/nasdaq_composition.rs"
+
+[[test]]
+name = "nasdaq_recovery"
+path = "tests/recovery/nasdaq_recovery.rs"
 
 [dev-dependencies]
 tungstenite.workspace = true

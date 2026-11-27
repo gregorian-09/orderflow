@@ -5,6 +5,13 @@ use of_signals::NativeCheckpointSignal;
 use std::{collections::VecDeque, sync::Arc};
 #[cfg(feature = "binance-recovery")]
 mod binance_recovery;
+#[cfg(feature = "nasdaq-recovery")]
+mod nasdaq_recovery;
+#[cfg(feature = "nasdaq-recovery")]
+pub use nasdaq_recovery::{
+    NasdaqRecoveryDriver, NasdaqRecoveryPermissions, NasdaqRecoveryPollReport,
+    NasdaqRuntimeRecoveryError,
+};
 mod contracts;
 #[cfg(feature = "binance-recovery")]
 pub use binance_recovery::{

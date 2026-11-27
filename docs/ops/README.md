@@ -8,6 +8,8 @@ Runbooks, deployment settings, and observability dashboards are documented here.
   reservations, fair draining, independent closure and recovery controls.
 - [Binance runtime recovery](binance-runtime-recovery.md): owned REST/stream
   recovery, explicit analytics reset and scoped consumer publication.
+- [Nasdaq runtime recovery](nasdaq-runtime-recovery.md): owned source/metadata,
+  preserved continuous history, explicit snapshot resets and scoped permission.
 
 - [Adapter platform status](adapter-platform-status.md): reconciled capability
   ledger, remaining implementation packages, external maturity gates, and

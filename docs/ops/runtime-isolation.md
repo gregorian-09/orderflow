@@ -192,5 +192,8 @@ tests guard shape expansion, registration rollback and permanent closure. Native
 minimal-feature, optimized, Miri and sanitizer checks complement API/docs gates.
 The opt-in [Binance recovery driver](binance-runtime-recovery.md) now drives actual
 REST/stream recovery and scoped publication with explicit analytics resets.
-Remaining venue-driven scoped recovery stays R11; checkpoint-aware shutdown is
+The [Nasdaq recovery driver](nasdaq-runtime-recovery.md) preserves queued native
+history through continuous replay and explicitly resets only at real snapshot
+boundaries, combining actual metadata age with independent host permissions.
+Remaining CME-driven scoped recovery stays R11; checkpoint-aware shutdown is
 R12, and complete performance/fault-matrix evidence remains E07/E08.

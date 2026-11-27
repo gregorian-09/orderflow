@@ -84,6 +84,12 @@ impl ItchRecoveryImage {
     }
 }
 impl<C> ItchMarketDataAdapter<C> {
+    /// Returns the configured wire locate and padded stock of an active subscription.
+    /// This binds metadata checks to the actual canonical mapping without
+    /// fabricating an identity from the output symbol or directory alone.
+    pub fn recovery_identity(&self, symbol: &SymbolId) -> Option<(u16, [u8; 8])> {
+        self.normalizer.recovery_identity(symbol)
+    }
     /// Enables bounded accepted payloads and separate baseline/final quote evidence.
     /// Must be called once, with 1..=65,536 application payloads per accepted batch.
     /// Allocates two fixed payload buffers and two extra quote buffers per active

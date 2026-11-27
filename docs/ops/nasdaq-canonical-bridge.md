@@ -30,8 +30,9 @@ Cancellation tokens remain cooperative and are observed on the next poll.
 Revocation uses only existing atomic readiness operations, with no clock, user
 callback or I/O. The binding helper is shared with Binance; no default feature,
 transport callback API or permission-publication path is added. Source readiness
-and replay never reopen consumer admission. The owned Nasdaq native/metadata
-coordinator is still required for the full R11 handoff.
+and replay never reopen consumer admission. The opt-in
+[owned Nasdaq coordinator](nasdaq-runtime-recovery.md) composes these bindings
+with native coverage, actual metadata and independent host permission.
 
 ## Optional accepted recovery evidence
 
@@ -77,9 +78,10 @@ prefix. Those previous payloads remain diagnostics after a source error; they
 are not fresh readiness evidence. Revisions fail closed at exhaustion.
 
 This evidence does not authenticate a pinned profile, infer aggressor policy,
-establish metadata completeness or grant trading permission. R11 still needs a
-coordinator to combine accepted source payloads with native/metadata owners and
-publish fresh scoped consumer barriers. Continuous replay and explicitly allowed
+establish metadata completeness or grant trading permission. The opt-in
+[owned coordinator](nasdaq-runtime-recovery.md) combines accepted source payloads
+with native/metadata owners and publishes fresh scoped consumer barriers.
+Continuous replay and explicitly allowed
 book-only history gaps must remain distinct recovery contracts.
 
 ## Identity, time, and integer units

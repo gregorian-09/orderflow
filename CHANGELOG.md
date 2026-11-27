@@ -7,6 +7,15 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Added
 
+- Added an opt-in owned Nasdaq recovery driver. Continuous source replay retains
+  verified native queues/history and work limits; cold bootstrap, explicit restart
+  and snapshot-covered gaps reset analytics at the real baseline before replaying
+  available tail trades. Actual accepted payloads drive owned metadata with original
+  receipt age. Native coverage, canonical stock identity, metadata barriers and
+  independent host permission precede consumer publication. Resource failures and
+  parent fences stay closed; stale signals are never restamped. Defaults and
+  existing APIs are unchanged. CME integration remains unfinished R11 work.
+
 - Added optional Nasdaq source-level readiness bindings. Detected channel gaps,
   metadata updates and shared failures revoke all bound consumers before replay
   or cleanup. Contiguous nonmetadata input preserves admission; source close,

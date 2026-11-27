@@ -73,6 +73,7 @@ destinations. Cargo manifests remain the source of truth.
 | `of_runtime` | `default` | `(empty feature)` |
 | `of_runtime` | `binance-recovery` | `of_adapters/binance`, `of_adapters/source-readiness` |
 | `of_runtime` | `nasdaq-itch` | `of_adapters/nasdaq_itch` |
+| `of_runtime` | `nasdaq-recovery` | `nasdaq-itch`, `of_adapters/source-readiness` |
 | `of_runtime` | `tickbar` | `of_core/tickbar` |
 | `of_runtime` | `async-supervisor` | `dep:tokio` |
 | `of_ffi_c` | `default` | `(empty feature)` |

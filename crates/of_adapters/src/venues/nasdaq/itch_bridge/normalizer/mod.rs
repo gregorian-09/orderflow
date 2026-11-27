@@ -127,6 +127,14 @@ impl Normalizer {
     pub(super) fn symbols(&self) -> impl Iterator<Item = SymbolId> + '_ {
         self.symbol_refs().cloned()
     }
+    pub(super) fn recovery_identity(&self, symbol: &SymbolId) -> Option<(u16, [u8; 8])> {
+        self.config
+            .mappings
+            .iter()
+            .zip(&self.instruments)
+            .find(|(mapping, instrument)| &mapping.symbol == symbol && instrument.depth != 0)
+            .map(|(mapping, _)| (mapping.locate, mapping.stock))
+    }
     pub(super) fn symbol_refs(&self) -> impl Iterator<Item = &SymbolId> + '_ {
         self.config
             .mappings

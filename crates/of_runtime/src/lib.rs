@@ -75,5 +75,12 @@ pub use engine::{
     BinanceRuntimeRecoveryError,
 };
 
+/// Owned Nasdaq recovery, metadata admission and scoped consumer publication.
+#[cfg(feature = "nasdaq-recovery")]
+pub use engine::{
+    NasdaqRecoveryDriver, NasdaqRecoveryPermissions, NasdaqRecoveryPollReport,
+    NasdaqRuntimeRecoveryError,
+};
+
 #[cfg(test)]
 include!("testing/tests.rs");

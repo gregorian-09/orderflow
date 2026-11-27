@@ -1,5 +1,18 @@
 # of_runtime
 
+The opt-in `nasdaq-recovery` feature exposes `NasdaqRecoveryDriver<C>`, which
+exclusively owns a connected Nasdaq adapter and its metadata state. Continuous
+retransmission preserves native analytics and queued verified input. Cold start,
+explicit restart and snapshot-covered history gaps deliberately reset analytics
+at the actual source baseline, then replay available later trades. Fixed source
+bindings close consumers before source/metadata changes; native coverage, actual
+metadata identity/freshness and independent host permissions gate reopening.
+Native resource faults do not reset during continuous recovery, parent fences
+remain explicit, and cached signals need a fresh subsequent trade. Existing
+runtime/adapter defaults are unchanged. See
+[`nasdaq-runtime-recovery.md`](../../docs/ops/nasdaq-runtime-recovery.md) for
+ownership, clocks, metadata rebuild and history-loss policy.
+
 `of_runtime` is the orchestration layer for live, replay, and external-ingest workflows.
 It wires adapter events into book state and analytics, applies quality-aware signal logic, and exposes snapshots plus health/metrics payloads.
 
