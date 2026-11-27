@@ -13,6 +13,39 @@ It wires adapter events into book state and analytics, applies quality-aware sig
 6. Gate risk-sensitive output using [`DataQualityFlags`](of_core::DataQualityFlags).
 7. Optionally persist event streams via `of_persist`.
 
+## Complete native runtime checkpoints
+
+Enable `Engine::configure_runtime_checkpoints` while stopped, before the first
+event, with a host-validated deployment identity and `RuntimeCheckpointLimits`.
+The six sealed `NativeCheckpointSignal` models support independent construction;
+custom and composite models have no complete-runtime restore API.
+
+After an explicit successful `mark_market_data_ready` attests a complete native
+prefix, `capture_runtime_state` captures books, accumulators, all 25 auxiliary
+owners, signal state/cached outputs, sequence tracking and pending tickbars.
+The frame binds exact configuration, deployment identity and a trusted WAL
+anchor. `save_runtime_state_checkpoint` instead derives that anchor from one
+durability barrier on an engine-owned normalized WAL.
+
+Prepare with `prepare_runtime_restore`, or use
+`prepare_stored_runtime_restore_from_wal_segments` with bounded checkpoint loading
+and immutable durable WAL snapshots. Preparation validates schema, integrity,
+identity/configuration, native state, budgets and contiguous replay in detached
+owners without live adapter callbacks or I/O writes. Empty storage segment seals
+advance WAL sequence without becoming market events. Other control/raw records
+require a separately validated source snapshot rather than being skipped.
+
+`commit_runtime_restore` requires the same unchanged engine revision, an active
+recovery state and healthy transport. It replaces native state only after all
+fallible checks and revokes every saved consumer admission stamp. Fresh scoped
+profile/metadata/recovery evidence and a fresh signal are required to resume
+admission. Transport, permissions, clocks and persistence handles are never
+restored. Failed native ingestion closes checkpoint eligibility until restoration;
+existing ungated defaults and public layouts retain their contracts.
+
+The [runtime checkpoint runbook](https://github.com/gregorian-09/orderflow/blob/main/docs/ops/runtime-checkpoints.md)
+documents framing, trust boundaries, quotas, replay batch semantics and recovery.
+
 ## Source latency and recovery telemetry
 
 `Engine::source_metrics()` and `AdapterSupervisor::source_metrics()` expose

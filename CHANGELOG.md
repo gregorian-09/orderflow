@@ -7,30 +7,42 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Added
 
+- Added complete opt-in native runtime checkpoint capture, bounded independent
+  reconstruction and contiguous WAL replay, followed by revision-bound atomic
+  publication. Schema 1 binds books, all 25 auxiliary owners, six supported native
+  signal models, retained tickbars, exact configuration, host deployment identity
+  and WAL anchor with SHA-256 integrity. Owned-WAL saves use one durability
+  barrier; bounded readers verify complete immutable segment chains and storage
+  seals. Restoration revokes admission stamps and requires fresh scoped evidence.
+  Existing APIs, native state schemas, ungated defaults and C exports remain
+  compatible. Custom/composite model restoration is unsupported; live scoped
+  recovery orchestration, resource isolation and shutdown remain R11/R15/R12.
+
 - Added opt-in pattern replay updates with recorded book timestamps, deterministic
   bounded eviction and stable profile reductions. Guarded updates reserve storage
   and check native mutation arithmetic before changing semantic state. Checkpoint
   continuation now matches at full trade/book map capacity on the explicit path;
-  existing methods and state schemas are preserved. Runtime integration is R13.
+  existing methods and state schemas are preserved. Runtime checkpoint mode uses
+  this explicit deterministic path.
 
 - Added bounded, versioned checkpoints for 25 native auxiliary analytics owners,
   including effective configuration, pending samples and exact floating-point bits.
   Typed restore validates shape and aggregate storage budgets before replacing any
-  owner; failed restore preserves the owner and shared budget. Full runtime
-  checkpoint composition and deterministic pattern replay remain open under R13.
+  owner; failed restore preserves the owner and shared budget. Complete runtime
+  checkpoints compose these native frames.
 
 - Added atomic native signal checkpoint restoration for delta momentum, volume
   imbalance, cumulative delta, absorption, exhaustion and sweep detection, with
   fallible capture, exact configuration binding, arithmetic checks, output
   metadata verification and truthful discovery capability flags. Existing
-  evaluation remains unchanged. Full runtime checkpoint composition is still R13.
+  evaluation remains unchanged. The native models support detached runtime restore.
 
 - Added versioned, bounded native accumulator state capture/restore with exact
   profile, turnover, candle and rolling-history continuation. Optional tickbar
   retention preserves completed/pending bars without draining the original;
   guarded ingestion rejects retention overflow before mutation. Restore skips
   empty leading windows on the original bar grid and caps replay work. This is
-  an R13 prerequisite; full runtime books/signals/WAL restoration remains open.
+  used by complete runtime books/signals/WAL restoration.
 
 - Added opt-in scoped readiness enforcement shared by runtime signals and OMS/
   execution. Exact profile identities, fresh metadata/permission attestations and

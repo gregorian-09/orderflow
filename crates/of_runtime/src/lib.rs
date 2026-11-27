@@ -49,5 +49,11 @@ pub use of_readiness as readiness;
 /// Signal output carrying its readiness epoch for execution admission.
 pub use engine::ReadinessSignalSnapshot;
 
+/// Complete native runtime checkpoint capture and isolated restore contracts.
+pub use engine::{
+    RuntimeCheckpointLimits, RuntimeRestoreError, RuntimeRestorePlan, RuntimeRestoreReport,
+    RuntimeStateCheckpoint, RUNTIME_CHECKPOINT_SCHEMA_VERSION,
+};
+
 #[cfg(test)]
 include!("testing/tests.rs");

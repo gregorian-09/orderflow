@@ -191,3 +191,68 @@ fn sweep_zero_threshold_short_circuiting_preserves_safe_extreme_inputs() {
     restored.restore_checkpoint(&state).unwrap();
     same(inactive.snapshot(), restored.snapshot());
 }
+
+fn independent<S: NativeCheckpointSignal>(mut model: S) {
+    model.on_analytics(&analytics(300));
+    let saved = model.try_native_checkpoint().unwrap();
+    let expected = model.snapshot();
+    model.on_analytics(&analytics(-300));
+    let current = model.try_native_checkpoint().unwrap();
+    let current_snapshot = model.snapshot();
+    let restored = model.independent_from_checkpoint(&saved).unwrap();
+    same(expected, restored.snapshot());
+    same(current_snapshot.clone(), model.snapshot());
+    assert_eq!(
+        model.try_native_checkpoint().unwrap().payload,
+        current.payload
+    );
+    let mut bad = saved;
+    bad.payload.clear();
+    assert!(model.independent_from_checkpoint(&bad).is_err());
+    same(current_snapshot, model.snapshot());
+}
+#[test]
+fn native_candidates_reconstruct_without_mutating_the_receiver() {
+    independent(DeltaMomentumSignal::new(100));
+    independent(VolumeImbalanceSignal::new(100));
+    independent(CumulativeDeltaSignal::new(100));
+    independent(AbsorptionSignal::new(100, 2));
+    independent(ExhaustionSignal::new(100));
+    independent(SweepDetectionSignal::new(100, 1));
+}
+fn unsafe_receiver<S: NativeCheckpointSignal>(mut model: S, invalid: AnalyticsSnapshot) {
+    model.on_analytics(&analytics(300));
+    let saved = model.try_native_checkpoint().unwrap();
+    let expected = model.snapshot();
+    model.on_analytics(&invalid);
+    assert!(model.try_native_checkpoint().is_err());
+    let candidate = model.independent_from_checkpoint(&saved).unwrap();
+    same(expected, candidate.snapshot());
+    assert!(model.try_native_checkpoint().is_err());
+}
+#[test]
+fn unsafe_current_analytics_are_never_evaluated_during_independent_restoration() {
+    unsafe_receiver(
+        VolumeImbalanceSignal::new(100),
+        AnalyticsSnapshot {
+            buy_volume: i64::MAX,
+            sell_volume: i64::MIN,
+            ..analytics(1)
+        },
+    );
+    unsafe_receiver(
+        AbsorptionSignal::new(100, 2),
+        AnalyticsSnapshot {
+            last_price: i64::MAX,
+            point_of_control: i64::MIN,
+            ..analytics(1)
+        },
+    );
+    unsafe_receiver(
+        SweepDetectionSignal::new(100, 1),
+        AnalyticsSnapshot {
+            value_area_high: i64::MAX,
+            ..analytics(300)
+        },
+    );
+}

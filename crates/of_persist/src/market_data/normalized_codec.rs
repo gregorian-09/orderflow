@@ -170,9 +170,9 @@ impl NormalizedMarketDataRecordInput {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum NormalizedMarketDataCodecError {
-    /// Venue identifier exceeds the version-1 `u16` byte-length limit.
+    /// Venue identifier exceeds the format or explicitly requested byte bound.
     VenueTooLong,
-    /// Symbol identifier exceeds the version-1 `u16` byte-length limit.
+    /// Symbol identifier exceeds the format or explicitly requested byte bound.
     SymbolTooLong,
     /// Payload is shorter than the fixed version-1 header.
     TruncatedHeader,
@@ -234,6 +234,20 @@ impl Error for NormalizedMarketDataCodecError {}
 pub fn decode_normalized_market_data_record(
     record: &MarketDataWalRecord,
 ) -> Result<NormalizedMarketDataRecordInput, NormalizedMarketDataCodecError> {
+    decode_normalized_market_data_record_bounded(record, usize::from(u16::MAX))
+}
+
+/// Decodes a normalized event with an explicit byte bound per symbol component.
+/// Identifier lengths are rejected before copying either string. All existing
+/// version, kind, side, action, exact-length and UTF-8 checks still apply.
+///
+/// # Errors
+/// Returns the existing codec errors, including `VenueTooLong`/`SymbolTooLong`
+/// when the requested stricter component bound is exceeded.
+pub fn decode_normalized_market_data_record_bounded(
+    record: &MarketDataWalRecord,
+    maximum_component_bytes: usize,
+) -> Result<NormalizedMarketDataRecordInput, NormalizedMarketDataCodecError> {
     let payload = &record.payload;
     if payload.len() < NORMALIZED_EVENT_HEADER_LEN {
         return Err(NormalizedMarketDataCodecError::TruncatedHeader);
@@ -250,6 +264,12 @@ pub fn decode_normalized_market_data_record(
     }
     let venue_len = read_u16(&payload[8..10]) as usize;
     let symbol_len = read_u16(&payload[10..12]) as usize;
+    if venue_len > maximum_component_bytes {
+        return Err(NormalizedMarketDataCodecError::VenueTooLong);
+    }
+    if symbol_len > maximum_component_bytes {
+        return Err(NormalizedMarketDataCodecError::SymbolTooLong);
+    }
     let expected_len = NORMALIZED_EVENT_HEADER_LEN
         .checked_add(venue_len)
         .and_then(|length| length.checked_add(symbol_len))

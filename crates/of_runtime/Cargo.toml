@@ -66,3 +66,7 @@ of_execution_core = { path = "../of_execution_core", version = "0.2.0" }
 [[test]]
 name = "consumer_gate"
 path = "tests/safety/consumer_gate.rs"
+
+[[test]]
+name = "runtime_checkpoint"
+path = "tests/persistence/runtime_checkpoint.rs"

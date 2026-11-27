@@ -217,3 +217,20 @@ fn spread_schema_one_has_a_fixed_wire_fixture() {
     restored.restore(&expected).unwrap();
     assert_eq!(restored.checkpoint().unwrap(), expected);
 }
+
+#[test]
+fn external_composition_charges_are_atomic_across_both_counters() {
+    let limits = AnalyticsOwnerStateLimits::new(1024, 4, 64).unwrap();
+    let mut budget = AnalyticsOwnerStateBudget::new(limits);
+    budget.try_charge(1, 32).unwrap();
+    let before = budget;
+    assert!(budget.try_charge(2, 33).is_err());
+    assert_eq!(budget, before);
+    assert!(budget.try_charge(4, 0).is_err());
+    assert_eq!(budget, before);
+    assert!(budget.try_charge(usize::MAX, 0).is_err());
+    assert_eq!(budget, before);
+    budget.try_charge(3, 32).unwrap();
+    assert_eq!(budget.used_items(), 4);
+    assert_eq!(budget.used_heap_bytes(), 64);
+}

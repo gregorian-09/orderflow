@@ -4,6 +4,12 @@ use std::sync::Arc;
 
 #[path = "../state/domain.rs"]
 mod domain;
+#[path = "../persistence/domain_checkpoint/mod.rs"]
+mod domain_checkpoint;
+pub use domain_checkpoint::{
+    RuntimeCheckpointLimits, RuntimeRestoreError, RuntimeRestorePlan, RuntimeRestoreReport,
+    RuntimeStateCheckpoint, RUNTIME_CHECKPOINT_SCHEMA_VERSION,
+};
 
 #[path = "../config/config_reload.rs"]
 mod config_reload;
@@ -27,6 +33,7 @@ pub struct Engine<A: MarketDataAdapter, S: SignalModule> {
     subscription_context: Arc<()>,
     adapter: A,
     domain: domain::DomainState<S>,
+    checkpoint_control: Option<domain_checkpoint::Control>,
     started: bool,
     consumer_gates: Option<consumer_gate::ConsumerGates>,
     consumer_gate_configuration_locked: bool,
@@ -75,6 +82,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             subscription_context: Arc::new(()),
             adapter,
             domain: domain::DomainState::new(signal_module),
+            checkpoint_control: None,
             started: false,
             consumer_gates: None,
             consumer_gate_configuration_locked: false,
@@ -102,6 +110,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
 
     /// Override analytics thresholds and buffer sizes.
     pub fn set_analytics_config(&mut self, config: AnalyticsConfig) {
+        self.checkpoint_domain_mutated();
         self.domain.analytics_config = sanitize_analytics_config(config);
     }
 
@@ -428,6 +437,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
 
     /// Connects adapter and marks runtime as started.
     pub fn start(&mut self) -> Result<(), RuntimeError> {
+        self.checkpoint_domain_mutated();
         self.consumer_gate_configuration_locked = true;
         self.revoke_consumer_scopes();
         self.invalidate_subscription_plans();
@@ -455,6 +465,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
     /// path before new ingestion is disabled. The operation remains best effort because the
     /// existing public signature does not return an error.
     pub fn stop(&mut self) {
+        self.checkpoint_domain_mutated();
         self.revoke_consumer_scopes();
         self.invalidate_subscription_plans();
         let _ = self.audit_event("engine_stopping", "{\"draining\":true}");
@@ -535,6 +546,15 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         if !self.started {
             return Err(RuntimeError::NotStarted);
         }
+        if self
+            .checkpoint_control
+            .as_ref()
+            .is_some_and(|control| control.poisoned)
+        {
+            return Err(RuntimeError::Config(
+                "poisoned checkpoint domain requires verified restoration".into(),
+            ));
+        }
         if self.last_quality_flags_bits != 0 {
             return Err(RuntimeError::Config(
                 "cannot mark market data ready while quality flags are active".to_owned(),
@@ -549,6 +569,11 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         self.readiness = RuntimeReadiness::MarketDataReady;
         self.audit_event("market_data_ready", "{}")?;
         self.update_health_state(DataQualityFlags::NONE);
+        if let Some(control) = &mut self.checkpoint_control {
+            if !control.poisoned {
+                control.data_valid = true;
+            }
+        }
         Ok(())
     }
 
@@ -586,6 +611,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
 
     /// Resets per-symbol analytics/session state.
     pub fn reset_symbol_session(&mut self, symbol: SymbolId) -> Result<(), RuntimeError> {
+        self.checkpoint_domain_mutated();
         self.revoke_consumer_symbol(&symbol);
         if let Some(acc) = self.domain.analytics.get_mut(&symbol) {
             acc.reset_session();
@@ -665,9 +691,11 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         trade: TradePrint,
         quality_flags: DataQualityFlags,
     ) -> Result<(), RuntimeError> {
+        self.checkpoint_domain_mutated();
         if !self.started {
             return Err(RuntimeError::NotStarted);
         }
+        let checkpoint_prior = self.checkpoint_begin_event();
         self.external.enabled = true;
         self.check_consumer_health();
         let mut effective_quality =
@@ -679,6 +707,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         self.domain.last_events = vec![event.clone()];
         self.process_event(event, effective_quality, true)?;
         self.update_health_state(effective_quality);
+        self.checkpoint_finish_event(checkpoint_prior, effective_quality);
         Ok(())
     }
 
@@ -688,9 +717,11 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         book: BookUpdate,
         quality_flags: DataQualityFlags,
     ) -> Result<(), RuntimeError> {
+        self.checkpoint_domain_mutated();
         if !self.started {
             return Err(RuntimeError::NotStarted);
         }
+        let checkpoint_prior = self.checkpoint_begin_event();
         self.external.enabled = true;
         self.check_consumer_health();
         let mut effective_quality =
@@ -702,6 +733,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         self.domain.last_events = vec![event.clone()];
         self.process_event(event, effective_quality, true)?;
         self.update_health_state(effective_quality);
+        self.checkpoint_finish_event(checkpoint_prior, effective_quality);
         Ok(())
     }
 
@@ -748,6 +780,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
     /// Existing accumulators are not affected. Pass `None` to disable tickbar for new symbols.
     #[cfg(feature = "tickbar")]
     pub fn set_tickbar_interval(&mut self, interval_ns: Option<i64>) {
+        self.checkpoint_domain_mutated();
         self.domain.tickbar_interval_ns = interval_ns;
     }
 
@@ -760,6 +793,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
     /// Returns completed tickbar series for symbol if a tickbar aggregator is configured.
     #[cfg(feature = "tickbar")]
     pub fn bar_series(&mut self, symbol: &SymbolId) -> Option<Vec<CompletedBar>> {
+        self.checkpoint_domain_mutated();
         self.domain
             .analytics
             .get_mut(symbol)
@@ -942,7 +976,18 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
                     .get(symbol)
                     .map(|b| b.snapshot(symbol))
                     .unwrap_or(empty_book);
-                pd.snapshot(&book, 0, 0.0, 0.0)
+                if self.checkpoint_control.is_some() {
+                    pd.snapshot_at(
+                        &book,
+                        self.domain
+                            .pattern_observation_times
+                            .get(symbol)
+                            .copied()
+                            .unwrap_or(0),
+                    )
+                } else {
+                    pd.snapshot(&book, 0, 0.0, 0.0)
+                }
             })
             .unwrap_or_default()
     }
@@ -1522,6 +1567,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         &mut self,
         record: &MarketDataWalRecord,
     ) -> Result<(), RuntimeError> {
+        self.checkpoint_domain_mutated();
         if !self.started {
             return Err(RuntimeError::NotStarted);
         }
@@ -1548,10 +1594,12 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
                 ));
             }
         };
+        let checkpoint_prior = self.checkpoint_begin_event();
         self.domain.last_events.clear();
         self.domain.last_events.push(event.clone());
         self.process_event(event, quality_flags, false)?;
         self.update_health_state(quality_flags);
+        self.checkpoint_finish_event(checkpoint_prior, quality_flags);
         Ok(())
     }
 
@@ -1634,6 +1682,15 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         quality_flags: DataQualityFlags,
         persist_to_wal: bool,
     ) -> Result<(), RuntimeError> {
+        self.checkpoint_domain_mutated();
+        if self.checkpoint_control.as_ref().is_some_and(|c| c.poisoned) {
+            self.revoke_consumer_scopes();
+            self.readiness = RuntimeReadiness::Recovering;
+            return Err(RuntimeError::Config(
+                "checkpoint domain requires validated restoration".into(),
+            ));
+        }
+        let checkpoint_prior = self.checkpoint_begin_event();
         self.check_consumer_health();
         let started_ns = self.clock.now_ns();
         let symbol = match &event {
@@ -1652,7 +1709,23 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         }
         self.source_telemetry.attempt();
         self.source_telemetry.receive(&event, started_ns);
-        let result = self.process_event_inner(event, quality_flags, persist_to_wal);
+        let result = if self.checkpoint_control.is_some() {
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                self.process_event_inner(event, quality_flags, persist_to_wal)
+            })) {
+                Ok(result) => result,
+                Err(_) => {
+                    if let Some(control) = &mut self.checkpoint_control {
+                        control.candidate_panic = true;
+                    }
+                    Err(RuntimeError::Config(
+                        "native checkpoint ingestion panicked".into(),
+                    ))
+                }
+            }
+        } else {
+            self.process_event_inner(event, quality_flags, persist_to_wal)
+        };
         let finished_ns = self.clock.now_ns();
         self.runtime_metrics
             .record_event_processing_latency(finished_ns.saturating_sub(started_ns));
@@ -1668,6 +1741,22 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
                 let _ = scope.revoke();
             }
             self.source_telemetry.error();
+            if let Some(control) = &mut self.checkpoint_control {
+                control.poisoned = true;
+                control.data_valid = false;
+            }
+            if self.checkpoint_control.is_some() {
+                self.domain.latest_signals.clear();
+                self.domain.latest_signal_explanations.clear();
+                self.signal_stamps.clear();
+                self.revoke_consumer_scopes();
+                self.source_telemetry
+                    .begin_recovery(RuntimeLatencyStage::MarketDataRecovery, finished_ns);
+                self.readiness = RuntimeReadiness::Recovering;
+            }
+        }
+        if result.is_ok() {
+            self.checkpoint_finish_event(checkpoint_prior, quality_flags);
         }
         result
     }
@@ -1678,6 +1767,11 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         quality_flags: DataQualityFlags,
         persist_to_wal: bool,
     ) -> Result<(), RuntimeError> {
+        if self.checkpoint_control.is_some() && self.domain.processed_events == u64::MAX {
+            return Err(RuntimeError::Config(
+                "checkpoint event counter exhausted".into(),
+            ));
+        }
         if persist_to_wal && self.fault_injection.persistence_failure_active() {
             return Err(RuntimeError::Io(
                 "deterministic fault: persistence failure".to_owned(),
@@ -1692,6 +1786,46 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
             return Err(RuntimeError::Io(
                 "market-data persistence safety policy blocks event processing".to_owned(),
             ));
+        }
+        if self.checkpoint_control.is_some() {
+            let symbol = match &event {
+                RawEvent::Book(book) => &book.symbol,
+                RawEvent::Trade(trade) => &trade.symbol,
+            };
+            if symbol.venue.is_empty()
+                || symbol.symbol.is_empty()
+                || symbol.venue.len() > 256
+                || symbol.symbol.len() > 256
+            {
+                return Err(RuntimeError::Config(
+                    "invalid checkpoint symbol identity".into(),
+                ));
+            }
+            match &event {
+                RawEvent::Book(book) => {
+                    let empty = BookState::default();
+                    domain_checkpoint::validation::validate_book_math(
+                        self.domain.books.get(&book.symbol).unwrap_or(&empty),
+                        Some(book),
+                    )
+                    .map_err(|e| RuntimeError::Config(e.to_string()))?;
+                }
+                RawEvent::Trade(trade) if trade.size < 0 => {
+                    return Err(RuntimeError::Config(
+                        "negative checkpoint trade volume".into(),
+                    ))
+                }
+                RawEvent::Trade(_) => {}
+            }
+        }
+        if self.checkpoint_control.is_some() {
+            let (symbol, observed) = match &event {
+                RawEvent::Book(b) => (&b.symbol, b.ts_recv_ns),
+                RawEvent::Trade(t) => (&t.symbol, t.ts_recv_ns),
+            };
+            self.domain
+                .pattern_observation_times
+                .insert(symbol.clone(), observed);
         }
         match event {
             RawEvent::Book(book) => {
@@ -1725,7 +1859,12 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
                     }
                 }
                 if let Some(pd) = self.domain.pattern_detectors.get_mut(&book.symbol) {
-                    pd.on_book_update(book.side, book.price, book.size);
+                    if self.checkpoint_control.is_some() {
+                        pd.try_on_book_update_at(book.side, book.price, book.size, book.ts_recv_ns)
+                            .map_err(|e| RuntimeError::Config(e.to_string()))?;
+                    } else {
+                        pd.on_book_update(book.side, book.price, book.size);
+                    }
                 }
                 self.domain.processed_events += 1;
                 if persist_to_wal {
@@ -1800,7 +1939,13 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
                         .map(|a| a.snapshot().last_price)
                         .unwrap_or(trade.price);
                     let signed_vol = if buy_vol > 0 { trade.size } else { -trade.size };
-                    let price_change = trade.price - prev_price;
+                    let price_change = if self.checkpoint_control.is_some() {
+                        trade.price.checked_sub(prev_price).ok_or_else(|| {
+                            RuntimeError::Config("checkpoint price change overflow".into())
+                        })?
+                    } else {
+                        trade.price - prev_price
+                    };
                     self.domain
                         .kyle_lambda_trackers
                         .entry(symbol.clone())
@@ -1828,12 +1973,30 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
                         .get(&symbol)
                         .map(|a| a.snapshot().cumulative_delta)
                         .unwrap_or(0);
-                    let new_cumulative_delta = prior_cumulative_delta + net_delta;
-                    self.domain
+                    let new_cumulative_delta = if self.checkpoint_control.is_some() {
+                        prior_cumulative_delta
+                            .checked_add(net_delta)
+                            .ok_or_else(|| {
+                                RuntimeError::Config("checkpoint cumulative delta overflow".into())
+                            })?
+                    } else {
+                        prior_cumulative_delta + net_delta
+                    };
+                    let pd = self
+                        .domain
                         .pattern_detectors
                         .entry(symbol.clone())
-                        .or_default()
-                        .on_trade(
+                        .or_default();
+                    if self.checkpoint_control.is_some() {
+                        pd.try_on_trade_replay(
+                            trade.price,
+                            trade.size,
+                            trade.ts_exchange_ns,
+                            new_cumulative_delta,
+                        )
+                        .map_err(|e| RuntimeError::Config(e.to_string()))?;
+                    } else {
+                        pd.on_trade(
                             trade.price,
                             trade.size,
                             trade.aggressor_side,
@@ -1842,6 +2005,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
                             buy_vol,
                             sell_vol,
                         );
+                    }
 
                     // Volatility estimator: per-trade OHLC
                     let prev_price_vol = self
@@ -1894,7 +2058,13 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
                         .on_trade(ret, signed_vol_f);
 
                     // Almgren-Chriss
-                    let pc = (trade.price - prev_price_vol) as f64;
+                    let pc = if self.checkpoint_control.is_some() {
+                        trade.price.checked_sub(prev_price_vol).ok_or_else(|| {
+                            RuntimeError::Config("checkpoint price change overflow".into())
+                        })?
+                    } else {
+                        trade.price - prev_price_vol
+                    } as f64;
                     self.domain
                         .almgren_chriss
                         .entry(symbol.clone())
@@ -1991,18 +2161,38 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
                 }
                 #[cfg(feature = "tickbar")]
                 let tickbar_ns = self.domain.tickbar_interval_ns;
-                let acc = self
-                    .domain
-                    .analytics
-                    .entry(symbol.clone())
-                    .or_insert_with(|| {
+                let acc = match self.domain.analytics.entry(symbol.clone()) {
+                    std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                    std::collections::hash_map::Entry::Vacant(entry) => {
                         #[cfg(feature = "tickbar")]
-                        if let Some(ns) = tickbar_ns {
-                            return AnalyticsAccumulator::with_tickbar(ns);
+                        let mut new_acc = if let Some(ns) = tickbar_ns {
+                            AnalyticsAccumulator::with_tickbar(ns)
+                        } else {
+                            AnalyticsAccumulator::default()
+                        };
+                        #[cfg(not(feature = "tickbar"))]
+                        let new_acc = AnalyticsAccumulator::default();
+                        #[cfg(feature = "tickbar")]
+                        if tickbar_ns.is_some() {
+                            if let Some(control) = &self.checkpoint_control {
+                                new_acc
+                                    .enable_tickbar_state_retention(
+                                        control
+                                            .accumulator_limits()
+                                            .map_err(|e| RuntimeError::Config(e.to_string()))?,
+                                    )
+                                    .map_err(|e| RuntimeError::Config(e.to_string()))?;
+                            }
                         }
-                        AnalyticsAccumulator::default()
-                    });
-                acc.on_trade(&trade);
+                        entry.insert(new_acc)
+                    }
+                };
+                if self.checkpoint_control.is_some() {
+                    acc.try_on_trade_checkpointed(&trade)
+                        .map_err(|e| RuntimeError::Config(e.to_string()))?;
+                } else {
+                    acc.on_trade(&trade);
+                }
                 let snap = acc.snapshot();
                 let signal = self.evaluate_consumer_signal(&symbol, &snap, quality_flags)?;
                 self.cache_signal_explanation(&symbol, Some(&signal));

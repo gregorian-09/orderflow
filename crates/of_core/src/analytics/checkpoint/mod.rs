@@ -144,11 +144,11 @@ impl AnalyticsAccumulator {
                     .try_reserve_exact(limits.tickbar_ticks)
                     .map_err(|_| AnalyticsStateError::AllocationFailed)?;
                 ticks.extend_from_slice(&tickbar.ticks);
-                restored.tickbar_retention = Some(TickbarRetention {
+                restored.tickbar_retention = Some(TickbarRetention::new(
                     ticks,
-                    limit: limits.tickbar_ticks,
-                    valid: true,
-                });
+                    limits.tickbar_ticks,
+                    tickbar.interval_ns,
+                )?);
             }
         }
         Ok(restored)
@@ -177,11 +177,11 @@ impl AnalyticsAccumulator {
         ticks
             .try_reserve_exact(limits.tickbar_ticks)
             .map_err(|_| AnalyticsStateError::AllocationFailed)?;
-        self.tickbar_retention = Some(TickbarRetention {
+        self.tickbar_retention = Some(TickbarRetention::new(
             ticks,
-            limit: limits.tickbar_ticks,
-            valid: true,
-        });
+            limits.tickbar_ticks,
+            self.tick_interval_ns,
+        )?);
         Ok(())
     }
 
@@ -192,11 +192,22 @@ impl AnalyticsAccumulator {
     /// # Errors
     /// Returns retention, invalid-time, capacity or allocation failure before any
     /// accumulator mutation. Replay work bounds also apply to guarded ingestion.
-    /// Existing arithmetic and host-panic behavior of `on_trade` is unchanged.
+    /// Native mutation/query arithmetic and upstream tickbar volume/numerator
+    /// overflow are rejected before mutation. Reservations may grow private
+    /// capacity. Legacy `on_trade` retains its existing behavior.
     pub fn try_on_trade_checkpointed(
         &mut self,
         trade: &TradePrint,
     ) -> Result<(), AnalyticsStateError> {
+        validation::validate_trade(self, trade)?;
+        self.session_trades
+            .try_reserve_exact(1)
+            .map_err(|_| AnalyticsStateError::AllocationFailed)?;
+        if !self.volume_profile.contains_key(&trade.price) {
+            self.volume_profile
+                .try_reserve(1)
+                .map_err(|_| AnalyticsStateError::AllocationFailed)?;
+        }
         #[cfg(feature = "tickbar")]
         if self.tick_aggregator.is_some() {
             let retained = self
@@ -214,6 +225,14 @@ impl AnalyticsAccumulator {
                 self.on_trade(trade);
                 return Ok(());
             }
+            retained.validate_next(
+                RecentTradeSample {
+                    price: trade.price,
+                    size: trade.size,
+                    ts_exchange_ns: trade.ts_exchange_ns,
+                },
+                self.tick_interval_ns,
+            )?;
             if retained.ticks.len() == retained.limit {
                 return Err(AnalyticsStateError::Capacity);
             }

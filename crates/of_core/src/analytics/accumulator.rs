@@ -96,6 +96,16 @@ impl AnalyticsAccumulator {
                     if retained.valid {
                         if retained.ticks.len() == retained.limit
                             || retained.ticks.try_reserve_exact(1).is_err()
+                            || retained
+                                .record_numeric(
+                                    RecentTradeSample {
+                                        price: trade.price,
+                                        size: trade.size,
+                                        ts_exchange_ns: trade.ts_exchange_ns,
+                                    },
+                                    self.tick_interval_ns,
+                                )
+                                .is_err()
                         {
                             retained.valid = false;
                             retained.ticks.clear();
@@ -148,7 +158,7 @@ impl AnalyticsAccumulator {
             0
         };
         let average_trade_size = if self.session_trade_count > 0 {
-            total_volume / self.session_trade_count as i64
+            (i128::from(total_volume) / i128::from(self.session_trade_count)) as i64
         } else {
             0
         };
@@ -268,6 +278,7 @@ impl AnalyticsAccumulator {
         self.tickbar_has_ticks = false;
         if let Some(retained) = &mut self.tickbar_retention {
             retained.ticks.clear();
+            retained.clear_numeric();
             retained.valid = true;
         }
         if bars.is_empty() {

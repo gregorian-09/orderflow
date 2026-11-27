@@ -473,6 +473,6 @@ Legacy methods retain wall-clock observations and arbitrary eviction, so callers
 must choose the replay path consistently for both recording and continuation.
 The state format and native struct fields remain unchanged.
 
-Full runtime composition, identity/configuration checks, integrity/WAL validation
-and staged replay before readiness remain R13 work; the runtime has not yet opted
-into these explicit pattern replay methods.
+Runtime checkpoint mode composes these owners with identity/configuration checks,
+integrity/WAL validation and staged replay before readiness. It uses these explicit
+pattern replay methods for both recording and continuation.

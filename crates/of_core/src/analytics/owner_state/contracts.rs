@@ -90,6 +90,26 @@ impl AnalyticsOwnerStateBudget {
     pub const fn used_heap_bytes(&self) -> usize {
         self.heap
     }
+    /// Charges externally composed native storage against the shared budget.
+    ///
+    /// Hosts can account for book rows, strings and framing scratch alongside
+    /// typed owners without resetting aggregate accounting. Charges are
+    /// conservative and are not refunded when temporary storage is dropped.
+    ///
+    /// # Errors
+    /// Returns a capacity error without changing either counter on overflow or
+    /// when the combined row/heap charge exceeds the configured bounds.
+    pub fn try_charge(
+        &mut self,
+        rows: usize,
+        heap_bytes: usize,
+    ) -> Result<(), AnalyticsOwnerStateError> {
+        let mut candidate = *self;
+        candidate.claim_items(rows)?;
+        candidate.claim_heap(heap_bytes)?;
+        *self = candidate;
+        Ok(())
+    }
     pub(crate) fn claim_items(&mut self, count: usize) -> Result<(), AnalyticsOwnerStateError> {
         let next = self
             .items

@@ -2,6 +2,9 @@
 
 Runbooks, deployment settings, and observability dashboards are documented here.
 
+- [Runtime checkpoints](runtime-checkpoints.md): bounded native reconstruction,
+  WAL replay, publication and admission recovery.
+
 - [Adapter platform status](adapter-platform-status.md): reconciled capability
   ledger, remaining implementation packages, external maturity gates, and
   deferred expansion for the adapter SDK and its runtime dependencies.

@@ -20,3 +20,7 @@ all-features = true
 of_core = { path = "../of_core", version = "0.5.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[[test]]
+name = "bounded_replay"
+path = "tests/recovery/bounded_replay.rs"

@@ -1,7 +1,7 @@
 use super::*;
 #[path = "../persistence/builtin_checkpoint/mod.rs"]
 mod checkpoint_state;
-pub use checkpoint_state::BuiltinCheckpointError;
+pub use checkpoint_state::{BuiltinCheckpointError, NativeCheckpointSignal};
 
 /// Reference implementation: simple delta momentum threshold signal.
 #[derive(Debug, Clone)]

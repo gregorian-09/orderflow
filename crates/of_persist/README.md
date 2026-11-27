@@ -1,5 +1,22 @@
 # of_persist
 
+## Bounded recovery reads
+
+`read_market_data_wal_bounded` reads regular immutable WAL snapshots with explicit
+scan-byte, selected-record and copied-payload budgets. It verifies every frame,
+checksum, sequence and previous-checksum link, including records outside the
+selection. `MarketDataWalReadAnchor` must originate from a trusted manifest;
+returned anchors chain ordered retained segments without guessing their root.
+Missing paths are never created. Coordinate writers before reading: this API
+detects truncation/growth but does not lock or authenticate files.
+
+`FileMarketDataCheckpointStore::load_checkpoint_bounded` checks payload limits and
+exact file length before reservation. Both checkpoint loaders reject trailing or
+truncated data and checksum mismatches. The bounded normalized decoder also caps
+venue/symbol components before string allocation. These readers return validated
+data; runtime-domain reconstruction and readiness publication belong to
+`of_runtime`.
+
 `of_persist` provides append-only persistence for normalized orderflow events.
 The stable [`RollingStore`] API writes human-readable JSONL for replay,
 auditability, and post-trade research workflows. Additive single-file and

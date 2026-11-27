@@ -157,6 +157,9 @@ pub(super) fn tickbar_for_replay(
     tickbar::TickAggregator::builder()
         .interval(std::time::Duration::from_nanos(interval as u64))
         .align_to_exchange(origin)
+        // Replay work may traverse empty windows, but retained bar storage must
+        // stay bounded by recorded ticks rather than by elapsed wall time.
+        .fill_gaps(false)
         .build()
         .map_err(|_| AnalyticsStateError::InvalidState)
 }

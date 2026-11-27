@@ -1,5 +1,7 @@
 #![doc = include_str!("../README.md")]
 
+#[path = "recovery/bounded_replay.rs"]
+mod bounded_replay;
 #[path = "recovery/checkpoint.rs"]
 mod checkpoint;
 #[path = "storage/common.rs"]
@@ -20,6 +22,7 @@ mod retention;
 mod rolling;
 #[path = "recovery/wal.rs"]
 mod wal;
+pub use bounded_replay::*;
 
 pub use checkpoint::*;
 pub use common::*;

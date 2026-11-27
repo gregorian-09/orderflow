@@ -648,7 +648,24 @@ pub(crate) fn decode_market_data_checkpoint_file(
     venue: &str,
     symbol: &str,
 ) -> PersistResult<MarketDataCheckpoint> {
+    decode_market_data_checkpoint_file_bounded(path, venue, symbol, None)
+}
+
+pub(crate) fn decode_market_data_checkpoint_file_bounded(
+    path: &Path,
+    venue: &str,
+    symbol: &str,
+    maximum_payload_bytes: Option<usize>,
+) -> PersistResult<MarketDataCheckpoint> {
     let mut file = File::open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "checkpoint must be a regular file",
+        )
+        .into());
+    }
     let mut header = [0_u8; MARKET_DATA_CHECKPOINT_HEADER_LEN];
     let read = read_exact_or_tail(&mut file, &mut header)?;
     if read < MARKET_DATA_CHECKPOINT_HEADER_LEN {
@@ -665,7 +682,36 @@ pub(crate) fn decode_market_data_checkpoint_file(
             "market-data checkpoint payload is too large for this platform",
         )
     })?;
-    let mut payload = vec![0_u8; payload_len];
+    if maximum_payload_bytes.is_some_and(|limit| payload_len > limit) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "checkpoint payload exceeds read budget",
+        )
+        .into());
+    }
+    let total = payload_len
+        .checked_add(MARKET_DATA_CHECKPOINT_HEADER_LEN)
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "checkpoint length overflow",
+            )
+        })?;
+    if metadata.len() != total as u64 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "checkpoint declared length disagrees with file snapshot",
+        )
+        .into());
+    }
+    let mut payload = Vec::new();
+    payload.try_reserve_exact(payload_len).map_err(|_| {
+        std::io::Error::new(
+            std::io::ErrorKind::OutOfMemory,
+            "checkpoint payload reservation failed",
+        )
+    })?;
+    payload.resize(payload_len, 0);
     let payload_read = read_exact_or_tail(&mut file, &mut payload)?;
     if payload_read < payload_len {
         return Err(std::io::Error::new(
@@ -674,10 +720,15 @@ pub(crate) fn decode_market_data_checkpoint_file(
         )
         .into());
     }
-    let mut frame = Vec::with_capacity(MARKET_DATA_CHECKPOINT_HEADER_LEN + payload_len);
-    frame.extend_from_slice(&header);
-    frame.extend_from_slice(&payload);
-    if market_data_checkpoint_checksum(&frame) != manifest.checksum {
+    let mut extra = [0u8; 1];
+    if file.read(&mut extra)? != 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "checkpoint grew during snapshot read",
+        )
+        .into());
+    }
+    if checkpoint_checksum_bytes(header.iter().chain(payload.iter())) != manifest.checksum {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             "market-data checkpoint checksum mismatch",
@@ -840,8 +891,11 @@ pub(crate) fn checkpoint_temp_path(dir: &Path, id: MarketDataCheckpointId) -> Pa
 }
 
 pub(crate) fn market_data_checkpoint_checksum(frame: &[u8]) -> u32 {
+    checkpoint_checksum_bytes(frame.iter())
+}
+fn checkpoint_checksum_bytes<'a>(bytes: impl Iterator<Item = &'a u8>) -> u32 {
     let mut hash = 0x811c9dc5_u32;
-    for (idx, byte) in frame.iter().enumerate() {
+    for (idx, byte) in bytes.enumerate() {
         if (60..64).contains(&idx) {
             hash ^= 0;
         } else {

@@ -89,6 +89,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
     /// audit or backpressure errors. This does not make processing transactional:
     /// an event-processing error can follow earlier successfully applied events.
     pub fn poll_once(&mut self, quality_flags: DataQualityFlags) -> Result<usize, RuntimeError> {
+        self.checkpoint_domain_mutated();
         if !self.started {
             return Err(RuntimeError::NotStarted);
         }

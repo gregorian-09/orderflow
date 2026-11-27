@@ -337,3 +337,82 @@ fn final_representable_tickbar_window_restores_but_advancing_past_it_is_rejected
     assert_eq!(bytes(&original), before);
     assert_eq!(original.bar_series(), restored.bar_series());
 }
+
+#[test]
+fn guarded_native_arithmetic_rejects_before_mutation_in_every_build_mode() {
+    let mut acc = AnalyticsAccumulator::default();
+    let saved = acc.capture_state(limits()).unwrap().to_bytes().unwrap();
+    for value in [
+        trade(100, -1, 1, Side::Ask),
+        trade(100, i64::MAX, 1, Side::Ask),
+    ] {
+        assert!(acc.try_on_trade_checkpointed(&value).is_err());
+        assert_eq!(
+            acc.capture_state(limits()).unwrap().to_bytes().unwrap(),
+            saved
+        );
+    }
+    // Native turnover is i128; valid large-price trades without tickbar must not
+    // be narrowed to the upstream tickbar's i64 numerator contract.
+    acc.try_on_trade_checkpointed(&trade(i64::MAX, 2, 1, Side::Ask))
+        .unwrap();
+    assert_eq!(acc.derived_snapshot().vwap, i64::MAX);
+}
+#[cfg(feature = "tickbar")]
+#[test]
+fn guarded_tickbar_numerator_cache_restores_and_resets_atomically() {
+    let mut original = AnalyticsAccumulator::with_tickbar(100);
+    original.enable_tickbar_state_retention(limits()).unwrap();
+    let empty = original
+        .capture_state(limits())
+        .unwrap()
+        .to_bytes()
+        .unwrap();
+    assert!(original
+        .try_on_trade_checkpointed(&trade(i64::MAX, 2, 1, Side::Ask))
+        .is_err());
+    assert_eq!(
+        original
+            .capture_state(limits())
+            .unwrap()
+            .to_bytes()
+            .unwrap(),
+        empty
+    );
+    let price = 5_000_000_000_000_000_000;
+    original
+        .try_on_trade_checkpointed(&trade(price, 1, 1, Side::Ask))
+        .unwrap();
+    let saved = original.capture_state(limits()).unwrap();
+    let mut restored = AnalyticsAccumulator::from_state(&saved, limits()).unwrap();
+    for owner in [&mut original, &mut restored] {
+        assert!(owner
+            .try_on_trade_checkpointed(&trade(price, 1, 2, Side::Ask))
+            .is_err());
+        assert_eq!(
+            owner.capture_state(limits()).unwrap().to_bytes().unwrap(),
+            saved.to_bytes().unwrap()
+        );
+        owner
+            .try_on_trade_checkpointed(&trade(price, 1, 101, Side::Ask))
+            .unwrap();
+    }
+    assert_eq!(original.bar_series(), restored.bar_series());
+    for owner in [&mut original, &mut restored] {
+        owner
+            .try_on_trade_checkpointed(&trade(price, 1, 102, Side::Ask))
+            .unwrap();
+    }
+    assert_eq!(
+        original
+            .capture_state(limits())
+            .unwrap()
+            .to_bytes()
+            .unwrap(),
+        restored
+            .capture_state(limits())
+            .unwrap()
+            .to_bytes()
+            .unwrap()
+    );
+}

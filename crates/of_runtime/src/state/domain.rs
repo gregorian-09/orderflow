@@ -16,6 +16,8 @@ pub(super) struct DomainState<S> {
     pub(super) latest_signals: HashMap<SymbolId, SignalSnapshot>,
     pub(super) latest_signal_explanations: HashMap<SymbolId, String>,
     pub(super) processed_events: u64,
+    /// Last recorded observation clock per symbol for deterministic patterns.
+    pub(super) pattern_observation_times: HashMap<SymbolId, u64>,
     pub(super) last_events: Vec<RawEvent>,
     #[cfg(feature = "tickbar")]
     pub(super) tickbar_interval_ns: Option<i64>,
@@ -84,6 +86,7 @@ impl<S> DomainState<S> {
             latest_signals: HashMap::new(),
             latest_signal_explanations: HashMap::new(),
             processed_events: 0,
+            pattern_observation_times: HashMap::new(),
             last_events: Vec::new(),
             #[cfg(feature = "tickbar")]
             tickbar_interval_ns: None,

@@ -1,6 +1,8 @@
 //! Atomic native-model restoration, independent of runtime readiness and WAL state.
 use super::*;
+mod independent;
 mod wire;
+pub use independent::NativeCheckpointSignal;
 
 /// Native signal checkpoint capture failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

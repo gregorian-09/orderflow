@@ -293,6 +293,30 @@ impl FileMarketDataCheckpointStore {
         decode_market_data_checkpoint_file(&path, venue, symbol)
     }
 
+    /// Loads a checkpoint under an explicit payload allocation bound.
+    /// Header-declared length must match the regular file snapshot exactly before
+    /// payload reservation. Checksum validation does not require a second frame
+    /// allocation. Existing checkpoint formats and namespace rules are preserved.
+    ///
+    /// # Errors
+    /// Rejects missing/nonregular/truncated/trailing/growing/corrupt files,
+    /// payloads above the bound, or reservation/I/O failures without partial output.
+    pub fn load_checkpoint_bounded(
+        &self,
+        venue: &str,
+        symbol: &str,
+        id: MarketDataCheckpointId,
+        maximum_payload_bytes: usize,
+    ) -> PersistResult<MarketDataCheckpoint> {
+        let path = checkpoint_path(&self.symbol_checkpoint_dir(venue, symbol), id);
+        crate::retention::decode_market_data_checkpoint_file_bounded(
+            &path,
+            venue,
+            symbol,
+            Some(maximum_payload_bytes),
+        )
+    }
+
     /// Loads the latest valid checkpoint, optionally filtered by kind.
     pub fn load_latest(
         &self,

@@ -69,3 +69,67 @@ pub(super) fn validate_native(
     }
     Ok(())
 }
+
+/// Checks native mutation and immediate-query arithmetic before guarded ingestion.
+pub(super) fn validate_trade(
+    accumulator: &AnalyticsAccumulator,
+    trade: &TradePrint,
+) -> Result<(), AnalyticsStateError> {
+    let invalid = AnalyticsStateError::InvalidState;
+    if trade.size < 0 || accumulator.snapshot.buy_volume < 0 || accumulator.snapshot.sell_volume < 0
+    {
+        return Err(invalid);
+    }
+    let snapshot = &accumulator.snapshot;
+    if snapshot.delta
+        != snapshot
+            .buy_volume
+            .checked_sub(snapshot.sell_volume)
+            .ok_or(invalid)?
+    {
+        return Err(invalid);
+    }
+    let volume = snapshot
+        .buy_volume
+        .checked_add(snapshot.sell_volume)
+        .and_then(|v| v.checked_add(trade.size))
+        .ok_or(invalid)?;
+    let change = match trade.aggressor_side {
+        Side::Bid => trade.size.checked_neg().ok_or(invalid)?,
+        Side::Ask => trade.size,
+    };
+    let delta = snapshot.delta.checked_add(change).ok_or(invalid)?;
+    snapshot
+        .cumulative_delta
+        .checked_add(change)
+        .ok_or(invalid)?;
+    if volume > 0 {
+        delta.checked_mul(10_000).ok_or(invalid)?;
+    }
+    let profile_volume = accumulator
+        .volume_profile
+        .values()
+        .try_fold(0i64, |sum, &v| {
+            if v < 0 {
+                return Err(invalid);
+            }
+            sum.checked_add(v).ok_or(invalid)
+        })?;
+    profile_volume.checked_add(trade.size).ok_or(invalid)?;
+    accumulator
+        .volume_profile
+        .get(&trade.price)
+        .copied()
+        .unwrap_or(0)
+        .checked_add(trade.size)
+        .ok_or(invalid)?;
+    accumulator
+        .session_trade_count
+        .checked_add(1)
+        .ok_or(invalid)?;
+    accumulator
+        .session_turnover
+        .checked_add(i128::from(trade.price) * i128::from(trade.size))
+        .ok_or(invalid)?;
+    Ok(())
+}

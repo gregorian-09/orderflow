@@ -39,7 +39,7 @@ Coverage states are:
 
 | Surface | Authority | Baseline |
 | --- | --- | ---: |
-| Rust declaration candidates | Cargo package `src/` trees | `5771` |
+| Rust declaration candidates | Cargo package `src/` trees | `5815` |
 | C ABI symbol references | `bindings/api_manifest.toml` | `103` |
 | Python public classes | `bindings/python/orderflow/` | `74` |
 | Python public methods | `bindings/python/orderflow/` | `91` |
@@ -70,15 +70,15 @@ A subsystem moves from `scaffold` to `documented` only when its pages explain th
 
 ## `of_core` Source Surface
 
-Candidate public declarations: `237`
+Candidate public declarations: `240`
 
 | Source file | Candidate declarations |
 | --- | ---: |
 | `crates/of_core/src/analytics/accumulator.rs` | `11` |
-| `crates/of_core/src/analytics/checkpoint/contracts.rs` | `5` |
+| `crates/of_core/src/analytics/checkpoint/contracts.rs` | `7` |
 | `crates/of_core/src/analytics/checkpoint/mod.rs` | `4` |
 | `crates/of_core/src/analytics/checkpoint/wire.rs` | `2` |
-| `crates/of_core/src/analytics/owner_state/contracts.rs` | `8` |
+| `crates/of_core/src/analytics/owner_state/contracts.rs` | `9` |
 | `crates/of_core/src/analytics/owner_state/mod.rs` | `7` |
 | `crates/of_core/src/analytics/patterns/replay.rs` | `4` |
 | `crates/of_core/src/analytics/patterns.rs` | `7` |
@@ -323,7 +323,7 @@ Candidate public declarations: `1452`
 
 ## `of_signals` Source Surface
 
-Candidate public declarations: `380`
+Candidate public declarations: `382`
 
 | Source file | Candidate declarations |
 | --- | ---: |
@@ -338,20 +338,22 @@ Candidate public declarations: `380`
 | `crates/of_signals/src/models/ensemble.rs` | `25` |
 | `crates/of_signals/src/models/models.rs` | `26` |
 | `crates/of_signals/src/models/registry.rs` | `35` |
+| `crates/of_signals/src/persistence/builtin_checkpoint/independent.rs` | `2` |
 | `crates/of_signals/src/persistence/builtin_checkpoint/mod.rs` | `7` |
 | `crates/of_signals/src/persistence/checkpoint.rs` | `24` |
 
 ## `of_persist` Source Surface
 
-Candidate public declarations: `292`
+Candidate public declarations: `307`
 
 | Source file | Candidate declarations |
 | --- | ---: |
 | `crates/of_persist/src/market_data/market_data_segmented.rs` | `29` |
 | `crates/of_persist/src/market_data/market_data_writer.rs` | `43` |
-| `crates/of_persist/src/market_data/normalized_codec.rs` | `15` |
+| `crates/of_persist/src/market_data/normalized_codec.rs` | `16` |
 | `crates/of_persist/src/market_data/raw_capture.rs` | `51` |
-| `crates/of_persist/src/recovery/checkpoint.rs` | `40` |
+| `crates/of_persist/src/recovery/bounded_replay.rs` | `13` |
+| `crates/of_persist/src/recovery/checkpoint.rs` | `41` |
 | `crates/of_persist/src/recovery/wal.rs` | `9` |
 | `crates/of_persist/src/storage/common.rs` | `22` |
 | `crates/of_persist/src/storage/policy.rs` | `30` |
@@ -369,7 +371,7 @@ Candidate public declarations: `30`
 
 ## `of_runtime` Source Surface
 
-Candidate public declarations: `267`
+Candidate public declarations: `291`
 
 | Source file | Candidate declarations |
 | --- | ---: |
@@ -386,6 +388,9 @@ Candidate public declarations: `267`
 | `crates/of_runtime/src/observability/source_metrics/export.rs` | `1` |
 | `crates/of_runtime/src/observability/wire_discovery.rs` | `2` |
 | `crates/of_runtime/src/persistence/checkpoint.rs` | `1` |
+| `crates/of_runtime/src/persistence/domain_checkpoint/contracts.rs` | `6` |
+| `crates/of_runtime/src/persistence/domain_checkpoint/engine.rs` | `8` |
+| `crates/of_runtime/src/persistence/domain_checkpoint/mod.rs` | `10` |
 | `crates/of_runtime/src/safety/consumer_gate.rs` | `3` |
 | `crates/of_runtime/src/supervision/async_supervisor.rs` | `19` |
 | `crates/of_runtime/src/supervision/supervisor.rs` | `42` |

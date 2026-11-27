@@ -1583,4 +1583,8 @@ The fingerprint detects configuration mismatch; it is not authentication.
 Hosts must validate symbol/timestamp/WAL/recovery context and durable checksums
 separately. Native checkpoints contain model state before runtime quality gating;
 per-symbol runtime caches and enforced consumer readiness are separate owners.
-This is the signal prerequisite for R13, not full runtime checkpoint restoration.
+The sealed `NativeCheckpointSignal` trait independently reconstructs these six
+models from validated checkpoints under the receiver's exact parameters. It
+constructs a fresh model without evaluating or cloning the receiver's current
+analytics. This supports detached complete-runtime restoration in `of_runtime`;
+custom/composite models remain unsupported by that runtime contract.
