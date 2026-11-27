@@ -8,10 +8,11 @@ certification record.
 The code currently provides bounded packet and SBE views, Feed A/B packet
 sequencing, a pinned channel profile, instrument sequence tracking, a bounded
 MBP book, a per-instrument snapshot/replay readiness state machine, and an
-optional bounded packet-retention/multi-instrument replay owner. It does
-not open sockets, join multicast, load CME configuration artifacts, request
-recovery or process the full channel-reset control
-workflow. See the [adapter API reference](../handbook/05b-of-adapters-reference.md)
+optional bounded packet-retention/multi-instrument replay owner. It also closes
+all registered books on a decoded channel reset and requires a newer complete
+baseline before reopening. It does not open sockets, join multicast, load CME
+configuration artifacts, or request provider recovery. See the [adapter API
+reference](../handbook/05b-of-adapters-reference.md)
 for type-level contracts and this page for the operational composition.
 
 ## Support Boundary
@@ -24,7 +25,7 @@ for type-level contracts and this page for the operational composition.
 | Instrument sequence | Tracks per-instrument `RptSeq` within fixed capacity | Configure capacity, instrument mapping, lifecycle, and recovery for every active instrument |
 | MBP state | Bounded price-level book with atomic validation and snapshot/replay state | Acquire valid snapshots, select registered instrument scope and prove replay boundaries |
 | Owned retention | Preallocated raw packets with A/B provenance, bounded backfill and atomic multi-instrument snapshot/replay | Select budgets, trusted baseline, exact-profile decoder, snapshots and recovery service; publish only after aggregate acceptance |
-| Channel reset | Decodes schema-13 template 4 and exposes its affected `ApplID` values | Invalidate affected books/statistics, coordinate recovery, and reopen only at a proven boundary |
+| Channel reset | Schema-13 template 4 closes all books for an affected application and starts a fail-closed generation handoff | Obtain current CME recovery data, preserve daily statistics per current guidance, and supply a complete baseline beyond the reset packet |
 | Certification | Local deterministic conformance and benchmark evidence | Complete applicable CME testing and retain the provider-issued evidence |
 
 The profile is `Experimental`. Passing local tests or the performance harness
@@ -46,18 +47,33 @@ compatible. If CME's current artifacts identify another channel, schema
 version, template, or incompatible root layout, keep the profile disabled and
 add an explicit, tested profile update. Unknown wire layouts must fail closed.
 
-### Channel reset boundary
+### Channel reset workflow
 
-`decode_cme_mdp_channel_reset` accepts only core schema 1, version 13, template
-4. It validates the root and bounded repeating-group layout, then provides the
-affected `ApplID` values as a borrowed allocation-free iterator. The SBE schema
-encodes the update action and empty-book entry type as constants, so each group
-entry carries only `ApplID`. A successful decode identifies reset scope; it
-does not clear local books or reopen readiness. CME's
+`CmeMdpBufferedRecovery::on_channel_reset_packet` accepts one canonical datagram
+containing core schema 1, version 13, template 4. The decoder validates the root
+and bounded repeating-group layout; the owner uses the borrowed `ApplID` list
+to select its configured application. A matching reset closes aggregate
+readiness, empties every registered MBP book, discards retained packets from the
+old epoch, and records the reset packet sequence. A reset for another
+application advances normal channel sequencing without changing these books.
+Duplicate reset packets are ignored. The SBE schema encodes the update action
+and empty-book entry type as constants, so each group entry carries only
+`ApplID`.
+
+The host obtains and validates current CME recovery data, then supplies fresh
+sessions through `reset_from_live`. The owner requires a newer generation, a
+channel boundary strictly beyond the reset packet, and exactly the same
+registered instrument set. Validation failure leaves the empty books and closed
+gate in place. `on_packet_with` ignores packets at or before the reset boundary
+and retains later packets for the selected bounded recovery path. Daily
+statistics are not owned by this MBP state and are not cleared here. CME's
 [reset procedure](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457326922/MDP+3.0+-+Channel+Reset)
-requires affected state to be emptied and recovered before normal publication.
-The current unit fixtures are synthetic; independent CME packet evidence and
-the end-to-end reset/recovery coordinator remain open M13 work.
+requires affected book state to be emptied and recovered before normal
+publication. CME's [August 2026 notice](https://www.cmegroup.com/notices/electronic-trading/2026/08/20260810.html)
+also says to retain the last received daily statistics during this recovery.
+The host owns connectivity, recovery-service choice, and validation of actual
+venue data; local tests use synthetic wire messages and do not provide CME
+certification evidence.
 
 ## Before Connecting
 
@@ -339,23 +355,22 @@ stateDiagram-v2
     Live --> ResetControl: CME channel-reset indication
     ChannelGap --> Recovering: close readiness and select CME recovery service
     InstrumentGap --> Recovering: close that instrument; widen scope if impact is unknown
-    ResetControl --> Recovering: host applies current CME channel-reset procedure
+    ResetControl --> Recovering: reset owner closes books; host obtains recovery data
     Recovering --> ReadyToReplay: complete snapshot boundary validated
     ReadyToReplay --> Live: replay/queue drained and all boundaries agree
     Recovering --> NotReady: overflow, schema mismatch, or unprovable boundary
     ReadyToReplay --> NotReady: new gap or failed validation
 ```
 
-### Channel reset is a separate event
+### Channel reset is a separate recovery boundary
 
 A CME channel reset is not equivalent to an ordinary packet gap. CME's Channel
 Reset guide describes an incremental-refresh control indication using
 `MDEntryType=J` and `ApplID`; the guide explains that the channel's book state
-must be synchronized through the recovery process. The complete channel-reset
-control workflow is not implemented by this repository's channel-310 profile.
-The host must detect the control indication using a decoder validated against
-the current CME schema and apply the current CME procedure before declaring any
-book ready.
+must be synchronized through recovery. The repository decodes this indication
+and its bounded reset owner closes publication and invalidates all registered
+MBP books for the target application. The host still selects and runs the
+current CME recovery service before supplying the validated replacement baseline.
 
 The Channel Reset guide and later notices have differed on daily-statistic
 handling as CME market recovery behavior evolves. CME's August 2026 notice says
@@ -366,10 +381,10 @@ with working orders or trades during the current session. Follow the latest
 notice, the affected-channel/timeline list, and current CME instructions for
 the deployed environment rather than copying an older reset recipe.
 
-Until channel-reset parsing and recovery have been verified end to end for the
-exact channel, an observed reset indication must close readiness and be handled
-by a host integration that has passed applicable CME certification scenarios.
-Do not treat ordinary packet-gap tests as evidence of channel-reset support.
+An observed reset indication must use `on_channel_reset_packet`; route it through
+ordinary incrementals only after a complete newer baseline has been accepted.
+The adapter-level transition is covered locally, but provider certification and
+production packet evidence remain external evidence requirements.
 
 ## Monitoring and Incident Response
 
@@ -421,13 +436,15 @@ book that is stale, sequence-gapped, schema-incompatible, or awaiting recovery.
 
 ### Response: channel reset indication
 
-1. Close readiness for every affected channel-310 book.
-2. Do not apply subsequent messages as ordinary incrementals unless the
-   profile-specific reset workflow explicitly permits it.
+1. Pass the reset datagram to `on_channel_reset_packet` for the configured owner.
+2. Keep the aggregate gate closed; the owner empties MBP books and discards old
+   epoch packet retention for a matching reset.
 3. Preserve the last daily-statistic values and follow the newest applicable
    CME notice and Channel Reset guide; do not blindly zero statistics.
 4. Rebuild/reconcile with the CME-prescribed service, validate all packet and
-   instrument boundaries, and retain the resulting evidence.
+   instrument boundaries for every registered instrument, then call
+   `reset_from_live` with a strictly newer generation and boundary beyond the
+   reset packet.
 
 ## CME Certification and Evidence
 

@@ -1,8 +1,9 @@
 //! Owned bounded CME packets and atomic multi-instrument recovery application.
 
 use crate::{
-    CmeMdpChannelAdmission, CmeMdpChannelError, CmeMdpChannelSequencer, CmeMdpFeed, CmeMdpMbpLevel,
-    CmeMdpMbpRecoverySession, CmeMdpMbpRecoverySnapshot, CmeMdpUdpPacket,
+    decode_cme_mdp_channel_reset, CmeMdpChannelAdmission, CmeMdpChannelError,
+    CmeMdpChannelSequencer, CmeMdpFeed, CmeMdpMbpLevel, CmeMdpMbpRecoverySession,
+    CmeMdpMbpRecoverySnapshot, CmeMdpUdpPacket,
 };
 use std::{fmt, sync::Arc};
 
@@ -39,6 +40,7 @@ pub struct CmeMdpBufferedRecovery<const CAPACITY: usize> {
     scratch: Vec<CmeMdpMbpRecoverySession<CAPACITY>>,
     progress: Vec<Progress>,
     store: PacketStore,
+    channel_reset_sequence: Option<u32>,
 }
 
 impl<const CAPACITY: usize> fmt::Debug for CmeMdpBufferedRecovery<CAPACITY> {
@@ -134,6 +136,7 @@ impl<const CAPACITY: usize> CmeMdpBufferedRecovery<CAPACITY> {
             scratch,
             progress,
             store: PacketStore::new(limits)?,
+            channel_reset_sequence: None,
         })
     }
 
@@ -176,6 +179,10 @@ impl<const CAPACITY: usize> CmeMdpBufferedRecovery<CAPACITY> {
     pub fn retained_packet(&self, index: usize) -> Option<CmeMdpRetainedPacket<'_>> {
         self.store.view(index)
     }
+    /// Returns the most recent reset packet that the current baseline must cover.
+    pub const fn channel_reset_sequence(&self) -> Option<u32> {
+        self.channel_reset_sequence
+    }
 
     fn stage_current(&mut self) {
         self.scratch.clear();
@@ -206,6 +213,89 @@ impl<const CAPACITY: usize> CmeMdpBufferedRecovery<CAPACITY> {
                 Ok(())
             }
         }
+    }
+
+    /// Decodes and applies a one-message channel-reset datagram atomically.
+    ///
+    /// A reset for this owner's channel immediately closes aggregate readiness,
+    /// empties every registered MBP book, discards packets from the invalidated
+    /// epoch, and records the packet boundary that a replacement baseline must
+    /// cover. The host still obtains and validates current CME recovery data;
+    /// [`Self::reset_from_live`] reopens only after that complete live baseline
+    /// is supplied. Daily statistics are not owned or cleared here.
+    ///
+    /// Reset datagrams must contain exactly one schema-13 template-4 message.
+    /// A malformed frame or failed candidate transition leaves published books,
+    /// channel admission, and retained data unchanged.
+    ///
+    /// # Errors
+    /// Rejects oversized/malformed datagrams, another template, a multi-message
+    /// reset packet, invalid feed sequencing, a failed recovery transition, or
+    /// an owner already in a terminal failed phase.
+    pub fn on_channel_reset_packet(
+        &mut self,
+        source: CmeMdpFeed,
+        bytes: &[u8],
+    ) -> Result<CmeMdpBufferedChannelResetOutcome, CmeMdpBufferedError> {
+        if matches!(self.phase, CmeMdpBufferedState::Failed(_)) {
+            return Err(CmeMdpBufferedError::InvalidPhase);
+        }
+        if bytes.len() > self.limits.packet_bytes() {
+            return Err(CmeMdpBufferedError::PacketTooLarge);
+        }
+
+        let packet = CmeMdpUdpPacket::decode(bytes)?;
+        crate::cme_channel::validate_wire_packet(packet)?;
+        let mut messages = packet.wire_messages();
+        let message = messages
+            .next()
+            .ok_or(CmeMdpBufferedError::ProtocolRejected("empty reset packet"))??;
+        if messages.next().is_some() {
+            return Err(CmeMdpBufferedError::ProtocolRejected(
+                "reset packet must contain one message",
+            ));
+        }
+        let reset = decode_cme_mdp_channel_reset(message)?;
+        let mut channel = self.channel;
+        let admission = channel.admit_packet(source, packet)?;
+        let sequence = packet.sequence();
+        if matches!(admission, CmeMdpChannelAdmission::Duplicate { .. }) {
+            return Ok(CmeMdpBufferedChannelResetOutcome::Duplicate(sequence));
+        }
+
+        let affects_owner = reset
+            .application_ids()
+            .any(|id| i32::from(id) == i32::from(self.channel_id));
+        if !affects_owner {
+            match admission {
+                CmeMdpChannelAdmission::First { .. } | CmeMdpChannelAdmission::Applied { .. } => {
+                    self.channel = channel;
+                    return Ok(CmeMdpBufferedChannelResetOutcome::NotAffected(sequence));
+                }
+                CmeMdpChannelAdmission::Gap { .. }
+                | CmeMdpChannelAdmission::AwaitingRecovery { .. } => {
+                    self.begin_recovery()?;
+                    self.channel = channel;
+                    return Ok(CmeMdpBufferedChannelResetOutcome::GapRecoveryStarted(
+                        sequence,
+                    ));
+                }
+                CmeMdpChannelAdmission::Duplicate { .. } => {
+                    unreachable!("duplicate returned above")
+                }
+            }
+        }
+
+        self.stage_current();
+        for session in &mut self.scratch {
+            session.invalidate_for_channel_reset()?;
+        }
+        self.sessions.copy_from_slice(&self.scratch);
+        self.channel = channel;
+        self.phase = CmeMdpBufferedState::Capturing;
+        self.store.clear();
+        self.channel_reset_sequence = Some(sequence);
+        Ok(CmeMdpBufferedChannelResetOutcome::ResetStarted(sequence))
     }
 
     fn retain(
@@ -268,6 +358,12 @@ impl<const CAPACITY: usize> CmeMdpBufferedRecovery<CAPACITY> {
         let packet = CmeMdpUdpPacket::decode(bytes)?;
         if self.phase == CmeMdpBufferedState::Capturing {
             crate::cme_channel::validate_wire_packet(packet)?;
+            if self
+                .channel_reset_sequence
+                .is_some_and(|reset| packet.sequence() <= reset)
+            {
+                return Ok(CmeMdpBufferedAdmission::Duplicate(packet.sequence()));
+            }
             if packet.sequence() <= self.committed_packet_sequence() {
                 return Ok(CmeMdpBufferedAdmission::Duplicate(packet.sequence()));
             }
@@ -373,9 +469,27 @@ impl<const CAPACITY: usize> CmeMdpBufferedRecovery<CAPACITY> {
                 "generation or instrument count",
             ));
         }
+        if self
+            .channel_reset_sequence
+            .is_some_and(|reset| through_packet <= reset)
+        {
+            return Err(CmeMdpBufferedError::InvalidConfiguration(
+                "live baseline does not advance beyond CME channel reset",
+            ));
+        }
         self.scratch.clear();
         self.scratch.extend_from_slice(initial);
         validate_initial(&mut self.scratch, through_packet)?;
+        if self.channel_reset_sequence.is_some()
+            && (self.scratch.len() != self.sessions.len()
+                || self
+                    .scratch
+                    .iter()
+                    .zip(&self.sessions)
+                    .any(|(candidate, current)| candidate.security_id() != current.security_id()))
+        {
+            return Err(CmeMdpBufferedError::IncompleteSnapshots);
+        }
         let context = Arc::new(());
         self.sessions.clear();
         self.sessions.extend_from_slice(&self.scratch);
@@ -386,6 +500,7 @@ impl<const CAPACITY: usize> CmeMdpBufferedRecovery<CAPACITY> {
         self.generation = generation;
         self.context = context;
         self.phase = CmeMdpBufferedState::Live;
+        self.channel_reset_sequence = None;
         Ok(())
     }
 }

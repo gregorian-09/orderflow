@@ -7,9 +7,10 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Added
 
-- Added a bounded decoder for CME core schema-13 channel-reset template 4. It
-  validates reset framing and exposes affected application IDs without
-  allocation; hosts still own book invalidation and recovery orchestration.
+- Added a bounded CME schema-13 channel-reset workflow. A matching reset closes
+  readiness, empties registered MBP books, discards the invalidated packet epoch,
+  and requires a newer complete per-instrument baseline beyond the reset packet
+  before reopening. Hosts still own provider connectivity and recovery data.
 
 - Added a bounded CME channel-310 schema-13 template-54 futures definition
   decoder. It validates the SBE identity, parses add/modify/delete actions, and

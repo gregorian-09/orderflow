@@ -1,11 +1,12 @@
 //! Wire-to-book bounded retention, multi-instrument snapshots and atomic replay.
 
 use of_adapters::{
-    CmeMdpBufferedAdmission as Admission, CmeMdpBufferedError as Error,
-    CmeMdpBufferedRecovery as Owner, CmeMdpBufferedReplay as Replay, CmeMdpBufferedState as State,
-    CmeMdpChannelSequencer, CmeMdpFeed as Feed, CmeMdpMbpLevel as Level,
-    CmeMdpMbpRecoverySession as Session, CmeMdpMbpRecoverySnapshot as Snapshot,
-    CmeMdpRetentionFailure as Failure, CmeMdpRetentionLimits as Limits,
+    CmeMdpBufferedAdmission as Admission, CmeMdpBufferedChannelResetOutcome as ResetOutcome,
+    CmeMdpBufferedError as Error, CmeMdpBufferedRecovery as Owner, CmeMdpBufferedReplay as Replay,
+    CmeMdpBufferedState as State, CmeMdpChannelSequencer, CmeMdpFeed as Feed,
+    CmeMdpMbpLevel as Level, CmeMdpMbpRecoverySession as Session,
+    CmeMdpMbpRecoverySnapshot as Snapshot, CmeMdpRetentionFailure as Failure,
+    CmeMdpRetentionLimits as Limits,
 };
 #[path = "../../support/cme.rs"]
 mod wire;
@@ -20,6 +21,40 @@ fn baseline() -> [Session<4>; 2] {
 }
 fn limits() -> Limits {
     Limits::new(8, 4096, 1024, 2).unwrap()
+}
+fn channel_reset_packet(sequence: u32, applications: &[i16]) -> Vec<u8> {
+    let mut message = vec![0, 0];
+    for field in [9_u16, 4, 1, 13] {
+        message.extend_from_slice(&field.to_le_bytes());
+    }
+    message.extend_from_slice(&(u64::from(sequence) * 100).to_le_bytes());
+    message.push(0);
+    message.extend_from_slice(&2_u16.to_le_bytes());
+    message.push(u8::try_from(applications.len()).unwrap());
+    for application in applications {
+        message.extend_from_slice(&application.to_le_bytes());
+    }
+    let size = u16::try_from(message.len()).unwrap();
+    message[..2].copy_from_slice(&size.to_le_bytes());
+    packet(sequence, &[message])
+}
+fn seed_packet(sequence: u32) -> Vec<u8> {
+    packet(
+        sequence,
+        &[message(
+            u64::from(sequence) * 100,
+            &[
+                Row {
+                    action: 0,
+                    ..row(7, sequence, 3)
+                },
+                Row {
+                    action: 0,
+                    ..row(9, sequence + 10, 4)
+                },
+            ],
+        )],
+    )
 }
 fn owner() -> Owner<4> {
     Owner::new(310, 1, 10, &baseline(), limits()).unwrap()
@@ -142,6 +177,116 @@ fn live_multi_instrument_application_is_atomic_and_keeps_quiet_channel_progress(
         Admission::Duplicate(11)
     );
     assert_eq!(published(&owner), before);
+}
+
+#[test]
+fn channel_reset_invalidates_books_and_requires_a_newer_complete_baseline() {
+    let mut owner = owner();
+    owner
+        .on_packet_with(Feed::A, &seed_packet(11), decode)
+        .unwrap();
+    assert!(!owner.sessions()[0].book().is_empty());
+    assert!(!owner.sessions()[1].book().is_empty());
+
+    let reset = channel_reset_packet(12, &[310]);
+    assert_eq!(
+        owner.on_channel_reset_packet(Feed::B, &reset).unwrap(),
+        ResetOutcome::ResetStarted(12)
+    );
+    assert_eq!(
+        owner.on_channel_reset_packet(Feed::A, &reset).unwrap(),
+        ResetOutcome::Duplicate(12)
+    );
+    assert_eq!(owner.state(), State::Capturing);
+    assert_eq!(owner.channel_reset_sequence(), Some(12));
+    assert_eq!(owner.retained_packets(), 0);
+    assert!(owner
+        .sessions()
+        .iter()
+        .all(|session| !session.is_ready() && session.book().is_empty()));
+
+    let stale_epoch = update(12);
+    assert_eq!(
+        owner.on_packet_with(Feed::A, &stale_epoch, decode).unwrap(),
+        Admission::Duplicate(12)
+    );
+    let post_reset = update(13);
+    assert_eq!(
+        owner.on_packet_with(Feed::A, &post_reset, decode).unwrap(),
+        Admission::Retained(13)
+    );
+    let before = published(&owner);
+    assert!(owner.reset_from_live(2, 11, &baseline()).is_err());
+    assert_eq!(published(&owner), before);
+    assert!(owner.reset_from_live(2, 12, &baseline()).is_err());
+    assert!(owner.reset_from_live(2, 13, &baseline()[..1]).is_err());
+    assert_eq!(published(&owner), before);
+    assert_eq!(owner.channel_reset_sequence(), Some(12));
+
+    let mut recovered_first = Session::new(7, 2).unwrap();
+    let mut recovered_second = Session::new(9, 2).unwrap();
+    recovered_first.mark_live(13, 1, 2_000).unwrap();
+    recovered_second.mark_live(13, 1, 2_000).unwrap();
+    owner
+        .reset_from_live(2, 13, &[recovered_first, recovered_second])
+        .unwrap();
+    assert_eq!(owner.state(), State::Live);
+    assert_eq!(owner.generation(), 2);
+    assert_eq!(owner.committed_packet_sequence(), 13);
+    assert_eq!(owner.channel_reset_sequence(), None);
+    assert_eq!(owner.retained_packets(), 0);
+}
+
+#[test]
+fn channel_reset_itself_closes_books_when_its_packet_follows_a_gap() {
+    let mut owner = owner();
+    owner
+        .on_packet_with(Feed::A, &seed_packet(11), decode)
+        .unwrap();
+    let reset = channel_reset_packet(13, &[310]);
+    assert_eq!(
+        owner.on_channel_reset_packet(Feed::B, &reset).unwrap(),
+        ResetOutcome::ResetStarted(13)
+    );
+    assert_eq!(owner.state(), State::Capturing);
+    assert_eq!(owner.channel_reset_sequence(), Some(13));
+    assert!(owner
+        .sessions()
+        .iter()
+        .all(|session| !session.is_ready() && session.book().is_empty()));
+}
+
+#[test]
+fn reset_for_another_application_preserves_books_and_advances_channel() {
+    let mut owner = owner();
+    owner
+        .on_packet_with(Feed::A, &seed_packet(11), decode)
+        .unwrap();
+    let before_books = owner.sessions().to_vec();
+    assert_eq!(
+        owner
+            .on_channel_reset_packet(Feed::B, &channel_reset_packet(12, &[320]))
+            .unwrap(),
+        ResetOutcome::NotAffected(12)
+    );
+    assert_eq!(owner.state(), State::Live);
+    assert_eq!(owner.sessions(), before_books);
+    assert_eq!(owner.committed_packet_sequence(), 12);
+}
+
+#[test]
+fn channel_reset_parse_failure_preserves_the_published_owner() {
+    let mut owner = owner();
+    owner
+        .on_packet_with(Feed::A, &seed_packet(11), decode)
+        .unwrap();
+    let before = published(&owner);
+    let wrong_template = packet(12, &[message(1, &[])]);
+    assert!(owner
+        .on_channel_reset_packet(Feed::B, &wrong_template)
+        .is_err());
+    assert_eq!(published(&owner), before);
+    assert_eq!(owner.channel_reset_sequence(), None);
 }
 
 #[test]

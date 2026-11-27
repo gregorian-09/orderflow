@@ -176,6 +176,21 @@ impl<const CAPACITY: usize> CmeMdpMbpRecoverySession<CAPACITY> {
         self.recovery.mark_recovery_required().map_err(Into::into)
     }
 
+    /// Closes this session and empties its MBP book for a CME channel reset.
+    ///
+    /// The recovery state changes before the infallible book clear, so a
+    /// rejected transition leaves both owners unchanged. Daily statistics are
+    /// outside this MBP session and must follow the current CME recovery rules.
+    pub(crate) fn invalidate_for_channel_reset(
+        &mut self,
+    ) -> Result<(), CmeMdpMbpRecoverySessionError> {
+        let mut candidate = *self;
+        candidate.mark_recovery_required()?;
+        candidate.book.reset();
+        *self = candidate;
+        Ok(())
+    }
+
     /// Records validated channel progress without changing this instrument's book,
     /// `RptSeq`, event time or readiness. Quiet instruments can thereby reach a
     /// snapshot's channel boundary even when only other instruments updated.

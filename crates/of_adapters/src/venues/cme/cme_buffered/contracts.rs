@@ -1,9 +1,9 @@
 //! Bounded retention, recovery and application contracts.
 
 use crate::{
-    CmeMdpChannelError, CmeMdpDecodeError, CmeMdpFeed, CmeMdpMbpBookError, CmeMdpMbpDecodeError,
-    CmeMdpMbpEntryError, CmeMdpMbpLevel, CmeMdpMbpRecoverySessionError, CmeMdpMbpRecoverySnapshot,
-    CmeMdpUdpPacket,
+    CmeMdpChannelError, CmeMdpChannelResetDecodeError, CmeMdpDecodeError, CmeMdpFeed,
+    CmeMdpMbpBookError, CmeMdpMbpDecodeError, CmeMdpMbpEntryError, CmeMdpMbpLevel,
+    CmeMdpMbpRecoverySessionError, CmeMdpMbpRecoverySnapshot, CmeMdpUdpPacket,
 };
 use std::{fmt, sync::Arc};
 
@@ -94,6 +94,20 @@ pub enum CmeMdpBufferedAdmission {
     Duplicate(u32),
     /// Integrity/capacity failure closed the owner without dropping retained bytes.
     Failed(CmeMdpRetentionFailure),
+}
+
+/// Result of applying one profile-validated CME channel-reset packet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CmeMdpBufferedChannelResetOutcome {
+    /// The reset covers this owner; all books are empty and publication is closed.
+    ResetStarted(u32),
+    /// The reset targets another application ID; normal channel sequencing advanced.
+    NotAffected(u32),
+    /// The packet was already represented by an admitted copy.
+    Duplicate(u32),
+    /// An unrelated reset packet exposed a gap and ordinary recovery began.
+    GapRecoveryStarted(u32),
 }
 
 /// Outcome of one checked decoded entry inside a packet transaction.
@@ -227,6 +241,8 @@ pub enum CmeMdpBufferedError {
     ProtocolRejected(&'static str),
     /// Packet or embedded SBE framing failed validation.
     Decode(CmeMdpDecodeError),
+    /// The channel-reset template or its application group was invalid.
+    ChannelResetDecode(CmeMdpChannelResetDecodeError),
     /// Channel admission rejected a finite sequence boundary.
     Channel(CmeMdpChannelError),
     /// The pinned MBP decoder rejected a message.
@@ -281,6 +297,9 @@ impl fmt::Display for CmeMdpBufferedError {
                 write!(f, "CME application decoder rejected packet: {reason}")
             }
             Self::Decode(error) => write!(f, "CME retained packet decode failed: {error}"),
+            Self::ChannelResetDecode(error) => {
+                write!(f, "CME channel reset rejected: {error}")
+            }
             Self::Channel(error) => write!(f, "CME retained channel rejected packet: {error}"),
             Self::MbpDecode(error) => write!(f, "CME retained MBP decode failed: {error}"),
             Self::Entry(error) => write!(f, "CME retained entry rejected: {error}"),
@@ -293,6 +312,7 @@ impl std::error::Error for CmeMdpBufferedError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Decode(e) => Some(e),
+            Self::ChannelResetDecode(e) => Some(e),
             Self::Channel(e) => Some(e),
             Self::MbpDecode(e) => Some(e),
             Self::Entry(e) => Some(e),
@@ -312,6 +332,7 @@ macro_rules! convert {
     };
 }
 convert!(CmeMdpDecodeError, Decode);
+convert!(CmeMdpChannelResetDecodeError, ChannelResetDecode);
 convert!(CmeMdpChannelError, Channel);
 convert!(CmeMdpMbpDecodeError, MbpDecode);
 convert!(CmeMdpMbpEntryError, Entry);
