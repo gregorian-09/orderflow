@@ -190,5 +190,7 @@ OMS journey proves a closed scope rejects without journal/order/output effects
 while a peer order dispatches. Private hostile-frame and generation-exhaustion
 tests guard shape expansion, registration rollback and permanent closure. Native,
 minimal-feature, optimized, Miri and sanitizer checks complement API/docs gates.
-Automatic venue-driven scoped recovery remains R11; checkpoint-aware shutdown is
+The opt-in [Binance recovery driver](binance-runtime-recovery.md) now drives actual
+REST/stream recovery and scoped publication with explicit analytics resets.
+Remaining venue-driven scoped recovery stays R11; checkpoint-aware shutdown is
 R12, and complete performance/fault-matrix evidence remains E07/E08.

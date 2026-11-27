@@ -68,5 +68,12 @@ pub use engine::{
     IsolationSnapshotResetBoundary, IsolationSnapshotResetPlan, IsolationSnapshotResetReport,
 };
 
+/// Owned Binance REST/stream recovery driving and scoped native publication.
+#[cfg(feature = "binance-recovery")]
+pub use engine::{
+    BinanceRecoveryDriver, BinanceRecoveryMetadata, BinanceRecoveryPollReport,
+    BinanceRuntimeRecoveryError,
+};
+
 #[cfg(test)]
 include!("testing/tests.rs");

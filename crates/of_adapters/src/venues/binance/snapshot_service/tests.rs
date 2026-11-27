@@ -1,5 +1,7 @@
 //! Deterministic service state-machine coverage; no socket or HTTP worker starts here.
 use super::*;
+#[path = "testing/strict_trades.rs"]
+mod strict_trades;
 
 fn symbol(name: &str) -> SymbolId {
     SymbolId {
@@ -52,6 +54,70 @@ fn bootstrap(service: &mut BinanceSnapshotAdapter, name: &str) {
     service.advance().unwrap();
     assert!(service.depth_ready(&symbol(name)));
     service.inner.queue.clear();
+}
+
+#[test]
+fn recovery_images_bind_owner_generation_and_exact_current_projected_book() {
+    let mut service = service(16, 16_384);
+    assert!(service.recovery_image(&symbol("BTCUSDT")).is_none());
+    bootstrap(&mut service, "BTCUSDT");
+    let initial = service.recovery_image(&symbol("BTCUSDT")).unwrap();
+    assert!(service.validates_recovery_image(&initial));
+    assert_eq!(initial.book().last_sequence, 12);
+    assert_eq!(
+        initial.generation(),
+        service
+            .snapshot_status(&symbol("BTCUSDT"))
+            .unwrap()
+            .generation()
+    );
+    // A different service can reproduce identical counters/books but not ownership.
+    let mut foreign = self::service(16, 16_384);
+    bootstrap(&mut foreign, "BTCUSDT");
+    assert!(!foreign.validates_recovery_image(&initial));
+    service.process_text(&delta("BTCUSDT", 13, 3), 300).unwrap();
+    // Unpublished candidate work has not changed the accepted image.
+    assert!(service.validates_recovery_image(&initial));
+    service.advance().unwrap();
+    assert!(!service.validates_recovery_image(&initial));
+    let updated = service.recovery_image(&symbol("BTCUSDT")).unwrap();
+    assert_eq!(updated.generation(), initial.generation());
+    service.process_text(&delta("BTCUSDT", 15, 5), 500).unwrap();
+    assert!(!service.validates_recovery_image(&updated));
+    assert!(service.recovery_image(&symbol("BTCUSDT")).is_none());
+    service.accept_snapshot(0, &snapshot(15), 600);
+    service.process_text(&delta("BTCUSDT", 16, 6), 700).unwrap();
+    service.advance().unwrap();
+    let recovered = service.recovery_image(&symbol("BTCUSDT")).unwrap();
+    assert!(recovered.generation() > updated.generation());
+    assert!(!service.validates_recovery_image(&updated));
+    service.cancel();
+    assert!(!service.validates_recovery_image(&recovered));
+}
+
+#[test]
+fn recovery_image_projects_subscription_ranks_without_copying_hidden_levels() {
+    let mut service = service(16, 16_384);
+    service.process_text(&delta("BTCUSDT", 11, 1), 100).unwrap();
+    service.accept_snapshot(
+        0,
+        r#"{"lastUpdateId":11,"bids":[["99","1"],["98","1"]],"asks":[["101","1"],["102","1"]]}"#,
+        150,
+    );
+    service.process_text(&delta("BTCUSDT", 12, 2), 200).unwrap();
+    service.advance().unwrap();
+    assert_eq!(
+        service
+            .depth_snapshot(&symbol("BTCUSDT"))
+            .unwrap()
+            .bids
+            .len(),
+        2
+    );
+    let image = service.recovery_image(&symbol("BTCUSDT")).unwrap();
+    assert_eq!(image.book().bids.len(), 1);
+    assert_eq!(image.book().asks.len(), 1);
+    assert!(service.validates_recovery_image(&image));
 }
 
 #[test]

@@ -19,6 +19,7 @@ all-features = true
 
 [features]
 default = []
+binance-recovery = ["of_adapters/binance"]
 nasdaq-itch = ["of_adapters/nasdaq_itch"]
 tickbar = ["of_core/tickbar"]
 async-supervisor = ["dep:tokio"]
@@ -60,6 +61,7 @@ name = "nasdaq_composition"
 path = "tests/composition/nasdaq_composition.rs"
 
 [dev-dependencies]
+tungstenite.workspace = true
 of_execution = { path = "../of_execution", version = "0.2.0" }
 of_execution_core = { path = "../of_execution_core", version = "0.2.0" }
 
@@ -74,3 +76,7 @@ path = "tests/persistence/runtime_checkpoint.rs"
 [[test]]
 name = "runtime_isolation"
 path = "tests/isolation/runtime_isolation.rs"
+
+[[test]]
+name = "binance_recovery"
+path = "tests/recovery/binance_recovery.rs"

@@ -39,7 +39,7 @@ Coverage states are:
 
 | Surface | Authority | Baseline |
 | --- | --- | ---: |
-| Rust declaration candidates | Cargo package `src/` trees | `5879` |
+| Rust declaration candidates | Cargo package `src/` trees | `5900` |
 | C ABI symbol references | `bindings/api_manifest.toml` | `103` |
 | Python public classes | `bindings/python/orderflow/` | `74` |
 | Python public methods | `bindings/python/orderflow/` | `91` |
@@ -211,7 +211,7 @@ Candidate public declarations: `197`
 
 ## `of_adapters` Source Surface
 
-Candidate public declarations: `1452`
+Candidate public declarations: `1461`
 
 | Source file | Candidate declarations |
 | --- | ---: |
@@ -266,7 +266,9 @@ Candidate public declarations: `1452`
 | `crates/of_adapters/src/venues/binance/mod.rs` | `17` |
 | `crates/of_adapters/src/venues/binance/reconciled/replay.rs` | `5` |
 | `crates/of_adapters/src/venues/binance/reconciled.rs` | `5` |
-| `crates/of_adapters/src/venues/binance/snapshot_service/contracts.rs` | `13` |
+| `crates/of_adapters/src/venues/binance/snapshot_service/contracts.rs` | `14` |
+| `crates/of_adapters/src/venues/binance/snapshot_service/publication.rs` | `7` |
+| `crates/of_adapters/src/venues/binance/snapshot_service/trades.rs` | `1` |
 | `crates/of_adapters/src/venues/binance/snapshot_service/worker.rs` | `4` |
 | `crates/of_adapters/src/venues/binance/snapshot_service.rs` | `13` |
 | `crates/of_adapters/src/venues/cme/cme_buffered/application.rs` | `3` |
@@ -371,7 +373,7 @@ Candidate public declarations: `30`
 
 ## `of_runtime` Source Surface
 
-Candidate public declarations: `353`
+Candidate public declarations: `365`
 
 | Source file | Candidate declarations |
 | --- | ---: |
@@ -382,6 +384,9 @@ Candidate public declarations: `353`
 | `crates/of_runtime/src/engine/engine_poll.rs` | `5` |
 | `crates/of_runtime/src/engine/engine_types.rs` | `11` |
 | `crates/of_runtime/src/engine/subscriptions.rs` | `19` |
+| `crates/of_runtime/src/isolation/binance_recovery/contracts.rs` | `4` |
+| `crates/of_runtime/src/isolation/binance_recovery/mod.rs` | `6` |
+| `crates/of_runtime/src/isolation/binance_recovery/polling.rs` | `2` |
 | `crates/of_runtime/src/isolation/contracts.rs` | `21` |
 | `crates/of_runtime/src/isolation/handles.rs` | `6` |
 | `crates/of_runtime/src/isolation/mod.rs` | `2` |

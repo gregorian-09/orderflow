@@ -1,5 +1,11 @@
 # of_adapters
 
+The opt-in Binance snapshot service exposes immutable `BinanceRecoveryImage`
+values for downstream atomic recovery. Each image binds the actual service owner,
+symbol generation and accepted subscribed book projection; revalidation rejects
+stale/foreign images, source gaps and lost readiness. This is book recovery
+evidence, independently of trade-history recovery and metadata permission.
+
 `of_adapters` defines the provider boundary between venue-specific feeds and the normalized Orderflow runtime.
 It standardizes lifecycle, subscription, polling, and health reporting while keeping provider protocol details isolated.
 

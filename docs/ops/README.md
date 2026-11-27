@@ -6,6 +6,8 @@ Runbooks, deployment settings, and observability dashboards are documented here.
   WAL replay, publication and admission recovery.
 - [Runtime isolation](runtime-isolation.md): source/partition/instrument resource
   reservations, fair draining, independent closure and recovery controls.
+- [Binance runtime recovery](binance-runtime-recovery.md): owned REST/stream
+  recovery, explicit analytics reset and scoped consumer publication.
 
 - [Adapter platform status](adapter-platform-status.md): reconciled capability
   ledger, remaining implementation packages, external maturity gates, and

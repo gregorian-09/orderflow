@@ -7,6 +7,17 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Added
 
+- Added an opt-in owned Binance runtime recovery driver. Actual REST/stream
+  generations close affected instruments before bounded native reconstruction;
+  owner-bound projected book images seed explicitly acknowledged analytics resets.
+  Trusted metadata and permission publish independent per-scope barriers, followed
+  by fresh signal evaluation. Peer scopes continue, while same-generation resource
+  faults stay closed. Nasdaq/CME recovery integration remains R11 work.
+  The driver explicitly enables strict typed trade fields and actual per-symbol
+  IDs: duplicates cannot inflate volume, invalid trades fail their scope and
+  missing trade IDs trigger recovery without restarting an existing deadline.
+  Legacy trade parsing stays unchanged.
+
 - Added explicit scoped book-snapshot recovery with acknowledged trade-history
   reset, fresh native analytics/models and bounded post-snapshot WAL replay.
   Preparation preserves live state; publication retains scope/input fences and

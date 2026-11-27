@@ -18,6 +18,8 @@ pub enum BinanceSnapshotError {
     GenerationExhausted,
     /// Snapshot/depth validation or final publication failed.
     Depth(BinanceDepthError),
+    /// A required canonical trade field, exact scale or provider counter is invalid.
+    InvalidTrade,
     /// A bounded HTTP request failed without exposing request or response content.
     Http(HttpError),
     /// The REST response status is not accepted by this service.
@@ -68,6 +70,7 @@ pub enum BinanceSnapshotState {
 /// Diagnostics without symbols, endpoints, request targets or payload content.
 #[derive(Debug, Clone, Copy)]
 pub struct BinanceSnapshotStatus {
+    pub(super) generation: u64,
     pub(super) state: BinanceSnapshotState,
     pub(super) attempts: u32,
     pub(super) retained: usize,
@@ -75,6 +78,12 @@ pub struct BinanceSnapshotStatus {
     pub(super) last_attempt_error: Option<BinanceSnapshotError>,
 }
 impl BinanceSnapshotStatus {
+    /// Returns the owner's monotonic symbol recovery generation. Reconnect,
+    /// subscription replacement and a depth gap each invalidate older generations.
+    /// This number alone does not identify or authenticate a service owner.
+    pub fn generation(self) -> u64 {
+        self.generation
+    }
     /// Returns the symbol's current lifecycle state.
     pub fn state(self) -> BinanceSnapshotState {
         self.state

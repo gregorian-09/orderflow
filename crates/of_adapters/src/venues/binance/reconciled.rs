@@ -217,12 +217,20 @@ impl BinanceAdapter {
     /// separately. The copy allocates and carries the last accepted sequence
     /// and timestamps even when the update affected no visible output rank.
     pub fn reconciled_depth_snapshot(&self, symbol: &SymbolId) -> Option<BookSnapshot> {
+        self.reconciled_depth_image(symbol, usize::MAX)
+    }
+
+    pub(super) fn reconciled_depth_image(
+        &self,
+        symbol: &SymbolId,
+        depth: usize,
+    ) -> Option<BookSnapshot> {
         let book = self.reconciled_depth.as_ref()?.books.get(symbol)?;
         let levels = |side| {
-            (0..match side {
+            (0..depth.min(match side {
                 Side::Bid => book.bids.len(),
                 Side::Ask => book.asks.len(),
-            })
+            }))
                 .map(|index| {
                     let (price, size) = book.at(side, index).expect("index within retained side");
                     BookLevel {

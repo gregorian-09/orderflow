@@ -6,6 +6,9 @@ use BinanceSnapshotState as State;
 impl BinanceSnapshotAdapter {
     pub(super) fn process_text(&mut self, payload: &str, received: u64) -> Result<(), Error> {
         let Some(delta) = depth::delta(payload, self.policy.payload)? else {
+            if self.strict_trades {
+                return self.process_strict_trade(payload, received);
+            }
             let dropped = self.inner.dropped_events;
             self.inner.process_raw_message(payload, received);
             if self.inner.dropped_events != dropped {
@@ -75,7 +78,7 @@ impl BinanceSnapshotAdapter {
         Ok(())
     }
 
-    fn begin_gap(&mut self, index: usize) -> Result<(), Error> {
+    pub(super) fn begin_gap(&mut self, index: usize) -> Result<(), Error> {
         let old = self.slots[index].id;
         let id = self.next_generation()?;
         let mut replacement = Slot::new(

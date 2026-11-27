@@ -3,7 +3,14 @@ use super::*;
 use of_readiness::ReadinessScope;
 use of_signals::NativeCheckpointSignal;
 use std::{collections::VecDeque, sync::Arc};
+#[cfg(feature = "binance-recovery")]
+mod binance_recovery;
 mod contracts;
+#[cfg(feature = "binance-recovery")]
+pub use binance_recovery::{
+    BinanceRecoveryDriver, BinanceRecoveryMetadata, BinanceRecoveryPollReport,
+    BinanceRuntimeRecoveryError,
+};
 mod handles;
 mod native;
 mod processing;

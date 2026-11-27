@@ -2,7 +2,9 @@
 mod capture;
 mod contracts;
 mod controller;
+mod publication;
 mod recovery;
+mod trades;
 mod worker;
 use super::*;
 use crate::transport::HttpEndpoint;
@@ -10,6 +12,7 @@ pub use contracts::{
     BinanceSnapshotError, BinanceSnapshotPolicy, BinanceSnapshotState, BinanceSnapshotStatus,
 };
 use depth::DepthBook;
+pub use publication::BinanceRecoveryImage;
 
 struct Retained {
     id: u64,
@@ -26,6 +29,7 @@ struct Inbound {
     received: u64,
 }
 struct Slot {
+    last_trade: Option<TradePrint>,
     symbol: SymbolId,
     id: u64,
     state: BinanceSnapshotState,
@@ -42,6 +46,7 @@ struct Slot {
 impl Slot {
     fn new(symbol: SymbolId, id: u64, now: Instant, policy: BinanceSnapshotPolicy) -> Self {
         Self {
+            last_trade: None,
             symbol,
             id,
             state: BinanceSnapshotState::WaitingForStream,
@@ -72,6 +77,8 @@ impl Slot {
 /// authorization and polling cadence. Drop/cancel joins at most one bounded request;
 /// an OS connect can take the remaining request timeout before observing cancellation.
 pub struct BinanceSnapshotAdapter {
+    strict_trades: bool,
+    context: std::sync::Arc<()>,
     inner: BinanceAdapter,
     endpoint: Option<HttpEndpoint>,
     fetch: Option<worker::Fetch>,
@@ -157,6 +164,8 @@ impl BinanceSnapshotAdapter {
             .try_reserve_exact(policy.ingress)
             .map_err(|_| BinanceSnapshotError::Capacity)?;
         Ok(Self {
+            strict_trades: false,
+            context: std::sync::Arc::new(()),
             inner,
             endpoint: Some(endpoint),
             fetch: None,
@@ -176,6 +185,7 @@ impl BinanceSnapshotAdapter {
     pub fn snapshot_status(&self, symbol: &SymbolId) -> Option<BinanceSnapshotStatus> {
         let slot = self.slots.iter().find(|slot| &slot.symbol == symbol)?;
         Some(BinanceSnapshotStatus {
+            generation: slot.id,
             state: slot.state,
             attempts: slot.attempts,
             retained: self

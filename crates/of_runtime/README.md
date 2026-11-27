@@ -28,7 +28,16 @@ For explicitly acknowledged book-only recovery, `prepare_scope_snapshot_reset`
 stages the actual book image with fresh analytics/model observations and bounded
 post-snapshot replay. `commit_scope_snapshot_reset` retains atomic scope/input
 fences and revokes consumer stamps. It reports discarded history and requires
-fresh evidence and a fresh signal. Automatic adapter recovery remains R11 work.
+fresh evidence and a fresh signal. Source-specific orchestration is separate
+from this staging primitive.
+
+With `binance-recovery`, `BinanceRecoveryDriver` owns an already connected and
+subscribed snapshot adapter and drives actual REST/stream recovery into fixed
+scopes. `new_resetting_analytics` explicitly acknowledges unrecovered trade history;
+fresh validated book images reset analytics before independently checked metadata
+and permission publish scoped readiness. Peers continue live processing. A fresh
+trade must then evaluate a new signal. See the repository's
+`docs/ops/binance-runtime-recovery.md` for bounds, lifecycle and remaining R11 work.
 
 ```rust
 use of_adapters::RawEvent;
