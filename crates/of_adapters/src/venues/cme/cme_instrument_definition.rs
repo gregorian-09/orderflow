@@ -110,9 +110,17 @@ pub enum CmeMdpInstrumentDefinitionDecodeError {
     /// The root or one of its repeating groups is structurally invalid.
     Sbe(SbeDecodeError),
     /// A schema-defined repeating group is shorter than its version-13 layout.
-    GroupBlockTooShort { declared: usize, minimum: usize },
+    GroupBlockTooShort {
+        /// Block length carried by the definition group.
+        declared: usize,
+        /// Minimum block length required by the pinned schema.
+        minimum: usize,
+    },
     /// Bytes remain after the complete template 54 group sequence.
-    TrailingBytes { remaining: usize },
+    TrailingBytes {
+        /// Unconsumed bytes after the complete definition group sequence.
+        remaining: usize,
+    },
     /// The message does not carry a supported add, modify, or delete action.
     InvalidAction,
     /// The futures definition does not advertise a positive GBX market depth.

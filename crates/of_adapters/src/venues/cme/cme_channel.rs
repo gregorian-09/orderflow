@@ -359,11 +359,19 @@ pub enum CmeMdpChannelResetDecodeError {
     /// The SBE root or application-ID group is structurally invalid.
     Sbe(SbeDecodeError),
     /// The application-ID entry block is shorter than the schema layout.
-    GroupBlockTooShort { declared: usize, minimum: usize },
+    GroupBlockTooShort {
+        /// Block length carried by the reset group.
+        declared: usize,
+        /// Minimum block length required by the pinned schema.
+        minimum: usize,
+    },
     /// The reset does not identify any affected application IDs.
     MissingApplications,
     /// Bytes remain after the complete channel-reset group.
-    TrailingBytes { remaining: usize },
+    TrailingBytes {
+        /// Unconsumed bytes after the complete application group.
+        remaining: usize,
+    },
 }
 
 impl fmt::Display for CmeMdpChannelResetDecodeError {
