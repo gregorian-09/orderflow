@@ -7,6 +7,14 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Added
 
+- Added consuming owned shutdown tasks with bounded caller waits, cooperative
+  cancellation, total drain budgets and explicit unfinished-work reports. Consumer
+  admission closes before handoff; source/native/cleanup callbacks stay on one
+  worker. A final native checkpoint can use one stopped owned-WAL barrier with
+  matching anchors. Rejected/memory-only WAL input, failed storage, callback panic
+  and late cleanup never become a clean shutdown claim. Existing stop APIs and
+  defaults remain unchanged.
+
 - Added an opt-in owned Nasdaq recovery driver. Continuous source replay retains
   verified native queues/history and work limits; cold bootstrap, explicit restart
   and snapshot-covered gaps reset analytics at the real baseline before replaying

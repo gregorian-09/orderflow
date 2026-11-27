@@ -68,6 +68,13 @@ pub use engine::{
     IsolationSnapshotResetBoundary, IsolationSnapshotResetPlan, IsolationSnapshotResetReport,
 };
 
+/// Owned bounded-wait shutdown and explicit drain/durability diagnostics.
+pub use engine::{
+    RuntimeShutdownFailure, RuntimeShutdownPhase, RuntimeShutdownPolicy, RuntimeShutdownReason,
+    RuntimeShutdownReport, RuntimeShutdownStartError, RuntimeShutdownStartFailure,
+    RuntimeShutdownTask,
+};
+
 /// Owned Binance REST/stream recovery driving and scoped native publication.
 #[cfg(feature = "binance-recovery")]
 pub use engine::{

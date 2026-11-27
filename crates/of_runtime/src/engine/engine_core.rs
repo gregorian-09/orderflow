@@ -9,10 +9,13 @@ mod isolation;
 pub use isolation::*;
 #[path = "../persistence/domain_checkpoint/mod.rs"]
 mod domain_checkpoint;
+#[path = "../lifecycle/shutdown/mod.rs"]
+mod shutdown;
 pub use domain_checkpoint::{
     RuntimeCheckpointLimits, RuntimeRestoreError, RuntimeRestorePlan, RuntimeRestoreReport,
     RuntimeStateCheckpoint, RUNTIME_CHECKPOINT_SCHEMA_VERSION,
 };
+pub use shutdown::*;
 
 #[path = "../config/config_reload.rs"]
 mod config_reload;

@@ -1,5 +1,14 @@
 # of_runtime
 
+`Engine::shutdown_owned` consumes the engine into a task with bounded caller
+waits, cooperative cancellation and explicit drain/durability/resource reports.
+`shutdown_owned_with_checkpoint` adds complete native capture after one actual
+owned-WAL shutdown barrier. The native prefix must already be source-attested
+and the checkpoint store must sync files. Blocked callbacks/OS I/O remain owned
+by the worker and are reported as unfinished; timeout does not pretend to kill
+them. Existing `stop` and `shutdown_gracefully` keep their behavior. See
+[`runtime-shutdown.md`](../../docs/ops/runtime-shutdown.md).
+
 The opt-in `nasdaq-recovery` feature exposes `NasdaqRecoveryDriver<C>`, which
 exclusively owns a connected Nasdaq adapter and its metadata state. Continuous
 retransmission preserves native analytics and queued verified input. Cold start,

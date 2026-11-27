@@ -148,6 +148,17 @@ impl<A: MarketDataAdapter, S: NativeCheckpointSignal> Engine<A, S> {
                 "complete runtime save requires an engine-owned normalized WAL".into(),
             )
         })?;
+        self.save_runtime_state_checkpoint_at_barrier(store, anchor, flushed)
+    }
+
+    // The second caller owns and has joined the WAL worker during shutdown.
+    // Keep this private so public callers cannot manufacture durability proof.
+    pub(in super::super) fn save_runtime_state_checkpoint_at_barrier(
+        &mut self,
+        store: &FileMarketDataCheckpointStore,
+        anchor: MarketDataWalSequence,
+        flushed: bool,
+    ) -> Result<RuntimeCheckpointReport, RuntimeError> {
         let frame = self
             .capture_runtime_state(anchor)
             .map_err(|e| RuntimeError::Config(e.to_string()))?;

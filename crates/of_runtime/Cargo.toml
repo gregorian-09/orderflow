@@ -65,6 +65,10 @@ path = "tests/composition/nasdaq_composition.rs"
 name = "nasdaq_recovery"
 path = "tests/recovery/nasdaq_recovery.rs"
 
+[[test]]
+name = "shutdown_owned"
+path = "tests/lifecycle/shutdown_owned.rs"
+
 [dev-dependencies]
 tungstenite.workspace = true
 of_execution = { path = "../of_execution", version = "0.2.0" }
