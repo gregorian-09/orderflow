@@ -4,6 +4,9 @@ use std::sync::Arc;
 
 #[path = "../state/domain.rs"]
 mod domain;
+#[path = "../isolation/mod.rs"]
+mod isolation;
+pub use isolation::*;
 #[path = "../persistence/domain_checkpoint/mod.rs"]
 mod domain_checkpoint;
 pub use domain_checkpoint::{
@@ -691,24 +694,7 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         trade: TradePrint,
         quality_flags: DataQualityFlags,
     ) -> Result<(), RuntimeError> {
-        self.checkpoint_domain_mutated();
-        if !self.started {
-            return Err(RuntimeError::NotStarted);
-        }
-        let checkpoint_prior = self.checkpoint_begin_event();
-        self.external.enabled = true;
-        self.check_consumer_health();
-        let mut effective_quality =
-            combine_quality_flags(quality_flags, self.external_quality_flags());
-        let seq_flags = self.external_sequence_flags(&trade.symbol, trade.sequence, true);
-        effective_quality = combine_quality_flags(effective_quality, seq_flags);
-        self.external.last_ingest_ns = Some(self.clock.now_ns());
-        let event = RawEvent::Trade(trade);
-        self.domain.last_events = vec![event.clone()];
-        self.process_event(event, effective_quality, true)?;
-        self.update_health_state(effective_quality);
-        self.checkpoint_finish_event(checkpoint_prior, effective_quality);
-        Ok(())
+        self.ingest_external_event(RawEvent::Trade(trade), quality_flags, false)
     }
 
     /// Ingests a single external book event.
@@ -716,6 +702,18 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         &mut self,
         book: BookUpdate,
         quality_flags: DataQualityFlags,
+    ) -> Result<(), RuntimeError> {
+        self.ingest_external_event(RawEvent::Book(book), quality_flags, false)
+    }
+
+    // Shared external admission preserves legacy quality/callback ordering.
+    // Scoped source-validated input records high-water marks without inventing
+    // per-kind continuity for multi-row packets or sparse provider sequences.
+    fn ingest_external_event(
+        &mut self,
+        event: RawEvent,
+        quality_flags: DataQualityFlags,
+        source_validated: bool,
     ) -> Result<(), RuntimeError> {
         self.checkpoint_domain_mutated();
         if !self.started {
@@ -726,10 +724,24 @@ impl<A: MarketDataAdapter, S: SignalModule> Engine<A, S> {
         self.check_consumer_health();
         let mut effective_quality =
             combine_quality_flags(quality_flags, self.external_quality_flags());
-        let seq_flags = self.external_sequence_flags(&book.symbol, book.sequence, false);
+        let (symbol, sequence, is_trade) = match &event {
+            RawEvent::Book(book) => (&book.symbol, book.sequence, false),
+            RawEvent::Trade(trade) => (&trade.symbol, trade.sequence, true),
+        };
+        let seq_flags = if source_validated {
+            let cache = if is_trade {
+                &mut self.external.trade_seq
+            } else {
+                &mut self.external.book_seq
+            };
+            let prior = cache.entry(symbol.clone()).or_insert(0);
+            *prior = (*prior).max(sequence);
+            DataQualityFlags::NONE
+        } else {
+            self.external_sequence_flags(symbol, sequence, is_trade)
+        };
         effective_quality = combine_quality_flags(effective_quality, seq_flags);
         self.external.last_ingest_ns = Some(self.clock.now_ns());
-        let event = RawEvent::Book(book);
         self.domain.last_events = vec![event.clone()];
         self.process_event(event, effective_quality, true)?;
         self.update_health_state(effective_quality);

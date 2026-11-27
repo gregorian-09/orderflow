@@ -190,6 +190,18 @@ impl<A: MarketDataAdapter, S: NativeCheckpointSignal> Engine<A, S> {
         records: &[MarketDataWalRecord],
         target: MarketDataWalSequence,
     ) -> Result<RuntimeRestorePlan<S>, RuntimeRestoreError> {
+        self.prepare_runtime_restore_checked(checkpoint, records, target, |_| Ok(()))
+    }
+
+    // Immutable scoped hosts validate native effective settings before replay,
+    // because a saved owner's configuration can differ from global settings.
+    pub(in super::super) fn prepare_runtime_restore_checked(
+        &self,
+        checkpoint: &RuntimeStateCheckpoint,
+        records: &[MarketDataWalRecord],
+        target: MarketDataWalSequence,
+        check_domain: impl Fn(&DomainState<S>) -> Result<(), RuntimeRestoreError>,
+    ) -> Result<RuntimeRestorePlan<S>, RuntimeRestoreError> {
         let control = self
             .checkpoint_control
             .as_ref()
@@ -244,6 +256,7 @@ impl<A: MarketDataAdapter, S: NativeCheckpointSignal> Engine<A, S> {
         }
         catch_unwind(AssertUnwindSafe(|| {
             let mut candidate = self.decode_checkpoint(checkpoint)?;
+            check_domain(&candidate.domain)?;
             preflight_replay(&candidate, records, control.limits)?;
             let checkpoint_events = candidate.domain.processed_events;
             let mut applied = 0usize;
@@ -297,9 +310,10 @@ impl<A: MarketDataAdapter, S: NativeCheckpointSignal> Engine<A, S> {
                 applied += 1;
             }
             validate_candidate(&candidate)?;
+            check_domain(&candidate.domain)?;
             // Final capture enforces aggregate native retention/storage budgets
             // after replay without changing live state or draining tickbar output.
-            validate_encoded_candidate(&candidate, control.limits)?;
+            let accounted_heap = validate_encoded_candidate(&candidate, control.limits)?;
             Ok(RuntimeRestorePlan {
                 domain: candidate.domain,
                 trade_seq: candidate.external.trade_seq,
@@ -312,6 +326,7 @@ impl<A: MarketDataAdapter, S: NativeCheckpointSignal> Engine<A, S> {
                 replayed_events: applied,
                 validated_wal_records: records.len(),
                 checkpoint_events,
+                accounted_heap,
             })
         }))
         .map_err(|_| RuntimeRestoreError::CandidatePanic)?

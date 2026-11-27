@@ -4,6 +4,8 @@ Runbooks, deployment settings, and observability dashboards are documented here.
 
 - [Runtime checkpoints](runtime-checkpoints.md): bounded native reconstruction,
   WAL replay, publication and admission recovery.
+- [Runtime isolation](runtime-isolation.md): source/partition/instrument resource
+  reservations, fair draining, independent closure and recovery controls.
 
 - [Adapter platform status](adapter-platform-status.md): reconciled capability
   ledger, remaining implementation packages, external maturity gates, and

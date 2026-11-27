@@ -455,6 +455,10 @@ rows and accounted heap/scratch bytes; window configuration shares the row cap.
 Shared budgets cover multiple owners and conservatively include temporary decode
 storage and vector growth, excluding allocator bookkeeping and caller input
 frames. Defaults permit 16 MiB encoded, 1,048,576 rows and 64 MiB accounted heap.
+`AnalyticsOwnerCheckpoint::same_owner_configuration` compares effective settings
+without allocation or mutation, ignoring observations/history and comparing
+floating parameters by bits. Immutable hosts can reject saved configuration drift;
+the existing standalone restore still replaces configuration from saved state.
 Allocation reservations are fallible. The byte trait uses these defaults; typed
 methods allow explicit limits. Frames supply no checksum, authentication, runtime
 identity, WAL anchor or readiness evidence.

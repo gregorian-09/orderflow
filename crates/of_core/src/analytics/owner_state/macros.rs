@@ -16,7 +16,7 @@ macro_rules! field_codec {
 pub(crate) use field_codec;
 
 macro_rules! owner_codec {
-    ($type:ident, $kind:ident, { $($field:ident : $field_type:ty),+ $(,)? }, $validate:expr, $prepare:expr) => {
+    ($type:ident, $kind:ident, { $($field:ident : $field_type:ty => $role:ident),+ $(,)? }, $validate:expr, $prepare:expr) => {
         $crate::owner_state::field_codec!($type { $($field: $field_type),+ });
         impl $crate::owner_state::Owner for $type {
             const KIND: $crate::AnalyticsOwnerKind = $crate::AnalyticsOwnerKind::$kind;
@@ -26,6 +26,10 @@ macro_rules! owner_codec {
         impl $crate::owner_state::sealed::Sealed for $type {}
         impl $crate::AnalyticsOwnerCheckpoint for $type {
             const OWNER_KIND: $crate::AnalyticsOwnerKind = $crate::AnalyticsOwnerKind::$kind;
+            fn same_owner_configuration(&self, configured: &Self) -> bool {
+                let _ = configured;
+                true $(&& $crate::owner_state::macros::configuration_field_eq!(self, configured, $field, $role))+
+            }
             fn capture_owner_state(&self, limits: $crate::AnalyticsOwnerStateLimits) -> Result<$crate::AnalyticsOwnerState, $crate::AnalyticsOwnerStateError> { $crate::owner_state::capture(self, limits) }
             fn from_owner_state_with_budget(state: &$crate::AnalyticsOwnerState, budget: &mut $crate::AnalyticsOwnerStateBudget) -> Result<Self, $crate::AnalyticsOwnerStateError> { $crate::owner_state::reconstruct(state, budget) }
         }
@@ -36,3 +40,18 @@ macro_rules! owner_codec {
     };
 }
 pub(crate) use owner_codec;
+
+// Every schema field has an explicit role. Adding a native field requires a
+// deliberate state/configuration decision as well as the existing wire review.
+macro_rules! configuration_field_eq {
+    ($value:expr, $configured:expr, $field:ident, state) => {
+        true
+    };
+    ($value:expr, $configured:expr, $field:ident, configuration) => {
+        $crate::owner_state::configuration::ConfigurationField::same_configuration(
+            &$value.$field,
+            &$configured.$field,
+        )
+    };
+}
+pub(crate) use configuration_field_eq;

@@ -13,6 +13,70 @@ It wires adapter events into book state and analytics, applies quality-aware sig
 6. Gate risk-sensitive output using [`DataQualityFlags`](of_core::DataQualityFlags).
 7. Optionally persist event streams via `of_persist`.
 
+## Scoped runtime resource isolation
+
+`IsolatedRuntime` consumes explicitly source/partition-bound normalized input
+below a shared adapter. Register sources, partitions and instruments, then call
+`start` to freeze topology. Parent `IsolationBudget` values reserve each child's
+complete compact queue, native-state allowance and per-drain work quota. A hot
+instrument cannot borrow an idle peer's reservation. Each instrument owns its
+own native analytics and one of the six sealed native signal models.
+Strict per-kind sequence checks remain the default. Explicit `SourceValidated`
+policy supports multi-row packet sequences and sparse counters when the pinned
+adapter/service owner already validates actual wire/session continuity.
+
+```rust
+use of_adapters::RawEvent;
+use of_core::{DataQualityFlags, Side, SymbolId, TradePrint};
+use of_runtime::{IsolatedRuntime, IsolationScopeLimits, ManualRuntimeClock};
+use of_runtime::readiness::{ReadinessAuthority, ReadinessScopeDefinition};
+use of_signals::DeltaMomentumSignal;
+
+let limits = IsolationScopeLimits::new(64, 512, 512, 64, 100_000)?;
+let budget = limits.reservation();
+let mut runtime = IsolatedRuntime::new(1, 1, budget, ManualRuntimeClock::new(0))?;
+let source = runtime.add_source("feed", budget)?;
+let partition = runtime.add_partition(&source, "p", budget)?;
+let mut authority = ReadinessAuthority::new(1, || 0)?;
+let gate = authority.add_scope(
+    ReadinessScopeDefinition::new("feed", "p", "TEST", "ABC", "profile-v1")?)?;
+// Stand-in for the host-validated SHA-256 identity of actual pinned owners.
+let scope = runtime.add_scope(&partition, gate, DeltaMomentumSignal::new(100), limits, [1; 32])?;
+runtime.start()?;
+runtime.enqueue_partition(&partition, &RawEvent::Trade(TradePrint {
+    symbol: SymbolId { venue: "TEST".into(), symbol: "ABC".into() },
+    price: 100, size: 2, aggressor_side: Side::Ask,
+    sequence: 1, ts_exchange_ns: 1, ts_recv_ns: 2,
+}), DataQualityFlags::NONE)?;
+assert_eq!(runtime.drain(1)?.applied, 1);
+assert_eq!(runtime.analytics_snapshot(&scope)?.unwrap().buy_volume, 2);
+// Processing data never substitutes for fresh metadata/recovery/permission evidence.
+assert!(runtime.signal_snapshot(&scope).is_err());
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Overflow, invalid quality, exhausted epoch work and native failures close only
+their identified instrument. Parent closure explicitly closes its descendants;
+parent reopening cannot reopen them. Complete checkpoint recovery must cover
+all offered native sequence watermarks, including discarded records. Input
+observed during staging makes a plan stale. Recovery publication revokes cached
+stamps; fresh exact-scope evidence and a fresh signal are required for orders.
+
+Queues retain fixed-size scalar records rather than event strings. Book/profile
+growth and tracker windows have explicit leaf bounds; tickbar gap advancement is
+limited to 64 windows per live event. The 256 MiB logical native reservation per
+instrument is conservative accounting, rather than eagerly allocated memory or
+an RSS limit. Caller-owned input, snapshots, checkpoint frames/plans, allocator
+overhead and transport callbacks require separate host budgets.
+`with_numeric_limits` selects explicit instrument scales without rescaling input.
+Derived deployment identities bind the complete leaf policy, and recovery checks
+each auxiliary owner's effective parameters before replay starts.
+
+See the [scoped resource runbook](https://github.com/gregorian-09/orderflow/blob/main/docs/ops/runtime-isolation.md)
+for numeric input limits, hierarchy sizing, work fairness and recovery controls.
+Legacy `Engine`, adapter polling, public event layouts and C bindings retain their
+existing defaults and signatures.
+
 ## Complete native runtime checkpoints
 
 Enable `Engine::configure_runtime_checkpoints` while stopped, before the first

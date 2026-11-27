@@ -4,45 +4,45 @@ use crate::owner_state::{owner_codec, reserve_window, window};
 
 use crate::{AnalyticsOwnerStateBudget, AnalyticsOwnerStateError, AnalyticsOwnerStateLimits};
 owner_codec!(VolatilityEstimator, VolatilityEstimator, {
-    bars: Vec<(f64, f64, f64, f64)>,
-    max_bars: usize,
+    bars: Vec<(f64, f64, f64, f64)> => state,
+    max_bars: usize => configuration,
 }, validate_volatility_estimator, prepare_volatility_estimator);
 
 owner_codec!(MicrostructureNoise, MicrostructureNoise, {
-    returns: Vec<f64>,
-    max_len: usize,
-    last_price: Option<i64>,
+    returns: Vec<f64> => state,
+    max_len: usize => configuration,
+    last_price: Option<i64> => state,
 }, validate_microstructure_noise, prepare_microstructure_noise);
 
 owner_codec!(HasbrouckVAR, HasbrouckVAR, {
-    returns: Vec<f64>,
-    signed_volumes: Vec<f64>,
-    max_len: usize,
+    returns: Vec<f64> => state,
+    signed_volumes: Vec<f64> => state,
+    max_len: usize => configuration,
 }, validate_hasbrouck_var, prepare_hasbrouck_var);
 
 owner_codec!(AlmgrenChriss, AlmgrenChriss, {
-    price_changes: Vec<f64>,
-    signed_volumes: Vec<f64>,
-    max_len: usize,
+    price_changes: Vec<f64> => state,
+    signed_volumes: Vec<f64> => state,
+    max_len: usize => configuration,
 }, validate_almgren_chriss, prepare_almgren_chriss);
 
 owner_codec!(SpreadDecomposition, SpreadDecomposition, {
-    effective_spreads: Vec<f64>,
-    realised_spreads: Vec<f64>,
-    quoted_spreads: Vec<f64>,
-    max_len: usize,
+    effective_spreads: Vec<f64> => state,
+    realised_spreads: Vec<f64> => state,
+    quoted_spreads: Vec<f64> => state,
+    max_len: usize => configuration,
 }, validate_spread_decomposition, prepare_spread_decomposition);
 
 owner_codec!(ACDModel, ACDModel, {
-    durations: Vec<f64>,
-    max_len: usize,
+    durations: Vec<f64> => state,
+    max_len: usize => configuration,
 }, validate_acd_model, prepare_acd_model);
 
 owner_codec!(RegimeDetector, RegimeDetector, {
-    spreads: Vec<f64>,
-    vols: Vec<f64>,
-    vpins: Vec<f64>,
-    max_len: usize,
+    spreads: Vec<f64> => state,
+    vols: Vec<f64> => state,
+    vpins: Vec<f64> => state,
+    max_len: usize => configuration,
 }, validate_regime_detector, prepare_regime_detector);
 
 fn validate_volatility_estimator(

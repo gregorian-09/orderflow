@@ -1,7 +1,8 @@
 //! Explicit, bounded schema-one archives for auxiliary analytics owners.
 pub(crate) mod codec;
+pub(crate) mod configuration;
 mod contracts;
-mod macros;
+pub(crate) mod macros;
 use crate::StateCheckpoint;
 use codec::{Decoder, Encoder, Field};
 pub use contracts::*;
@@ -187,6 +188,11 @@ pub(crate) mod sealed {
 pub trait AnalyticsOwnerCheckpoint: StateCheckpoint + sealed::Sealed + Sized {
     /// Stable owner kind required by this concrete type.
     const OWNER_KIND: AnalyticsOwnerKind;
+    /// Compares effective configuration while ignoring counters, observations
+    /// and retained history. Floating-point parameters compare by exact bits.
+    /// This allocation-free check does not authenticate either owner or replace
+    /// state validation; immutable hosts can reject saved configuration drift.
+    fn same_owner_configuration(&self, configured: &Self) -> bool;
     /// Captures a deterministic frame without mutating the owner.
     ///
     /// # Errors

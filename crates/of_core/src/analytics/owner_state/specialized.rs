@@ -10,57 +10,57 @@ field_codec!(OptionsTradeSample {
 });
 
 owner_codec!(KineticEnergyTracker, KineticEnergyTracker, {
-    prev_energies: Vec<f64>,
-    max_len: usize,
+    prev_energies: Vec<f64> => state,
+    max_len: usize => configuration,
 }, validate_kinetic_energy_tracker, prepare_kinetic_energy_tracker);
 
 owner_codec!(DarkPoolTracker, DarkPoolTracker, {
-    dark_volumes: Vec<f64>,
-    lit_volumes: Vec<f64>,
-    max_days: usize,
+    dark_volumes: Vec<f64> => state,
+    lit_volumes: Vec<f64> => state,
+    max_days: usize => configuration,
 }, validate_dark_pool_tracker, prepare_dark_pool_tracker);
 
 owner_codec!(OptionsFlowTracker, OptionsFlowTracker, {
-    trades: Vec<OptionsTradeSample>,
-    max_len: usize,
+    trades: Vec<OptionsTradeSample> => state,
+    max_len: usize => configuration,
 }, validate_options_flow_tracker, prepare_options_flow_tracker);
 
 owner_codec!(FuturesTracker, FuturesTracker, {
-    front_prices: Vec<f64>,
-    deferred_prices: Vec<f64>,
-    settle_volumes: Vec<f64>,
-    daily_avg_volumes: Vec<f64>,
-    max_len: usize,
+    front_prices: Vec<f64> => state,
+    deferred_prices: Vec<f64> => state,
+    settle_volumes: Vec<f64> => state,
+    daily_avg_volumes: Vec<f64> => state,
+    max_len: usize => configuration,
 }, validate_futures_tracker, prepare_futures_tracker);
 
 owner_codec!(VolatilitySignature, VolatilitySignature, {
-    returns: Vec<f64>,
-    max_len: usize,
+    returns: Vec<f64> => state,
+    max_len: usize => configuration,
 }, validate_volatility_signature, prepare_volatility_signature);
 
 owner_codec!(AgentTypeDetector, AgentTypeDetector, {
-    trade_sizes_f: Vec<f64>,
-    cancel_rates: Vec<f64>,
-    arrivals: Vec<f64>,
-    max_len: usize,
+    trade_sizes_f: Vec<f64> => state,
+    cancel_rates: Vec<f64> => state,
+    arrivals: Vec<f64> => state,
+    max_len: usize => configuration,
 }, validate_agent_type_detector, prepare_agent_type_detector);
 
 owner_codec!(DarkLitCorrelator, DarkLitCorrelator, {
-    dark_imbalances: Vec<f64>,
-    lit_imbalances: Vec<f64>,
-    max_len: usize,
+    dark_imbalances: Vec<f64> => state,
+    lit_imbalances: Vec<f64> => state,
+    max_len: usize => configuration,
 }, validate_dark_lit_correlator, prepare_dark_lit_correlator);
 
 owner_codec!(InstitutionalFlowTracker, InstitutionalFlowTracker, {
-    large_trades: Vec<(i64, i64)>,
-    total_volume: i64,
-    max_len: usize,
+    large_trades: Vec<(i64, i64)> => state,
+    total_volume: i64 => state,
+    max_len: usize => configuration,
 }, validate_institutional_flow_tracker, prepare_institutional_flow_tracker);
 
 owner_codec!(OIAnalyzer, OIAnalyzer, {
-    oi_values: Vec<f64>,
-    price_values: Vec<f64>,
-    max_len: usize,
+    oi_values: Vec<f64> => state,
+    price_values: Vec<f64> => state,
+    max_len: usize => configuration,
 }, validate_oi_analyzer, prepare_oi_analyzer);
 
 fn validate_institutional(

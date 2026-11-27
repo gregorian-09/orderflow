@@ -116,6 +116,7 @@ pub struct RuntimeRestorePlan<S: NativeCheckpointSignal> {
     replayed_events: usize,
     validated_wal_records: usize,
     checkpoint_events: u64,
+    accounted_heap: usize,
 }
 impl<S: NativeCheckpointSignal> std::fmt::Debug for RuntimeRestorePlan<S> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -126,6 +127,73 @@ impl<S: NativeCheckpointSignal> std::fmt::Debug for RuntimeRestorePlan<S> {
     }
 }
 impl<S: NativeCheckpointSignal> RuntimeRestorePlan<S> {
+    // The scoped source owner already verified protocol continuity. R13's legacy
+    // disabled-sequence policy deliberately does not record caches; rebuild only
+    // this scoped candidate's high-water marks from its fully validated replay,
+    // then revalidate the complete encoded frame and aggregate allocation budget.
+    pub(super) fn advance_validated_scope_sequences(
+        &mut self,
+        symbol: &SymbolId,
+        records: &[MarketDataWalRecord],
+        limits: RuntimeCheckpointLimits,
+    ) -> Result<(), RuntimeRestoreError> {
+        for record in records {
+            let cache = match record.kind {
+                of_persist::MarketDataWalRecordKind::BookUpdate => &mut self.book_seq,
+                of_persist::MarketDataWalRecordKind::TradePrint => &mut self.trade_seq,
+                _ => continue,
+            };
+            if !cache.contains_key(symbol) {
+                cache
+                    .try_reserve(1)
+                    .map_err(|_| RuntimeRestoreError::AllocationFailed)?;
+            }
+            let value = cache.entry(symbol.clone()).or_insert(0);
+            *value = (*value).max(record.event_sequence);
+        }
+        self.accounted_heap = validation::validate_encoded_state(
+            &self.domain,
+            &self.trade_seq,
+            &self.book_seq,
+            self.external_enabled,
+            limits,
+        )?;
+        Ok(())
+    }
+    pub(super) fn validate_isolated_shape(
+        &self,
+        symbol: &SymbolId,
+        book: usize,
+        profile: usize,
+        heap: usize,
+    ) -> bool {
+        self.accounted_heap <= heap
+            && self
+                .domain
+                .books
+                .keys()
+                .chain(self.domain.analytics.keys())
+                .all(|key| key == symbol)
+            && self
+                .domain
+                .books
+                .values()
+                .all(|state| state.bids.len() + state.asks.len() <= book)
+            && self
+                .domain
+                .analytics
+                .values()
+                .all(|state| state.profile_level_count() <= profile)
+    }
+    pub(super) fn covers_isolated_sequences(
+        &self,
+        symbol: &SymbolId,
+        observed_book: u64,
+        observed_trade: u64,
+    ) -> bool {
+        self.book_seq.get(symbol).copied().unwrap_or(0) >= observed_book
+            && self.trade_seq.get(symbol).copied().unwrap_or(0) >= observed_trade
+    }
     /// Returns the final contiguous WAL sequence represented by this candidate.
     pub const fn wal_sequence(&self) -> MarketDataWalSequence {
         self.wal_sequence

@@ -7,6 +7,15 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Added
 
+- Added opt-in scoped runtime resource isolation below shared normalized adapters.
+  Static source/partition/instrument reservations, compact bounded queues,
+  independent native signal/analytics owners and fair per-drain work quotas keep
+  one scope's overflow, invalid input or processing failure from closing peers.
+  Parent closures invalidate child recovery plans; parent reopening grants no
+  consumer permission. Full native restore checks leaf shape, observed discarded
+  sequence watermarks and late staging input before publication, then requires
+  fresh evidence and a fresh signal. Existing engine/config/FFI APIs are preserved.
+
 - Added complete opt-in native runtime checkpoint capture, bounded independent
   reconstruction and contiguous WAL replay, followed by revision-bound atomic
   publication. Schema 1 binds books, all 25 auxiliary owners, six supported native

@@ -39,7 +39,7 @@ Coverage states are:
 
 | Surface | Authority | Baseline |
 | --- | --- | ---: |
-| Rust declaration candidates | Cargo package `src/` trees | `5815` |
+| Rust declaration candidates | Cargo package `src/` trees | `5871` |
 | C ABI symbol references | `bindings/api_manifest.toml` | `103` |
 | Python public classes | `bindings/python/orderflow/` | `74` |
 | Python public methods | `bindings/python/orderflow/` | `91` |
@@ -70,11 +70,11 @@ A subsystem moves from `scaffold` to `documented` only when its pages explain th
 
 ## `of_core` Source Surface
 
-Candidate public declarations: `240`
+Candidate public declarations: `242`
 
 | Source file | Candidate declarations |
 | --- | ---: |
-| `crates/of_core/src/analytics/accumulator.rs` | `11` |
+| `crates/of_core/src/analytics/accumulator.rs` | `13` |
 | `crates/of_core/src/analytics/checkpoint/contracts.rs` | `7` |
 | `crates/of_core/src/analytics/checkpoint/mod.rs` | `4` |
 | `crates/of_core/src/analytics/checkpoint/wire.rs` | `2` |
@@ -371,7 +371,7 @@ Candidate public declarations: `30`
 
 ## `of_runtime` Source Surface
 
-Candidate public declarations: `291`
+Candidate public declarations: `345`
 
 | Source file | Candidate declarations |
 | --- | ---: |
@@ -382,6 +382,12 @@ Candidate public declarations: `291`
 | `crates/of_runtime/src/engine/engine_poll.rs` | `5` |
 | `crates/of_runtime/src/engine/engine_types.rs` | `11` |
 | `crates/of_runtime/src/engine/subscriptions.rs` | `19` |
+| `crates/of_runtime/src/isolation/contracts.rs` | `21` |
+| `crates/of_runtime/src/isolation/handles.rs` | `6` |
+| `crates/of_runtime/src/isolation/mod.rs` | `2` |
+| `crates/of_runtime/src/isolation/processing.rs` | `10` |
+| `crates/of_runtime/src/isolation/recovery.rs` | `12` |
+| `crates/of_runtime/src/isolation/topology.rs` | `3` |
 | `crates/of_runtime/src/observability/metrics.rs` | `7` |
 | `crates/of_runtime/src/observability/source_metrics/contracts.rs` | `9` |
 | `crates/of_runtime/src/observability/source_metrics/engine.rs` | `3` |

@@ -45,6 +45,17 @@ struct RecentTradeSample {
 }
 
 impl AnalyticsAccumulator {
+    /// Returns the number of retained cumulative volume-profile price levels.
+    /// This allocation-free count supports admission before a new price is added.
+    pub fn profile_level_count(&self) -> usize {
+        self.volume_profile.len()
+    }
+
+    /// Returns whether a price already occupies a cumulative profile level.
+    /// Existing levels do not require another profile-row reservation.
+    pub fn contains_profile_price(&self, price: i64) -> bool {
+        self.volume_profile.contains_key(&price)
+    }
     /// Applies a trade print to analytics and recomputes profile levels.
     pub fn on_trade(&mut self, trade: &TradePrint) {
         self.snapshot.last_price = trade.price;

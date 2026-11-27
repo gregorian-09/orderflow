@@ -3,6 +3,8 @@ use of_core::*;
 
 fn journey<T: AnalyticsOwnerCheckpoint>(mut original: T, event: impl Fn(&mut T, i64)) {
     let limits = AnalyticsOwnerStateLimits::default();
+    let configured =
+        T::from_owner_state(&original.capture_owner_state(limits).unwrap(), limits).unwrap();
     for prefix in 0..5 {
         let state = original.capture_owner_state(limits).unwrap();
         let framed = AnalyticsOwnerState::from_bytes(state.as_bytes(), limits).unwrap();
@@ -13,6 +15,8 @@ fn journey<T: AnalyticsOwnerCheckpoint>(mut original: T, event: impl Fn(&mut T, 
         for future in prefix..prefix + 5 {
             event(&mut original, future);
             event(&mut restored, future);
+            assert!(original.same_owner_configuration(&configured));
+            assert!(restored.same_owner_configuration(&configured));
             assert_eq!(
                 original.checkpoint().unwrap(),
                 restored.checkpoint().unwrap()
@@ -28,6 +32,55 @@ fn journey<T: AnalyticsOwnerCheckpoint>(mut original: T, event: impl Fn(&mut T, 
     trailing.push(0);
     assert!(original.restore(&trailing).is_err());
     assert_eq!(original.checkpoint().unwrap(), saved);
+}
+
+#[test]
+fn effective_owner_configuration_compares_all_windows_and_exact_scalar_parameters() {
+    macro_rules! window {
+        ($($t:ty),+) => {$(
+            assert!(!<$t>::new(4).same_owner_configuration(&<$t>::new(5)), stringify!($t));
+        )+};
+    }
+    window!(
+        SpreadTracker,
+        BookEventTracker,
+        ResiliencyTracker,
+        KyleLambdaTracker,
+        AmihudTracker,
+        CvdEnhancements,
+        VolatilityEstimator,
+        MicrostructureNoise,
+        HasbrouckVAR,
+        AlmgrenChriss,
+        SpreadDecomposition,
+        ACDModel,
+        RegimeDetector,
+        KineticEnergyTracker,
+        DarkPoolTracker,
+        OptionsFlowTracker,
+        FuturesTracker,
+        VolatilitySignature,
+        AgentTypeDetector,
+        DarkLitCorrelator,
+        InstitutionalFlowTracker,
+        OIAnalyzer
+    );
+    assert!(!VpinTracker::new(17, 4).same_owner_configuration(&VpinTracker::new(18, 4)));
+    assert!(!VpinTracker::new(17, 4).same_owner_configuration(&VpinTracker::new(17, 5)));
+    let zero = VpinTracker::new(17, 4).with_toxicity_threshold(0.0);
+    assert!(!zero.same_owner_configuration(&VpinTracker::new(17, 4).with_toxicity_threshold(-0.0)));
+    let nan = f64::from_bits(0x7ff8_0000_0000_0042);
+    let a = VpinTracker::new(17, 4).with_toxicity_threshold(nan);
+    assert!(a.same_owner_configuration(&VpinTracker::new(17, 4).with_toxicity_threshold(nan)));
+    assert!(!a.same_owner_configuration(&VpinTracker::new(17, 4).with_toxicity_threshold(f64::NAN)));
+    assert!(
+        !TradeClassifier::new().same_owner_configuration(&TradeClassifier::with_weights(
+            ClassifierWeights {
+                tick_weight: 0.0,
+                ..ClassifierWeights::default()
+            }
+        ))
+    );
 }
 macro_rules! owner {
     ($name:ident, $new:expr, |$s:ident, $i:ident| $event:block) => {

@@ -55,5 +55,13 @@ pub use engine::{
     RuntimeStateCheckpoint, RUNTIME_CHECKPOINT_SCHEMA_VERSION,
 };
 
+/// Independent source/partition/instrument reservations and native processing.
+pub use engine::{
+    IsolatedRuntime, IsolationBudget, IsolationDrainReport, IsolationError, IsolationGroupSnapshot,
+    IsolationPartition, IsolationRecoveryTicket, IsolationRestorePlan, IsolationScope,
+    IsolationScopeLimits, IsolationScopeSnapshot, IsolationSequencePolicy, IsolationSource,
+    IsolationState,
+};
+
 #[cfg(test)]
 include!("testing/tests.rs");

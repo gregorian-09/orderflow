@@ -130,29 +130,45 @@ pub(super) fn preflight_replay<S: NativeCheckpointSignal>(
 pub(super) fn validate_encoded_candidate<S: NativeCheckpointSignal>(
     candidate: &Engine<DetachedAdapter, S>,
     limits: RuntimeCheckpointLimits,
-) -> Result<(), RuntimeRestoreError> {
+) -> Result<usize, RuntimeRestoreError> {
+    validate_encoded_state(
+        &candidate.domain,
+        &candidate.external.trade_seq,
+        &candidate.external.book_seq,
+        candidate.external.enabled,
+        limits,
+    )
+}
+
+pub(super) fn validate_encoded_state<S: NativeCheckpointSignal>(
+    domain: &DomainState<S>,
+    trade_seq: &HashMap<SymbolId, u64>,
+    book_seq: &HashMap<SymbolId, u64>,
+    external_enabled: bool,
+    limits: RuntimeCheckpointLimits,
+) -> Result<usize, RuntimeRestoreError> {
     let mut out = Writer::new(limits);
     // The final publishable frame includes its fixed header and integrity trailer.
     // Charge both here so a replay cannot fit the body budget but exceed capture.
     out.put(&[0; HEADER])?;
-    domain_wire::write(&candidate.domain, &mut out)?;
-    candidate.external.trade_seq.write(&mut out)?;
-    candidate.external.book_seq.write(&mut out)?;
-    candidate.external.enabled.write(&mut out)?;
+    domain_wire::write(domain, &mut out)?;
+    trade_seq.write(&mut out)?;
+    book_seq.write(&mut out)?;
+    external_enabled.write(&mut out)?;
     out.put(&[0; DIGEST])?;
     let mut input = Reader::new(
         &out.bytes[HEADER..out.bytes.len() - DIGEST],
         limits,
-        candidate.domain.signal_module.native_descriptor().id,
+        domain.signal_module.native_descriptor().id,
     )?;
-    let _domain = domain_wire::read(&candidate.domain.signal_module, &mut input)?;
+    let _domain = domain_wire::read(&domain.signal_module, &mut input)?;
     let _: HashMap<SymbolId, u64> = Field::read(&mut input)?;
     let _: HashMap<SymbolId, u64> = Field::read(&mut input)?;
     let _: bool = Field::read(&mut input)?;
     if input.at != input.bytes.len() {
         return Err(RuntimeRestoreError::InvalidState);
     }
-    Ok(())
+    Ok(input.budget.used_heap_bytes())
 }
 pub(super) fn validate_candidate<S: NativeCheckpointSignal>(
     candidate: &Engine<DetachedAdapter, S>,

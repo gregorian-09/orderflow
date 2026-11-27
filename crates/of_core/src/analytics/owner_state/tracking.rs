@@ -37,50 +37,50 @@ field_codec!(AmihudBar {
 });
 
 owner_codec!(SpreadTracker, SpreadTracker, {
-    samples: Vec<SpreadSample>,
-    max_samples: usize,
+    samples: Vec<SpreadSample> => state,
+    max_samples: usize => configuration,
 }, validate_spread_tracker, prepare_spread_tracker);
 
 owner_codec!(BookEventTracker, BookEventTracker, {
-    events: Vec<BookEventSample>,
-    max_events: usize,
+    events: Vec<BookEventSample> => state,
+    max_events: usize => configuration,
 }, validate_book_event_tracker, prepare_book_event_tracker);
 
 owner_codec!(ResiliencyTracker, ResiliencyTracker, {
-    snapshots: Vec<ResiliencySample>,
-    max_samples: usize,
+    snapshots: Vec<ResiliencySample> => state,
+    max_samples: usize => configuration,
 }, validate_resiliency_tracker, prepare_resiliency_tracker);
 
 owner_codec!(TradeClassifier, TradeClassifier, {
-    last_price: Option<i64>,
-    weights: ClassifierWeights,
-    last_votes: [ClassificationVote; 3],
+    last_price: Option<i64> => state,
+    weights: ClassifierWeights => configuration,
+    last_votes: [ClassificationVote; 3] => state,
 }, validate_trade_classifier, prepare_trade_classifier);
 
 owner_codec!(VpinTracker, VpinTracker, {
-    bucket_volume: i64,
-    current_buy_vol: i64,
-    current_sell_vol: i64,
-    bucket_vpins: Vec<f64>,
-    max_buckets: usize,
-    toxicity_threshold: f64,
+    bucket_volume: i64 => configuration,
+    current_buy_vol: i64 => state,
+    current_sell_vol: i64 => state,
+    bucket_vpins: Vec<f64> => state,
+    max_buckets: usize => configuration,
+    toxicity_threshold: f64 => configuration,
 }, validate_vpin_tracker, prepare_vpin_tracker);
 
 owner_codec!(KyleLambdaTracker, KyleLambdaTracker, {
-    samples: Vec<(i64, i64)>,
-    max_samples: usize,
+    samples: Vec<(i64, i64)> => state,
+    max_samples: usize => configuration,
 }, validate_kyle_lambda_tracker, prepare_kyle_lambda_tracker);
 
 owner_codec!(AmihudTracker, AmihudTracker, {
-    bars: Vec<AmihudBar>,
-    window: usize,
+    bars: Vec<AmihudBar> => state,
+    window: usize => configuration,
 }, validate_amihud_tracker, prepare_amihud_tracker);
 
 owner_codec!(CvdEnhancements, CvdEnhancements, {
-    delta_window: Vec<i64>,
-    volume_window: Vec<i64>,
-    price_window: Vec<i64>,
-    window: usize,
+    delta_window: Vec<i64> => state,
+    volume_window: Vec<i64> => state,
+    price_window: Vec<i64> => state,
+    window: usize => configuration,
 }, validate_cvd_enhancements, prepare_cvd_enhancements);
 
 fn checked_sum(values: &[i64]) -> Result<i64, AnalyticsOwnerStateError> {
