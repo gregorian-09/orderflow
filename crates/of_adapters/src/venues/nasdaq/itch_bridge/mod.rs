@@ -1,6 +1,7 @@
 //! Canonical runtime bridge for the owned Nasdaq recovery service.
 mod contracts;
 mod normalizer;
+mod publication;
 use crate::{
     itch_service::{ServiceCommit, ServiceMessage, ServiceObserver},
     transport::TransportCancellation,
@@ -11,6 +12,7 @@ use crate::{
 };
 pub use contracts::*;
 use of_core::SymbolId;
+pub use publication::{ItchAcceptedPayload, ItchRecoveryImage};
 use std::{
     fmt,
     net::SocketAddr,

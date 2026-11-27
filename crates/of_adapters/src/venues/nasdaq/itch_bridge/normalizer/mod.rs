@@ -1,5 +1,7 @@
 //! Two-phase canonical state; all mutations here remain private until finish.
 mod book;
+mod publication;
+use publication::Evidence;
 #[cfg(test)]
 mod tests;
 mod trades;
@@ -25,6 +27,7 @@ struct Level {
     quote: Quote,
 }
 pub(super) struct Normalizer {
+    evidence: Option<Evidence>,
     config: ItchNormalizationConfig,
     instruments: Vec<Instrument>,
     levels: Vec<Level>,
@@ -62,6 +65,7 @@ impl Normalizer {
             });
         }
         Ok(Self {
+            evidence: None,
             instruments,
             levels: reserve(orders)?,
             quote_scratch: reserve(usize::from(config.depth))?,
@@ -105,6 +109,16 @@ impl Normalizer {
                         .map_err(|_| ItchNormalizationError::Capacity)?;
                 }
             }
+            if let Some(evidence) = &mut self.evidence {
+                let quotes = &mut evidence.books[index];
+                for values in [&mut quotes.baseline[side], &mut quotes.candidate[side]] {
+                    if values.capacity() < usize::from(depth) {
+                        values
+                            .try_reserve_exact(usize::from(depth).saturating_sub(values.len()))
+                            .map_err(|_| ItchNormalizationError::Capacity)?;
+                    }
+                }
+            }
         }
         instrument.depth = depth;
         self.dirty = true;
@@ -120,6 +134,13 @@ impl Normalizer {
     }
     /// Starts disposable staging from published counters/ranks; history rejection precedes quote work.
     pub(super) fn begin(&mut self, commit: ServiceCommit) -> Result<(), ItchNormalizationError> {
+        if let Some(evidence) = &mut self.evidence {
+            if evidence.revision == u64::MAX {
+                return Err(ItchNormalizationError::Capacity);
+            }
+            evidence.candidate_baseline_events = 0;
+            evidence.candidate_payloads.clear();
+        }
         self.events.clear();
         self.observations.clear();
         self.levels.clear();
@@ -199,6 +220,14 @@ impl Normalizer {
         classifier: &impl ItchTradeClassifier,
     ) -> Result<(), ItchNormalizationError> {
         let message = decode_itch5(payload).map_err(|_| ItchNormalizationError::InvalidTrade)?;
+        if let Some(evidence) = &mut self.evidence {
+            if evidence.candidate_payloads.len() == evidence.capacity {
+                return Err(ItchNormalizationError::Capacity);
+            }
+            evidence
+                .candidate_payloads
+                .push(ItchAcceptedPayload::new(wire, payload)?);
+        }
         let header = message.header();
         let exchange = self.exchange(header.timestamp_ns)?;
         if let crate::itch::ItchMessage::BrokenTrade(_) = message {
@@ -286,6 +315,16 @@ impl Normalizer {
         }
         std::mem::swap(&mut self.published_observations, &mut self.observations);
         self.status = self.staged_status;
+        if let Some(evidence) = &mut self.evidence {
+            for quotes in &mut evidence.books {
+                for side in 0..2 {
+                    std::mem::swap(&mut quotes.baseline[side], &mut quotes.candidate[side]);
+                }
+            }
+            std::mem::swap(&mut evidence.payloads, &mut evidence.candidate_payloads);
+            evidence.baseline_events = evidence.candidate_baseline_events;
+            evidence.revision += 1; // Exhaustion was rejected before staging.
+        }
         self.batch = self.staged_batch.take();
         self.dirty = false;
         self.staged = false;

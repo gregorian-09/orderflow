@@ -1,6 +1,8 @@
 //! Independent price-map oracle for stateful order lifecycle normalization.
 use super::*;
 use std::collections::BTreeMap;
+#[path = "testing/recovery_evidence.rs"]
+mod recovery_evidence;
 fn symbol() -> SymbolId {
     SymbolId {
         venue: "NASDAQ".into(),

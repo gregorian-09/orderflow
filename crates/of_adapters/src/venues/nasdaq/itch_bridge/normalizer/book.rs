@@ -54,6 +54,15 @@ impl Normalizer {
         let commit = self.commit.ok_or(ItchNormalizationError::Configuration)?;
         for index in 0..self.instruments.len() {
             self.emit_quotes(index, commit.snapshot, 0, commit.received_ns)?;
+            if let Some(evidence) = &mut self.evidence {
+                let instrument = &self.instruments[index];
+                for side in 0..2 {
+                    evidence.books[index].candidate[side].clone_from(&instrument.staged[side]);
+                }
+            }
+        }
+        if let Some(evidence) = &mut self.evidence {
+            evidence.candidate_baseline_events = self.events.len();
         }
         Ok(())
     }

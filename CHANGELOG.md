@@ -7,6 +7,13 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Added
 
+- Added opt-in Nasdaq accepted recovery evidence: owner/revision-bound baseline
+  and final quote images, canonical baseline-prefix counts and fixed-size accepted
+  application payloads carrying exact sequence/receipt/lane provenance. Atomic
+  publication and independent capacity bounds prevent a failed replay from
+  exposing partial metadata or trade evidence. Default buffers are unchanged;
+  Nasdaq recovery orchestration remains R11 work.
+
 - Added an opt-in owned Binance runtime recovery driver. Actual REST/stream
   generations close affected instruments before bounded native reconstruction;
   owner-bound projected book images seed explicitly acknowledged analytics resets.

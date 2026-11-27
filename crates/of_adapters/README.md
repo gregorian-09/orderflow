@@ -1,5 +1,15 @@
 # of_adapters
 
+The Nasdaq canonical bridge optionally exposes `ItchRecoveryImage` and bounded
+`ItchAcceptedPayload` evidence. Separate accepted baseline/final quote images and
+the canonical baseline-prefix count let downstream recovery preserve available
+post-snapshot trades. Accepted raw application payloads include metadata-only
+messages with their original channel sequence, first receipt and recovery lane.
+Owner/revision checks reject stale images, subscription reprojection and closed
+sources. Evidence capture is explicitly enabled; default adapters allocate no
+evidence payload or extra quote buffers. This supplies R11 source evidence;
+automatic Nasdaq native/metadata recovery publication remains unfinished.
+
 The opt-in Binance snapshot service exposes immutable `BinanceRecoveryImage`
 values for downstream atomic recovery. Each image binds the actual service owner,
 symbol generation and accepted subscribed book projection; revalidation rejects

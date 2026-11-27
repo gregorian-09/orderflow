@@ -7,6 +7,50 @@ the adapter feature for runtime builds and the native composition journey.
 The legacy provider enum, JSON factory configuration, and C/binding APIs are
 unchanged. Verified optional GLIMPSE TLS remains `of_adapters/transport-tls`.
 
+## Optional accepted recovery evidence
+
+Call `enable_recovery_evidence(payload_capacity)` once to reserve evidence for
+1 through 65,536 accepted application messages per batch. This opt-in allocates
+two fixed payload buffers and independent baseline quote buffers; default
+adapters retain their previous quote/payload allocation behavior. Subsequent
+subscriptions reserve the additional quote storage before activating new depth.
+If capture is enabled after a source is already live, idle projection can publish
+the accepted book without inventing trades or application messages.
+
+`recovery_image(symbol)` returns an immutable `ItchRecoveryImage` only while the
+service's accepted generation/channel boundary and canonical projection agree.
+It contains exact batch provenance, complete subscribed quotes before replay,
+complete quotes afterward, and the **batch-wide** canonical baseline prefix
+length. After seeding the full baseline, skip that prefix before replaying the
+remaining canonical events; it includes baseline rows for every subscription.
+Empty images keep their real channel boundaries. Quote-image exchange timestamps
+are zero because per-level times are unavailable; replay events retain actual
+message times. These are complete channel anchors, including messages that caused
+no quote change, rather than invented per-symbol counters.
+
+`accepted_payloads()` exposes only the last atomically accepted message batch.
+Each fixed-size `ItchAcceptedPayload` retains its original provider sequence,
+first receipt timestamp, retransmission flag and exact supported payload bytes.
+This includes metadata-only and unclassified trade messages that produced no
+canonical event. Snapshot-only history before the baseline is not fabricated.
+The pinned decoder's largest supported payload is 50 bytes. The payload bound
+is independent of the normalized event bound; either can close a candidate.
+
+`validates_recovery_image` checks actual adapter ownership and a nonwrapping
+publication revision, not only copied session/generation numbers. New accepted
+batches, subscription changes and closed/unready sources obsolete old images.
+Keep exclusive adapter ownership through downstream validation/publication.
+Failed source staging, payload overflow or a late invalid message preserves the
+previous accepted payloads and quote projections and publishes no successful
+prefix. Those previous payloads remain diagnostics after a source error; they
+are not fresh readiness evidence. Revisions fail closed at exhaustion.
+
+This evidence does not authenticate a pinned profile, infer aggressor policy,
+establish metadata completeness or grant trading permission. R11 still needs a
+coordinator to combine accepted source payloads with native/metadata owners and
+publish fresh scoped consumer barriers. Continuous replay and explicitly allowed
+book-only history gaps must remain distinct recovery contracts.
+
 ## Identity, time, and integer units
 
 Each `ItchSymbolMapping` explicitly binds a day-scoped nonzero locate and

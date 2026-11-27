@@ -10,6 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 use wire::*;
+mod recovery_evidence;
 fn subscribed<C: ItchTradeClassifier>(
     adapter: &mut ItchMarketDataAdapter<C>,
     stock: &[u8; 8],
