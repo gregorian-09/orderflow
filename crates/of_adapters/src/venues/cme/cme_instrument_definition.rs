@@ -8,8 +8,20 @@
 //! an SBE template or store variable-length symbol text. The selected venue
 //! profile owns those concerns and may maintain a separate symbol mapping.
 
-use std::error::Error;
-use std::fmt;
+use std::{error::Error, fmt};
+
+use crate::{
+    BinaryDecodeError, ByteCursor, SbeDecodeError, SbeGroupCountWidth, SbeGroupLimits, SbeMessage,
+    SbeRepeatingGroup, CME_MDP_BYTE_ORDER, CME_MDP_CHANNEL_310_SCHEMA_VERSION,
+    CME_MDP_CORE_SCHEMA_ID,
+};
+
+/// CME channel-310 futures Security Definition template in schema version 13.
+pub const CME_MDP_FUTURES_DEFINITION_TEMPLATE_ID: u16 = 54;
+
+const FUTURES_DEFINITION_BLOCK_LEN: usize = 224;
+const MAX_DEFINITION_GROUP_ENTRIES: usize = 4096;
+const MAX_DEFINITION_GROUP_BYTES: usize = 262_144;
 
 /// The lifecycle action represented by one validated CME definition update.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,11 +38,11 @@ pub enum CmeMdpInstrumentDefinitionAction {
 impl CmeMdpInstrumentDefinitionAction {
     /// Decodes the `SecurityUpdateAction` wire value used by CME updates.
     ///
-    /// CME uses `M` for modification and `D` for deletion. Initial definitions
-    /// come from the replay or snapshot boundary and therefore have no
-    /// `SecurityUpdateAction` byte.
+    /// CME uses `A` for an added definition, `M` for modification, and `D` for
+    /// deletion. `A` is also used for definitions received from instrument replay.
     pub const fn from_wire(value: u8) -> Option<Self> {
         match value {
+            b'A' => Some(Self::Initial),
             b'M' => Some(Self::Modify),
             b'D' => Some(Self::Delete),
             _ => None,
@@ -45,6 +57,176 @@ impl CmeMdpInstrumentDefinitionAction {
             Self::Delete => Some(b'D'),
         }
     }
+}
+
+/// One decoded channel-310 futures definition and its lifecycle action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpDecodedInstrumentDefinition {
+    /// Lifecycle action from CME tag 980 `SecurityUpdateAction`.
+    pub action: CmeMdpInstrumentDefinitionAction,
+    /// Scalar reference-data fields used by the channel-310 MBP runtime.
+    pub definition: CmeMdpInstrumentDefinition,
+}
+
+/// Failure while decoding CME template 54 into the runtime definition contract.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CmeMdpInstrumentDefinitionDecodeError {
+    /// The message does not match the pinned schema/template identity.
+    WrongProfile,
+    /// The root or one of its repeating groups is structurally invalid.
+    Sbe(SbeDecodeError),
+    /// A schema-defined repeating group is shorter than its version-13 layout.
+    GroupBlockTooShort { declared: usize, minimum: usize },
+    /// Bytes remain after the complete template 54 group sequence.
+    TrailingBytes { remaining: usize },
+    /// The message does not carry a supported add, modify, or delete action.
+    InvalidAction,
+    /// The futures definition does not advertise a positive GBX market depth.
+    MissingGbxDepth,
+    /// The decoded scalar fields violate the runtime definition contract.
+    InvalidDefinition(CmeMdpInstrumentDefinitionError),
+}
+
+impl fmt::Display for CmeMdpInstrumentDefinitionDecodeError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::WrongProfile => {
+                formatter.write_str("CME definition is not channel-310 template 54 schema 13")
+            }
+            Self::Sbe(error) => write!(formatter, "CME template 54 decode failed: {error}"),
+            Self::GroupBlockTooShort { declared, minimum } => write!(
+                formatter,
+                "CME template 54 group block is {declared} bytes; at least {minimum} are required"
+            ),
+            Self::TrailingBytes { remaining } => {
+                write!(formatter, "CME template 54 has {remaining} trailing bytes")
+            }
+            Self::InvalidAction => {
+                formatter.write_str("CME template 54 has an invalid SecurityUpdateAction")
+            }
+            Self::MissingGbxDepth => {
+                formatter.write_str("CME template 54 has no positive GBX market depth")
+            }
+            Self::InvalidDefinition(error) => {
+                write!(formatter, "CME template 54 definition is invalid: {error}")
+            }
+        }
+    }
+}
+
+impl Error for CmeMdpInstrumentDefinitionDecodeError {}
+
+impl From<SbeDecodeError> for CmeMdpInstrumentDefinitionDecodeError {
+    fn from(error: SbeDecodeError) -> Self {
+        Self::Sbe(error)
+    }
+}
+
+impl From<BinaryDecodeError> for CmeMdpInstrumentDefinitionDecodeError {
+    fn from(error: BinaryDecodeError) -> Self {
+        Self::Sbe(SbeDecodeError::Binary(error))
+    }
+}
+
+/// Decodes one exact channel-310 version-13 futures Security Definition.
+///
+/// The decoder reads the template 54 fields used by the runtime and locates
+/// `MarketDepth` only in the `GBX` feed-type entry. All four repeating groups
+/// are bounds-checked; unrelated reference-data fields remain borrowed input.
+///
+/// # Errors
+/// Rejects a different schema/template, truncated or oversized groups,
+/// unsupported actions, absent GBX depth, and invalid runtime fields.
+pub fn decode_cme_mdp_futures_definition(
+    message: SbeMessage<'_>,
+) -> Result<CmeMdpDecodedInstrumentDefinition, CmeMdpInstrumentDefinitionDecodeError> {
+    let header = message.header();
+    if header.template_id() != CME_MDP_FUTURES_DEFINITION_TEMPLATE_ID
+        || header.schema_id() != CME_MDP_CORE_SCHEMA_ID
+        || header.version() != CME_MDP_CHANNEL_310_SCHEMA_VERSION
+        || usize::from(header.block_length()) < FUTURES_DEFINITION_BLOCK_LEN
+    {
+        return Err(CmeMdpInstrumentDefinitionDecodeError::WrongProfile);
+    }
+    let root = message.fixed_body()?;
+    let mut fields = ByteCursor::new(root);
+    fields.read_bytes(5)?;
+    let action = CmeMdpInstrumentDefinitionAction::from_wire(fields.read_u8()?)
+        .ok_or(CmeMdpInstrumentDefinitionDecodeError::InvalidAction)?;
+    let last_update_time_ns = fields.read_u64(CME_MDP_BYTE_ORDER)?;
+    let trading_status = i32::from(fields.read_u8()?);
+    let appl_id = fields.read_i16(CME_MDP_BYTE_ORDER)?;
+    let market_segment_id = fields.read_u8()?;
+    fields.read_bytes(55 - fields.position())?;
+    let security_id = fields.read_i32(CME_MDP_BYTE_ORDER)?;
+
+    let mut groups = ByteCursor::new(message.extension_body()?);
+    skip_definition_group(&mut groups, 9)?; // NoEvents
+    let feeds = SbeRepeatingGroup::decode_with_count_width(
+        &mut groups,
+        CME_MDP_BYTE_ORDER,
+        definition_group_limits(),
+        SbeGroupCountWidth::U8,
+    )?;
+    if feeds.block_length() < 4 {
+        return Err(CmeMdpInstrumentDefinitionDecodeError::GroupBlockTooShort {
+            declared: feeds.block_length(),
+            minimum: 4,
+        });
+    }
+    let mut gbx_depth = None;
+    for entry in feeds.entries() {
+        let mut bytes = ByteCursor::new(entry.bytes());
+        if bytes.read_bytes(3)? == b"GBX" {
+            let depth = bytes.read_u8()?;
+            if depth == 0 || gbx_depth.replace(u16::from(depth)).is_some() {
+                return Err(CmeMdpInstrumentDefinitionDecodeError::MissingGbxDepth);
+            }
+        }
+    }
+    let market_depth = gbx_depth.ok_or(CmeMdpInstrumentDefinitionDecodeError::MissingGbxDepth)?;
+    skip_definition_group(&mut groups, 4)?; // NoInstAttrib
+    skip_definition_group(&mut groups, 5)?; // NoLotTypeRules
+    if !groups.is_empty() {
+        return Err(CmeMdpInstrumentDefinitionDecodeError::TrailingBytes {
+            remaining: groups.remaining(),
+        });
+    }
+    let definition = CmeMdpInstrumentDefinition::new(
+        security_id,
+        appl_id,
+        market_segment_id,
+        market_depth,
+        last_update_time_ns,
+        trading_status,
+    )
+    .map_err(CmeMdpInstrumentDefinitionDecodeError::InvalidDefinition)?;
+    Ok(CmeMdpDecodedInstrumentDefinition { action, definition })
+}
+
+fn definition_group_limits() -> SbeGroupLimits {
+    SbeGroupLimits::new(MAX_DEFINITION_GROUP_ENTRIES, MAX_DEFINITION_GROUP_BYTES)
+        .expect("static CME definition group limits are positive")
+}
+
+fn skip_definition_group(
+    cursor: &mut ByteCursor<'_>,
+    minimum_block_length: usize,
+) -> Result<(), CmeMdpInstrumentDefinitionDecodeError> {
+    let group = SbeRepeatingGroup::decode_with_count_width(
+        cursor,
+        CME_MDP_BYTE_ORDER,
+        definition_group_limits(),
+        SbeGroupCountWidth::U8,
+    )?;
+    if group.block_length() < minimum_block_length {
+        return Err(CmeMdpInstrumentDefinitionDecodeError::GroupBlockTooShort {
+            declared: group.block_length(),
+            minimum: minimum_block_length,
+        });
+    }
+    Ok(())
 }
 
 /// One profile-decoded CME Security Definition boundary.
@@ -443,12 +625,79 @@ mod tests {
             CmeMdpInstrumentDefinitionAction::from_wire(b'D'),
             Some(CmeMdpInstrumentDefinitionAction::Delete)
         );
-        assert_eq!(CmeMdpInstrumentDefinitionAction::from_wire(b'A'), None);
+        assert_eq!(
+            CmeMdpInstrumentDefinitionAction::from_wire(b'A'),
+            Some(CmeMdpInstrumentDefinitionAction::Initial)
+        );
+        assert_eq!(CmeMdpInstrumentDefinitionAction::from_wire(b'X'), None);
         assert_eq!(CmeMdpInstrumentDefinitionAction::Initial.wire_value(), None);
         assert_eq!(
             CmeMdpInstrumentDefinition::new(1, 1, 1, 0, 1, 17),
             Err(CmeMdpInstrumentDefinitionError::InvalidMarketDepth)
         );
+    }
+
+    fn futures_definition(action: u8, feed: &[u8]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for field in [224_u16, 54, 1, 13] {
+            bytes.extend_from_slice(&field.to_le_bytes());
+        }
+        let mut root = [0_u8; FUTURES_DEFINITION_BLOCK_LEN];
+        root[5] = action;
+        root[6..14].copy_from_slice(&1234_u64.to_le_bytes());
+        root[14] = 17;
+        root[15..17].copy_from_slice(&7_i16.to_le_bytes());
+        root[17] = 2;
+        root[55..59].copy_from_slice(&42_i32.to_le_bytes());
+        bytes.extend_from_slice(&root);
+        bytes.extend_from_slice(&[9, 0, 0]); // NoEvents
+        bytes.extend_from_slice(&[4, 0, 1]); // One NoMDFeedTypes entry
+        bytes.extend_from_slice(feed);
+        bytes.extend_from_slice(&[4, 0, 0]); // NoInstAttrib
+        bytes.extend_from_slice(&[5, 0, 0]); // NoLotTypeRules
+        bytes
+    }
+
+    #[test]
+    fn decodes_v13_futures_definition_using_gbx_depth() {
+        let wire = futures_definition(b'A', b"GBX\x0a");
+        let message = SbeMessage::decode(&wire, CME_MDP_BYTE_ORDER).unwrap();
+        assert_eq!(
+            decode_cme_mdp_futures_definition(message),
+            Ok(CmeMdpDecodedInstrumentDefinition {
+                action: CmeMdpInstrumentDefinitionAction::Initial,
+                definition: CmeMdpInstrumentDefinition::new(42, 7, 2, 10, 1234, 17).unwrap(),
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_wrong_profile_missing_gbx_and_malformed_group_tail() {
+        let mut wrong_profile = futures_definition(b'A', b"GBX\x0a");
+        wrong_profile[2..4].copy_from_slice(&55_u16.to_le_bytes());
+        assert_eq!(
+            decode_cme_mdp_futures_definition(
+                SbeMessage::decode(&wrong_profile, CME_MDP_BYTE_ORDER).unwrap()
+            ),
+            Err(CmeMdpInstrumentDefinitionDecodeError::WrongProfile)
+        );
+
+        let missing_gbx = futures_definition(b'A', b"GBI\x02");
+        assert_eq!(
+            decode_cme_mdp_futures_definition(
+                SbeMessage::decode(&missing_gbx, CME_MDP_BYTE_ORDER).unwrap()
+            ),
+            Err(CmeMdpInstrumentDefinitionDecodeError::MissingGbxDepth)
+        );
+
+        let mut malformed_tail = futures_definition(b'A', b"GBX\x0a");
+        malformed_tail.pop();
+        assert!(matches!(
+            decode_cme_mdp_futures_definition(
+                SbeMessage::decode(&malformed_tail, CME_MDP_BYTE_ORDER).unwrap()
+            ),
+            Err(CmeMdpInstrumentDefinitionDecodeError::Sbe(_))
+        ));
     }
 
     #[test]
