@@ -6,6 +6,10 @@ pub(crate) use std::fmt;
 #[cfg(any(feature = "binance", feature = "cqg", feature = "rithmic"))]
 pub(crate) use std::{env, path::Path};
 
+#[cfg(any(feature = "binance", feature = "nasdaq_itch"))]
+#[path = "safety/source_readiness.rs"]
+mod source_readiness;
+
 // Files are grouped by responsibility; explicit paths preserve the established
 // module hierarchy, public imports, and crate-internal visibility boundaries.
 #[path = "protocols/binary.rs"]

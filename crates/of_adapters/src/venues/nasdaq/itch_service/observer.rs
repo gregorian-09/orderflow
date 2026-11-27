@@ -17,9 +17,12 @@ pub(crate) struct ServiceMessage {
     pub retransmission: bool,
 }
 /// Stages a canonical consumer alongside a tentative service candidate.
-/// Callbacks must not publish effects: later replay, book, or deadline failure
-/// leaves the service uncommitted and the consumer must discard its workspace.
+/// Data callbacks must not publish effects: later replay, book, or deadline
+/// failure leaves the service uncommitted and the consumer discards staging.
+/// `unavailable` may revoke permission immediately; recovery never restores it.
 pub(crate) trait ServiceObserver {
+    /// Closes consumer admission before recovery work or failure cleanup.
+    fn unavailable(&mut self) {}
     fn baseline(&mut self, _book: &ItchOrderBook) -> Result<(), ItchServiceError> {
         Ok(())
     }

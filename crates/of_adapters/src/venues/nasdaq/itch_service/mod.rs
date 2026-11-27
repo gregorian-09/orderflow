@@ -240,6 +240,7 @@ impl ItchRecoveryService {
         match self.advance(received_ns, observer) {
             Ok(()) => Ok(self.status()),
             Err(error) => {
+                observer.unavailable();
                 self.close();
                 Err(error)
             }

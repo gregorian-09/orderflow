@@ -125,12 +125,15 @@ impl Normalizer {
         Ok(())
     }
     pub(super) fn symbols(&self) -> impl Iterator<Item = SymbolId> + '_ {
+        self.symbol_refs().cloned()
+    }
+    pub(super) fn symbol_refs(&self) -> impl Iterator<Item = &SymbolId> + '_ {
         self.config
             .mappings
             .iter()
             .zip(&self.instruments)
             .filter(|(_, i)| i.depth != 0)
-            .map(|(m, _)| m.symbol.clone())
+            .map(|(m, _)| &m.symbol)
     }
     /// Starts disposable staging from published counters/ranks; history rejection precedes quote work.
     pub(super) fn begin(&mut self, commit: ServiceCommit) -> Result<(), ItchNormalizationError> {

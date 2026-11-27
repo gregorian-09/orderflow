@@ -10,6 +10,8 @@ use std::{
     time::{Duration, Instant},
 };
 use wire::*;
+#[cfg(feature = "source-readiness")]
+mod readiness;
 mod recovery_evidence;
 fn subscribed<C: ItchTradeClassifier>(
     adapter: &mut ItchMarketDataAdapter<C>,

@@ -7,6 +7,32 @@ the adapter feature for runtime builds and the native composition journey.
 The legacy provider enum, JSON factory configuration, and C/binding APIs are
 unchanged. Verified optional GLIMPSE TLS remains `of_adapters/transport-tls`.
 
+## Optional source-level consumer revocation
+
+With `of_adapters/source-readiness`, call `configure_readiness_scopes` once with
+the complete current subscription set and canonical instrument scopes sharing
+one source. Validation/reservation failure preserves admission; successful
+installation revokes all bound consumers. Subsequent unbound subscriptions are
+rejected. Subscription changes revoke the affected instrument.
+
+The first observed application-channel hole revokes every bound instrument
+before reading further recovery input, requesting retransmission or invoking the
+replay classifier. Even if later packets fill that hole in the same poll, old
+consumer stamps remain invalid. Contiguous nonmetadata input preserves admission.
+System, directory, trading-action, Reg SHO and MWCB messages revoke all bindings
+before metadata publication. A complete source book cannot attest that the old
+metadata or native analytics are still suitable for consumers.
+
+Wire/service errors revoke before transport cleanup. Explicit close/reconnect,
+drop and classifier panic unwind revoke admission as well. Classifier panics
+still propagate; external classifier side effects cannot be rolled back.
+Cancellation tokens remain cooperative and are observed on the next poll.
+Revocation uses only existing atomic readiness operations, with no clock, user
+callback or I/O. The binding helper is shared with Binance; no default feature,
+transport callback API or permission-publication path is added. Source readiness
+and replay never reopen consumer admission. The owned Nasdaq native/metadata
+coordinator is still required for the full R11 handoff.
+
 ## Optional accepted recovery evidence
 
 Call `enable_recovery_evidence(payload_capacity)` once to reserve evidence for

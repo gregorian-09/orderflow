@@ -8,6 +8,14 @@ New unbound subscriptions are rejected after binding. Default adapters retain
 their existing behavior; fresh validated recovery/permission remains necessary
 before reopening consumers.
 
+`ItchMarketDataAdapter::configure_readiness_scopes` provides the same optional
+fixed binding for Nasdaq. A detected application-channel gap affects every bound
+instrument; revocation precedes retransmission, replay and transport cleanup.
+Metadata updates close all bindings before publication. Contiguous nonmetadata
+input preserves admission. Explicit close/reconnect, drop and classifier unwind
+revoke consumers; a transport cancellation token is observed cooperatively on
+the next poll. Source replay never grants native recovery or trading permission.
+
 The Nasdaq canonical bridge optionally exposes `ItchRecoveryImage` and bounded
 `ItchAcceptedPayload` evidence. Separate accepted baseline/final quote images and
 the canonical baseline-prefix count let downstream recovery preserve available

@@ -28,6 +28,8 @@ impl ItchRecoveryService {
         observer: &mut impl super::ServiceObserver,
     ) -> Result<(), Error> {
         self.check()?;
+        let mut loss_observed = false;
+        let mut contiguous = self.current.recovery().last_sequence();
         // One bounded read budget per socket prevents either lane starving the other.
         for recovery in [false, true] {
             for _ in 0..self.config.limits.work {
@@ -90,6 +92,18 @@ impl ItchRecoveryService {
                 )?;
                 if let Some(high) = high.filter(|_| !recovery) {
                     self.target = Some(self.target.map_or(high, |old| old.max(high)));
+                }
+                if self.state == State::Live && !loss_observed {
+                    let anchor = contiguous.ok_or(Error::Book)?;
+                    // MoldUDP64 assigns a contiguous range to each packet.
+                    // Until the first hole, an endpoint suffices; do not rescan
+                    // the retained replay buffer for every live packet.
+                    if packet.first_sequence() > anchor.saturating_add(1) {
+                        observer.unavailable();
+                        loss_observed = true;
+                    } else if let Some(high) = high {
+                        contiguous = Some(anchor.max(high));
+                    }
                 }
             }
         }

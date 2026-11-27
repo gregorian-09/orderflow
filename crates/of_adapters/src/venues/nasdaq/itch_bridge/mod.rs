@@ -2,6 +2,8 @@
 mod contracts;
 mod normalizer;
 mod publication;
+#[cfg(feature = "source-readiness")]
+mod readiness;
 use crate::{
     itch_service::{ServiceCommit, ServiceMessage, ServiceObserver},
     transport::TransportCancellation,
@@ -40,6 +42,8 @@ use std::{
 /// per-level time; subsequent mutations use the host-resolved source-midnight UTC epoch anchor.
 /// Metadata freshness and execution permission remain separate N13/R17 contracts.
 pub struct ItchMarketDataAdapter<C = ItchNoAggressor> {
+    // Drops before transport/classifier fields, closing admission first.
+    readiness: crate::source_readiness::SourceReadiness,
     service_config: ItchServiceConfig,
     service: Option<ItchRecoveryService>,
     normalizer: normalizer::Normalizer,
@@ -68,6 +72,7 @@ impl<C> ItchMarketDataAdapter<C> {
         let normalizer =
             normalizer::Normalizer::new(normalization, service_config.order_capacity())?;
         Ok(Self {
+            readiness: Default::default(),
             service_config,
             service: None,
             normalizer,
@@ -115,12 +120,14 @@ impl<C> ItchMarketDataAdapter<C> {
     }
     /// Releases owned sockets and closes readiness; canonical diagnostics remain.
     pub fn close(&mut self) {
+        self.readiness.revoke_all();
         if let Some(service) = &mut self.service {
             service.close();
         }
     }
 }
 struct Observer<'a, C> {
+    readiness: &'a crate::source_readiness::SourceReadiness,
     state: &'a mut normalizer::Normalizer,
     classifier: &'a C,
     out: &'a mut Vec<RawEvent>,
@@ -134,6 +141,9 @@ impl<C: ItchTradeClassifier> Observer<'_, C> {
     }
 }
 impl<C: ItchTradeClassifier> ServiceObserver for Observer<'_, C> {
+    fn unavailable(&mut self) {
+        self.readiness.revoke_all();
+    }
     fn begin(&mut self, commit: ServiceCommit) -> Result<(), ItchServiceError> {
         let result = self.state.begin(commit);
         self.admit(result)
@@ -148,6 +158,14 @@ impl<C: ItchTradeClassifier> ServiceObserver for Observer<'_, C> {
         payload: &[u8],
         transition: Option<ItchOrderBookTransition>,
     ) -> Result<(), ItchServiceError> {
+        // These messages invalidate metadata barriers even when book continuity
+        // is intact. Close before any new metadata can become accepted evidence.
+        if matches!(
+            payload.first(),
+            Some(b'S' | b'R' | b'H' | b'Y' | b'V' | b'W')
+        ) {
+            self.unavailable();
+        }
         let result = self
             .state
             .message(wire, payload, transition, self.classifier);
@@ -172,6 +190,8 @@ impl<C: ItchTradeClassifier> ItchMarketDataAdapter<C> {
     /// # Errors
     /// Returns disconnection, service errors, or canonical admission failures.
     pub fn poll_at(&mut self, out: &mut Vec<RawEvent>, received_ns: u64) -> AdapterResult<usize> {
+        #[cfg(feature = "source-readiness")]
+        let _unwind = self.readiness.revoke_on_unwind();
         if self.last_received.is_some_and(|last| received_ns < last) {
             return Err(AdapterError::Other(
                 ItchNormalizationError::Timestamp.to_string(),
@@ -185,6 +205,7 @@ impl<C: ItchTradeClassifier> ItchMarketDataAdapter<C> {
         }
         self.normalizer.abort();
         let mut observer = Observer {
+            readiness: &self.readiness,
             state: &mut self.normalizer,
             classifier: &self.classifier,
             out,
@@ -214,6 +235,7 @@ impl<C: ItchTradeClassifier> ItchMarketDataAdapter<C> {
                     observer.book(book, sequence)
                 })();
                 if let Err(error) = result {
+                    observer.unavailable();
                     service.close();
                     let message = observer
                         .state
@@ -239,6 +261,7 @@ impl<C: ItchTradeClassifier> MarketDataAdapter for ItchMarketDataAdapter<C> {
         {
             return Ok(());
         }
+        self.readiness.revoke_all();
         match &mut self.service {
             Some(service) => service.restart(TransportCancellation::default()),
             None => ItchRecoveryService::connect(
@@ -255,16 +278,18 @@ impl<C: ItchTradeClassifier> MarketDataAdapter for ItchMarketDataAdapter<C> {
         Ok(())
     }
     fn subscribe(&mut self, request: SubscribeReq) -> AdapterResult<()> {
-        if request.depth_levels == 0 {
+        if request.depth_levels == 0 || !self.readiness.allows(&request.symbol) {
             return Err(AdapterError::Other(
                 ItchNormalizationError::Configuration.to_string(),
             ));
         }
+        self.readiness.revoke_symbol(&request.symbol);
         self.normalizer
             .subscription(&request.symbol, request.depth_levels)
             .map_err(|e| AdapterError::Other(e.to_string()))
     }
     fn unsubscribe(&mut self, symbol: SymbolId) -> AdapterResult<()> {
+        self.readiness.revoke_symbol(&symbol);
         self.normalizer
             .subscription(&symbol, 0)
             .map_err(|e| AdapterError::Other(e.to_string()))

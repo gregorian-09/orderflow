@@ -7,6 +7,13 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Added
 
+- Added optional Nasdaq source-level readiness bindings. Detected channel gaps,
+  metadata updates and shared failures revoke all bound consumers before replay
+  or cleanup. Contiguous nonmetadata input preserves admission; source close,
+  reconnect, drop and classifier unwind close it. Fixed bindings reject new
+  unbound subscriptions. Default features and public signatures are unchanged;
+  the Nasdaq native recovery coordinator remains unfinished R11 work.
+
 - Added opt-in Binance source-level readiness bindings, installed automatically
   by the scoped recovery driver. Detected symbol gaps/failures revoke the target
   before recovery scheduling, while peers retain admission. Shared failure,
