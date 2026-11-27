@@ -24,7 +24,7 @@ for type-level contracts and this page for the operational composition.
 | Instrument sequence | Tracks per-instrument `RptSeq` within fixed capacity | Configure capacity, instrument mapping, lifecycle, and recovery for every active instrument |
 | MBP state | Bounded price-level book with atomic validation and snapshot/replay state | Acquire valid snapshots, select registered instrument scope and prove replay boundaries |
 | Owned retention | Preallocated raw packets with A/B provenance, bounded backfill and atomic multi-instrument snapshot/replay | Select budgets, trusted baseline, exact-profile decoder, snapshots and recovery service; publish only after aggregate acceptance |
-| Channel reset | No complete reset-control workflow is provided | Detect the current CME reset indication, invalidate affected state as specified by CME, and coordinate recovery |
+| Channel reset | Decodes schema-13 template 4 and exposes its affected `ApplID` values | Invalidate affected books/statistics, coordinate recovery, and reopen only at a proven boundary |
 | Certification | Local deterministic conformance and benchmark evidence | Complete applicable CME testing and retain the provider-issued evidence |
 
 The profile is `Experimental`. Passing local tests or the performance harness
@@ -45,6 +45,19 @@ Do not change the minimum block length to make an unknown schema appear
 compatible. If CME's current artifacts identify another channel, schema
 version, template, or incompatible root layout, keep the profile disabled and
 add an explicit, tested profile update. Unknown wire layouts must fail closed.
+
+### Channel reset boundary
+
+`decode_cme_mdp_channel_reset` accepts only core schema 1, version 13, template
+4. It validates the root and bounded repeating-group layout, then provides the
+affected `ApplID` values as a borrowed allocation-free iterator. The SBE schema
+encodes the update action and empty-book entry type as constants, so each group
+entry carries only `ApplID`. A successful decode identifies reset scope; it
+does not clear local books or reopen readiness. CME's
+[reset procedure](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457326922/MDP+3.0+-+Channel+Reset)
+requires affected state to be emptied and recovered before normal publication.
+The current unit fixtures are synthetic; independent CME packet evidence and
+the end-to-end reset/recovery coordinator remain open M13 work.
 
 ## Before Connecting
 

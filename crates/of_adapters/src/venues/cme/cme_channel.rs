@@ -11,9 +11,18 @@ use std::error::Error;
 use std::fmt;
 
 use crate::{
-    CmeMdpArbitrator, CmeMdpDecodeError, CmeMdpPacketObservation, CmeMdpSequenceError,
-    CmeMdpUdpPacket,
+    BinaryDecodeError, ByteCursor, CmeMdpArbitrator, CmeMdpDecodeError, CmeMdpPacketObservation,
+    CmeMdpSequenceError, CmeMdpUdpPacket, SbeDecodeError, SbeGroupCountWidth, SbeGroupLimits,
+    SbeMessage, SbeRepeatingGroup, CME_MDP_BYTE_ORDER, CME_MDP_CHANNEL_310_SCHEMA_VERSION,
+    CME_MDP_CORE_SCHEMA_ID,
 };
+
+/// CME MDP channel-reset template in the pinned core schema.
+pub const CME_MDP_CHANNEL_RESET_TEMPLATE_ID: u16 = 4;
+
+const CME_MDP_CHANNEL_RESET_BLOCK_LEN: usize = 9;
+const CME_MDP_CHANNEL_RESET_APPLICATION_BLOCK_LEN: usize = 2;
+const CME_MDP_CHANNEL_RESET_MAX_APPLICATIONS: usize = 4096;
 
 /// Checks all canonical frames/root bounds before arbitration or owned retention.
 /// Template/application semantics remain the selected decoder's responsibility.
@@ -303,6 +312,149 @@ impl CmeMdpChannelSequencer {
     }
 }
 
+/// A validated CME schema-13 channel reset and its affected application IDs.
+///
+/// CME's template represents the constant update action and `J` empty-book
+/// entry type in the SBE schema, so each encoded group entry contains only its
+/// `ApplID`. This value identifies the reset scope; a host must still empty the
+/// affected channel state and complete the documented recovery before publish.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpChannelReset<'a> {
+    transact_time_ns: u64,
+    match_event_indicator: u8,
+    applications: SbeRepeatingGroup<'a>,
+}
+
+impl CmeMdpChannelReset<'_> {
+    /// Returns the start time of the reset event in nanoseconds since epoch.
+    pub const fn transact_time_ns(self) -> u64 {
+        self.transact_time_ns
+    }
+
+    /// Returns CME tag 5799 `MatchEventIndicator` without interpreting its bits.
+    pub const fn match_event_indicator(self) -> u8 {
+        self.match_event_indicator
+    }
+
+    /// Returns the number of affected application IDs.
+    pub const fn application_count(self) -> usize {
+        self.applications.len()
+    }
+
+    /// Iterates over affected channel/application IDs without allocation.
+    pub fn application_ids(&self) -> impl ExactSizeIterator<Item = i16> + '_ {
+        self.applications.entries().map(|entry| {
+            let bytes = entry.bytes();
+            i16::from_le_bytes([bytes[0], bytes[1]])
+        })
+    }
+}
+
+/// Failure while decoding the pinned CME channel-reset message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CmeMdpChannelResetDecodeError {
+    /// The message is not channel-reset template 4 in core schema version 13.
+    WrongProfile,
+    /// The SBE root or application-ID group is structurally invalid.
+    Sbe(SbeDecodeError),
+    /// The application-ID entry block is shorter than the schema layout.
+    GroupBlockTooShort { declared: usize, minimum: usize },
+    /// The reset does not identify any affected application IDs.
+    MissingApplications,
+    /// Bytes remain after the complete channel-reset group.
+    TrailingBytes { remaining: usize },
+}
+
+impl fmt::Display for CmeMdpChannelResetDecodeError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::WrongProfile => formatter.write_str(
+                "CME channel reset is not template 4 in core schema version 13",
+            ),
+            Self::Sbe(error) => write!(formatter, "CME channel reset decode failed: {error}"),
+            Self::GroupBlockTooShort { declared, minimum } => write!(
+                formatter,
+                "CME channel reset application block is {declared} bytes; at least {minimum} are required"
+            ),
+            Self::MissingApplications => {
+                formatter.write_str("CME channel reset has no affected application IDs")
+            }
+            Self::TrailingBytes { remaining } => {
+                write!(formatter, "CME channel reset has {remaining} trailing bytes")
+            }
+        }
+    }
+}
+
+impl Error for CmeMdpChannelResetDecodeError {}
+
+impl From<SbeDecodeError> for CmeMdpChannelResetDecodeError {
+    fn from(error: SbeDecodeError) -> Self {
+        Self::Sbe(error)
+    }
+}
+
+impl From<BinaryDecodeError> for CmeMdpChannelResetDecodeError {
+    fn from(error: BinaryDecodeError) -> Self {
+        Self::Sbe(SbeDecodeError::Binary(error))
+    }
+}
+
+/// Decodes CME core schema-13 template 4 into its affected application IDs.
+///
+/// # Errors
+/// Rejects another schema/template version, malformed group dimensions or
+/// entries, a reset without applications, and trailing bytes.
+pub fn decode_cme_mdp_channel_reset(
+    message: SbeMessage<'_>,
+) -> Result<CmeMdpChannelReset<'_>, CmeMdpChannelResetDecodeError> {
+    let header = message.header();
+    if header.template_id() != CME_MDP_CHANNEL_RESET_TEMPLATE_ID
+        || header.schema_id() != CME_MDP_CORE_SCHEMA_ID
+        || header.version() != CME_MDP_CHANNEL_310_SCHEMA_VERSION
+        || usize::from(header.block_length()) < CME_MDP_CHANNEL_RESET_BLOCK_LEN
+    {
+        return Err(CmeMdpChannelResetDecodeError::WrongProfile);
+    }
+
+    let root = message.fixed_body()?;
+    let mut fields = ByteCursor::new(root);
+    let transact_time_ns = fields.read_u64(CME_MDP_BYTE_ORDER)?;
+    let match_event_indicator = fields.read_u8()?;
+    let mut groups = ByteCursor::new(message.extension_body()?);
+    let applications = SbeRepeatingGroup::decode_with_count_width(
+        &mut groups,
+        CME_MDP_BYTE_ORDER,
+        SbeGroupLimits::new(
+            CME_MDP_CHANNEL_RESET_MAX_APPLICATIONS,
+            CME_MDP_CHANNEL_RESET_MAX_APPLICATIONS * CME_MDP_CHANNEL_RESET_APPLICATION_BLOCK_LEN,
+        )
+        .expect("static CME reset group limits are positive"),
+        SbeGroupCountWidth::U8,
+    )?;
+    if applications.block_length() < CME_MDP_CHANNEL_RESET_APPLICATION_BLOCK_LEN {
+        return Err(CmeMdpChannelResetDecodeError::GroupBlockTooShort {
+            declared: applications.block_length(),
+            minimum: CME_MDP_CHANNEL_RESET_APPLICATION_BLOCK_LEN,
+        });
+    }
+    if applications.is_empty() {
+        return Err(CmeMdpChannelResetDecodeError::MissingApplications);
+    }
+    if !groups.is_empty() {
+        return Err(CmeMdpChannelResetDecodeError::TrailingBytes {
+            remaining: groups.remaining(),
+        });
+    }
+
+    Ok(CmeMdpChannelReset {
+        transact_time_ns,
+        match_event_indicator,
+        applications,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -312,6 +464,21 @@ mod tests {
         bytes.extend_from_slice(&sequence.to_le_bytes());
         bytes.extend_from_slice(&1_000_u64.to_le_bytes());
         bytes.extend_from_slice(&[11, 0, 2, 0, 7, 0, 9, 0, value, value + 1, value + 2]);
+        bytes
+    }
+
+    fn channel_reset(application_ids: &[i16]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for field in [9_u16, CME_MDP_CHANNEL_RESET_TEMPLATE_ID, 1, 13] {
+            bytes.extend_from_slice(&field.to_le_bytes());
+        }
+        bytes.extend_from_slice(&1234_u64.to_le_bytes());
+        bytes.push(0b1000_0000);
+        bytes.extend_from_slice(&2_u16.to_le_bytes());
+        bytes.push(application_ids.len() as u8);
+        for application_id in application_ids {
+            bytes.extend_from_slice(&application_id.to_le_bytes());
+        }
         bytes
     }
 
@@ -402,5 +569,56 @@ mod tests {
         ));
         assert_eq!(channel.next_sequence(), None);
         assert_eq!(channel.last_sequence(), None);
+    }
+
+    #[test]
+    fn decodes_schema_13_channel_reset_application_ids() {
+        let wire = channel_reset(&[310, 320]);
+        let reset =
+            decode_cme_mdp_channel_reset(SbeMessage::decode(&wire, CME_MDP_BYTE_ORDER).unwrap())
+                .unwrap();
+        assert_eq!(reset.transact_time_ns(), 1234);
+        assert_eq!(reset.match_event_indicator(), 0b1000_0000);
+        assert_eq!(reset.application_count(), 2);
+        assert_eq!(reset.application_ids().collect::<Vec<_>>(), [310, 320]);
+    }
+
+    #[test]
+    fn rejects_wrong_profile_empty_application_list_and_trailing_bytes() {
+        let mut wrong_profile = channel_reset(&[310]);
+        wrong_profile[2..4].copy_from_slice(&55_u16.to_le_bytes());
+        assert_eq!(
+            decode_cme_mdp_channel_reset(
+                SbeMessage::decode(&wrong_profile, CME_MDP_BYTE_ORDER).unwrap()
+            ),
+            Err(CmeMdpChannelResetDecodeError::WrongProfile)
+        );
+
+        let empty = channel_reset(&[]);
+        assert_eq!(
+            decode_cme_mdp_channel_reset(SbeMessage::decode(&empty, CME_MDP_BYTE_ORDER).unwrap()),
+            Err(CmeMdpChannelResetDecodeError::MissingApplications)
+        );
+
+        let mut short_application = channel_reset(&[310]);
+        short_application[17..19].copy_from_slice(&1_u16.to_le_bytes());
+        assert_eq!(
+            decode_cme_mdp_channel_reset(
+                SbeMessage::decode(&short_application, CME_MDP_BYTE_ORDER).unwrap()
+            ),
+            Err(CmeMdpChannelResetDecodeError::GroupBlockTooShort {
+                declared: 1,
+                minimum: 2,
+            })
+        );
+
+        let mut trailing = channel_reset(&[310]);
+        trailing.push(0);
+        assert!(matches!(
+            decode_cme_mdp_channel_reset(
+                SbeMessage::decode(&trailing, CME_MDP_BYTE_ORDER).unwrap()
+            ),
+            Err(CmeMdpChannelResetDecodeError::TrailingBytes { remaining: 1 })
+        ));
     }
 }
