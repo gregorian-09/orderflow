@@ -193,12 +193,19 @@ fn sweep_zero_threshold_short_circuiting_preserves_safe_extreme_inputs() {
 }
 
 fn independent<S: NativeCheckpointSignal>(mut model: S) {
+    let initial = model.try_native_checkpoint().unwrap();
     model.on_analytics(&analytics(300));
     let saved = model.try_native_checkpoint().unwrap();
     let expected = model.snapshot();
     model.on_analytics(&analytics(-300));
     let current = model.try_native_checkpoint().unwrap();
     let current_snapshot = model.snapshot();
+    let mut fresh = model.fresh_configured();
+    let fresh_state = fresh.try_native_checkpoint().unwrap();
+    assert_eq!(initial.payload, fresh_state.payload);
+    assert_eq!(initial.config_hash, fresh_state.config_hash);
+    fresh.on_analytics(&analytics(500));
+    same(current_snapshot.clone(), model.snapshot());
     let restored = model.independent_from_checkpoint(&saved).unwrap();
     same(expected, restored.snapshot());
     same(current_snapshot.clone(), model.snapshot());
@@ -226,6 +233,9 @@ fn unsafe_receiver<S: NativeCheckpointSignal>(mut model: S, invalid: AnalyticsSn
     let expected = model.snapshot();
     model.on_analytics(&invalid);
     assert!(model.try_native_checkpoint().is_err());
+    // Reset construction reads parameters even when current observations would
+    // overflow model evaluation. It never captures or evaluates the receiver.
+    assert!(model.fresh_configured().try_native_checkpoint().is_ok());
     let candidate = model.independent_from_checkpoint(&saved).unwrap();
     same(expected, candidate.snapshot());
     assert!(model.try_native_checkpoint().is_err());

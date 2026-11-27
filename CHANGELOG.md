@@ -7,6 +7,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Added
 
+- Added explicit scoped book-snapshot recovery with acknowledged trade-history
+  reset, fresh native analytics/models and bounded post-snapshot WAL replay.
+  Preparation preserves live state; publication retains scope/input fences and
+  requires fresh admission evidence and signals. Automatic source recovery (R11)
+  remains partial.
+
 - Added opt-in scoped runtime resource isolation below shared normalized adapters.
   Static source/partition/instrument reservations, compact bounded queues,
   independent native signal/analytics owners and fair per-drain work quotas keep

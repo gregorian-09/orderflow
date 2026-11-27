@@ -15,6 +15,12 @@ pub trait NativeCheckpointSignal: CheckpointableSignal + sealed::Sealed + Sized 
     /// Returns native identity/version metadata without evaluating current state.
     fn native_descriptor(&self) -> &'static SignalDescriptor;
 
+    /// Constructs independent initial state with the receiver's exact parameters.
+    /// Existing observations are neither evaluated nor copied, including unsafe
+    /// current analytics. This performs no allocation and grants no readiness.
+    /// Parameter validity remains the responsibility of fallible capture/restore.
+    fn fresh_configured(&self) -> Self;
+
     /// Captures a native checkpoint with explicit capture failures.
     ///
     /// # Errors
@@ -39,11 +45,14 @@ macro_rules! native {
             fn try_native_checkpoint(&self) -> Result<SignalCheckpoint, BuiltinCheckpointError> {
                 self.try_checkpoint()
             }
-            fn independent_from_checkpoint(&self, checkpoint: &SignalCheckpoint) -> Result<Self, SignalCheckpointRestoreError> {
+            fn fresh_configured(&self) -> Self {
                 // Exhaustive destructuring makes every new native field require
                 // a deliberate reconstruction/schema decision.
                 let Self { latest: _, $($parameter,)+ } = self;
-                let mut candidate = Self::new($(*$parameter),+);
+                Self::new($(*$parameter),+)
+            }
+            fn independent_from_checkpoint(&self, checkpoint: &SignalCheckpoint) -> Result<Self, SignalCheckpointRestoreError> {
+                let mut candidate = self.fresh_configured();
                 candidate.restore_checkpoint(checkpoint)?;
                 Ok(candidate)
             }

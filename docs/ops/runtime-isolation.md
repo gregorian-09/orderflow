@@ -141,6 +141,29 @@ profile/metadata/recovery/permission evidence, then ingest a fresh signal before
 OMS admission. A cached-signal read while waiting does not revoke newly published
 evidence. One instrument's restored authority cannot reopen another instrument.
 
+## Explicit book-only recovery
+
+When a source can recover its book but cannot recover intervening trades, use
+`prepare_scope_snapshot_reset` with an `IsolationSnapshotResetBoundary`. Supply
+the actual source-validated `BookSnapshot`, its coordinated normalized-WAL anchor,
+and an explicit acknowledgement of discarded native trade history. The snapshot
+book counter, trade-history counter and WAL ordinal are distinct sequence domains.
+The snapshot alone does not prove metadata freshness or source authenticity.
+
+This path deliberately clears all accumulators, auxiliary observations, pending
+bars, cached signals and model observations, retaining exact model parameters and
+frozen scope policy. It seeds the actual book without inventing book/trade events;
+empty books retain their provider sequence. Bounded contiguous post-snapshot WAL
+replay creates only fresh analytics. Both observed book and trade watermarks must
+be covered. Malformed images, invalid tails and stale plans preserve the old paused
+domain. Preparation invokes no live clock, transport or permission callback.
+
+`commit_scope_snapshot_reset` applies the same atomic publication fences as full
+checkpoint recovery. Its report distinguishes the snapshot boundary, acknowledged
+trade reset, discarded accumulator trade count and replayed tail. Consumer stamps
+remain revoked; peers retain their state and admission. This explicit host-driven
+primitive supports R11 but does not drive adapter services or publish readiness.
+
 ## Memory accounting and verification
 
 Each leaf logically reserves 256 MiB for retained native state, without allocating

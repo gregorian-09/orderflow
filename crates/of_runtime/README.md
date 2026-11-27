@@ -24,6 +24,11 @@ own native analytics and one of the six sealed native signal models.
 Strict per-kind sequence checks remain the default. Explicit `SourceValidated`
 policy supports multi-row packet sequences and sparse counters when the pinned
 adapter/service owner already validates actual wire/session continuity.
+For explicitly acknowledged book-only recovery, `prepare_scope_snapshot_reset`
+stages the actual book image with fresh analytics/model observations and bounded
+post-snapshot replay. `commit_scope_snapshot_reset` retains atomic scope/input
+fences and revokes consumer stamps. It reports discarded history and requires
+fresh evidence and a fresh signal. Automatic adapter recovery remains R11 work.
 
 ```rust
 use of_adapters::RawEvent;

@@ -63,5 +63,10 @@ pub use engine::{
     IsolationState,
 };
 
+/// Explicit bounded snapshot baselines that discard incomplete analytics history.
+pub use engine::{
+    IsolationSnapshotResetBoundary, IsolationSnapshotResetPlan, IsolationSnapshotResetReport,
+};
+
 #[cfg(test)]
 include!("testing/tests.rs");

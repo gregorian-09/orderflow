@@ -8,7 +8,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 #[derive(Debug, Clone)]
 pub struct IsolationRecoveryTicket {
     context: Arc<()>,
-    slot: usize,
+    pub(super) slot: usize,
     source_epoch: u64,
     partition_epoch: u64,
     scope_epoch: u64,
@@ -158,7 +158,10 @@ impl<S: NativeCheckpointSignal> IsolatedRuntime<S> {
             scope_epoch: scope.epoch,
         })
     }
-    fn check_ticket(&self, ticket: &IsolationRecoveryTicket) -> Result<(), IsolationError> {
+    pub(super) fn check_ticket(
+        &self,
+        ticket: &IsolationRecoveryTicket,
+    ) -> Result<(), IsolationError> {
         self.owns(&ticket.context)?;
         let scope = self
             .scopes

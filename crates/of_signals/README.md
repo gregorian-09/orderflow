@@ -1588,3 +1588,6 @@ models from validated checkpoints under the receiver's exact parameters. It
 constructs a fresh model without evaluating or cloning the receiver's current
 analytics. This supports detached complete-runtime restoration in `of_runtime`;
 custom/composite models remain unsupported by that runtime contract.
+`fresh_configured` also exposes initial independent model state for an explicitly
+acknowledged analytics reset. It copies exact parameters without evaluating
+current observations; fallible checkpoint capture/restore validates parameters.

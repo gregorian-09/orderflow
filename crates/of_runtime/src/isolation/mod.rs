@@ -9,11 +9,15 @@ mod native;
 mod processing;
 mod queue;
 mod recovery;
+mod snapshot_reset;
 mod topology;
 pub use contracts::*;
 pub use handles::{IsolationPartition, IsolationScope, IsolationSource};
 use queue::QueuedEvent;
 pub use recovery::{IsolationRecoveryTicket, IsolationRestorePlan};
+pub use snapshot_reset::{
+    IsolationSnapshotResetBoundary, IsolationSnapshotResetPlan, IsolationSnapshotResetReport,
+};
 #[cfg(test)]
 #[path = "testing/invariants.rs"]
 mod tests;

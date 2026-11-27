@@ -65,6 +65,87 @@ fn publish(authority: &ReadinessAuthority, gate: &ReadinessScope) {
 }
 
 #[test]
+fn snapshot_reset_repairs_poisoned_model_without_evaluating_its_observations() {
+    use of_signals::VolumeImbalanceSignal;
+    let limits = IsolationScopeLimits::new(4, 2, 2, 4, 100).unwrap();
+    let budget = limits.reservation();
+    let mut runtime = IsolatedRuntime::new(1, 1, budget, ManualRuntimeClock::new(10)).unwrap();
+    let source = runtime.add_source("source", budget).unwrap();
+    let partition = runtime.add_partition(&source, "partition", budget).unwrap();
+    let mut authority = ReadinessAuthority::new(1, || 100).unwrap();
+    let gate = authority
+        .add_scope(
+            ReadinessScopeDefinition::new("source", "partition", "TEST", "A", "pinned").unwrap(),
+        )
+        .unwrap();
+    let handle = runtime
+        .add_scope(
+            &partition,
+            gate,
+            VolumeImbalanceSignal::new(17),
+            limits,
+            [1; 32],
+        )
+        .unwrap();
+    runtime.start().unwrap();
+    let ticket = runtime.pause_scope(&handle).unwrap();
+    let engine = &mut runtime.scopes[0].engine;
+    engine
+        .domain
+        .signal_module
+        .on_analytics(&AnalyticsSnapshot {
+            buy_volume: i64::MAX,
+            sell_volume: i64::MIN,
+            ..AnalyticsSnapshot::default()
+        });
+    engine.checkpoint_control.as_mut().unwrap().poisoned = true;
+    assert!(engine.domain.signal_module.try_native_checkpoint().is_err());
+    let snapshot = BookSnapshot {
+        symbol: runtime.scopes[0].symbol.clone(),
+        bids: vec![],
+        asks: vec![],
+        last_sequence: 7,
+        ts_exchange_ns: 0,
+        ts_recv_ns: 100,
+    };
+    let plan = runtime
+        .prepare_scope_snapshot_reset(
+            &ticket,
+            &snapshot,
+            IsolationSnapshotResetBoundary::new(MarketDataWalSequence(10), 0).unwrap(),
+            &[],
+            MarketDataWalSequence(10),
+        )
+        .unwrap();
+    assert!(runtime.scopes[0]
+        .engine
+        .domain
+        .signal_module
+        .try_native_checkpoint()
+        .is_err());
+    runtime.commit_scope_snapshot_reset(plan).unwrap();
+    let restored = runtime.scopes[0]
+        .engine
+        .domain
+        .signal_module
+        .try_native_checkpoint()
+        .unwrap();
+    let expected = VolumeImbalanceSignal::new(17)
+        .try_native_checkpoint()
+        .unwrap();
+    assert_eq!(restored.payload, expected.payload);
+    assert_eq!(restored.config_hash, expected.config_hash);
+    assert!(
+        !runtime.scopes[0]
+            .engine
+            .checkpoint_control
+            .as_ref()
+            .unwrap()
+            .poisoned
+    );
+}
+
+#[test]
 fn exhausted_closure_and_observation_generations_never_wrap_or_reopen() {
     for kind in 0..3 {
         let (mut runtime, source, partition, handle, _) = setup(true);

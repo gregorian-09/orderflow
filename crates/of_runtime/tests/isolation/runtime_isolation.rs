@@ -13,6 +13,7 @@ use std::sync::{
 };
 
 const SYMBOLS: [&str; 4] = ["A", "B", "C", "A"];
+mod snapshot_reset;
 struct Fixture {
     runtime: IsolatedRuntime<DeltaMomentumSignal>,
     authority: ReadinessAuthority,
