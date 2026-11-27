@@ -3,7 +3,7 @@
 use crate::{
     decode_cme_mdp_channel_reset, CmeMdpChannelAdmission, CmeMdpChannelError,
     CmeMdpChannelSequencer, CmeMdpFeed, CmeMdpMbpLevel, CmeMdpMbpRecoverySession,
-    CmeMdpMbpRecoverySnapshot, CmeMdpUdpPacket,
+    CmeMdpMbpRecoverySnapshot, CmeMdpRecoverySnapshotMessage, CmeMdpUdpPacket,
 };
 use std::{fmt, sync::Arc};
 
@@ -450,6 +450,36 @@ impl<const CAPACITY: usize> CmeMdpBufferedRecovery<CAPACITY> {
             bids,
             offers,
         })
+    }
+
+    /// Decodes a wire recovery snapshot into caller-owned level buffers and
+    /// binds the resulting snapshot to this owner and generation.
+    ///
+    /// The owner validates phase, instrument identity and configured depth
+    /// before either output buffer is written. CME statistics rows are excluded
+    /// from the MBP levels and remain available from the borrowed message.
+    ///
+    /// # Errors
+    /// Rejects invalid owner state, an unregistered instrument, malformed
+    /// snapshot rows, insufficient buffers or invalid candidate book levels.
+    pub fn prepare_wire_snapshot<'a>(
+        &self,
+        message: CmeMdpRecoverySnapshotMessage<'_>,
+        bids: &'a mut [CmeMdpMbpLevel],
+        offers: &'a mut [CmeMdpMbpLevel],
+    ) -> Result<CmeMdpPreparedBookSnapshot<'a>, CmeMdpBufferedError> {
+        if self.phase != CmeMdpBufferedState::Capturing {
+            return Err(CmeMdpBufferedError::InvalidPhase);
+        }
+        let boundary = message.boundary();
+        let index = self
+            .sessions
+            .binary_search_by_key(&boundary.security_id(), |session| session.security_id())
+            .map_err(|_| CmeMdpBufferedError::UnknownInstrument(boundary.security_id()))?;
+        let depth = self.sessions[index].book().depth();
+        let (bid_count, offer_count) = message.validate_book_levels(depth, depth)?;
+        message.copy_book_levels(bids, offers)?;
+        self.prepare_snapshot(boundary, &bids[..bid_count], &offers[..offer_count])
     }
 
     /// Explicitly replaces a failed/captured generation with trusted live state.

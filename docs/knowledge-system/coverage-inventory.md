@@ -39,7 +39,7 @@ Coverage states are:
 
 | Surface | Authority | Baseline |
 | --- | --- | ---: |
-| Rust declaration candidates | Cargo package `src/` trees | `5935` |
+| Rust declaration candidates | Cargo package `src/` trees | `5984` |
 | C ABI symbol references | `bindings/api_manifest.toml` | `103` |
 | Python public classes | `bindings/python/orderflow/` | `74` |
 | Python public methods | `bindings/python/orderflow/` | `91` |
@@ -211,7 +211,7 @@ Candidate public declarations: `197`
 
 ## `of_adapters` Source Surface
 
-Candidate public declarations: `1482`
+Candidate public declarations: `1514`
 
 | Source file | Candidate declarations |
 | --- | ---: |
@@ -273,13 +273,13 @@ Candidate public declarations: `1482`
 | `crates/of_adapters/src/venues/binance/snapshot_service/worker.rs` | `4` |
 | `crates/of_adapters/src/venues/binance/snapshot_service.rs` | `13` |
 | `crates/of_adapters/src/venues/cme/cme_buffered/application.rs` | `3` |
-| `crates/of_adapters/src/venues/cme/cme_buffered/contracts.rs` | `19` |
+| `crates/of_adapters/src/venues/cme/cme_buffered/contracts.rs` | `20` |
 | `crates/of_adapters/src/venues/cme/cme_buffered/replay.rs` | `1` |
-| `crates/of_adapters/src/venues/cme/cme_buffered.rs` | `15` |
-| `crates/of_adapters/src/venues/cme/cme_channel.rs` | `24` |
+| `crates/of_adapters/src/venues/cme/cme_buffered.rs` | `18` |
+| `crates/of_adapters/src/venues/cme/cme_channel.rs` | `32` |
 | `crates/of_adapters/src/venues/cme/cme_identity.rs` | `26` |
 | `crates/of_adapters/src/venues/cme/cme_incremental.rs` | `27` |
-| `crates/of_adapters/src/venues/cme/cme_instrument_definition.rs` | `18` |
+| `crates/of_adapters/src/venues/cme/cme_instrument_definition.rs` | `25` |
 | `crates/of_adapters/src/venues/cme/cme_instrument_sequence.rs` | `13` |
 | `crates/of_adapters/src/venues/cme/cme_match_event/application.rs` | `3` |
 | `crates/of_adapters/src/venues/cme/cme_match_event/contracts.rs` | `7` |
@@ -289,6 +289,7 @@ Candidate public declarations: `1482`
 | `crates/of_adapters/src/venues/cme/cme_mdp_profile.rs` | `18` |
 | `crates/of_adapters/src/venues/cme/cme_recovery.rs` | `28` |
 | `crates/of_adapters/src/venues/cme/cme_recovery_session.rs` | `22` |
+| `crates/of_adapters/src/venues/cme/cme_recovery_snapshot.rs` | `13` |
 | `crates/of_adapters/src/venues/cme/cme_wire.rs` | `7` |
 | `crates/of_adapters/src/venues/cqg/book.rs` | `3` |
 | `crates/of_adapters/src/venues/cqg/config.rs` | `3` |
@@ -377,7 +378,7 @@ Candidate public declarations: `30`
 
 ## `of_runtime` Source Surface
 
-Candidate public declarations: `379`
+Candidate public declarations: `396`
 
 | Source file | Candidate declarations |
 | --- | ---: |
@@ -402,6 +403,8 @@ Candidate public declarations: `379`
 | `crates/of_runtime/src/isolation/recovery.rs` | `12` |
 | `crates/of_runtime/src/isolation/snapshot_reset.rs` | `8` |
 | `crates/of_runtime/src/isolation/topology.rs` | `3` |
+| `crates/of_runtime/src/lifecycle/shutdown/contracts.rs` | `10` |
+| `crates/of_runtime/src/lifecycle/shutdown/mod.rs` | `7` |
 | `crates/of_runtime/src/observability/metrics.rs` | `7` |
 | `crates/of_runtime/src/observability/source_metrics/contracts.rs` | `9` |
 | `crates/of_runtime/src/observability/source_metrics/engine.rs` | `3` |

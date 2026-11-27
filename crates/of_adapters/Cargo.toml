@@ -55,6 +55,10 @@ name = "cme_buffered"
 path = "tests/venues/cme/cme_buffered.rs"
 
 [[test]]
+name = "cme_recovery_snapshot"
+path = "tests/venues/cme/cme_recovery_snapshot.rs"
+
+[[test]]
 name = "cme_match_event"
 path = "tests/venues/cme/cme_match_event.rs"
 

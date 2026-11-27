@@ -3,7 +3,8 @@
 use crate::{
     CmeMdpChannelError, CmeMdpChannelResetDecodeError, CmeMdpDecodeError, CmeMdpFeed,
     CmeMdpMbpBookError, CmeMdpMbpDecodeError, CmeMdpMbpEntryError, CmeMdpMbpLevel,
-    CmeMdpMbpRecoverySessionError, CmeMdpMbpRecoverySnapshot, CmeMdpUdpPacket,
+    CmeMdpMbpRecoverySessionError, CmeMdpMbpRecoverySnapshot, CmeMdpRecoverySnapshotDecodeError,
+    CmeMdpUdpPacket,
 };
 use std::{fmt, sync::Arc};
 
@@ -243,6 +244,8 @@ pub enum CmeMdpBufferedError {
     Decode(CmeMdpDecodeError),
     /// The channel-reset template or its application group was invalid.
     ChannelResetDecode(CmeMdpChannelResetDecodeError),
+    /// A schema-13 Market Recovery Snapshot was malformed or invalid.
+    RecoverySnapshotDecode(CmeMdpRecoverySnapshotDecodeError),
     /// Channel admission rejected a finite sequence boundary.
     Channel(CmeMdpChannelError),
     /// The pinned MBP decoder rejected a message.
@@ -300,6 +303,9 @@ impl fmt::Display for CmeMdpBufferedError {
             Self::ChannelResetDecode(error) => {
                 write!(f, "CME channel reset rejected: {error}")
             }
+            Self::RecoverySnapshotDecode(error) => {
+                write!(f, "CME recovery snapshot rejected: {error}")
+            }
             Self::Channel(error) => write!(f, "CME retained channel rejected packet: {error}"),
             Self::MbpDecode(error) => write!(f, "CME retained MBP decode failed: {error}"),
             Self::Entry(error) => write!(f, "CME retained entry rejected: {error}"),
@@ -313,6 +319,7 @@ impl std::error::Error for CmeMdpBufferedError {
         match self {
             Self::Decode(e) => Some(e),
             Self::ChannelResetDecode(e) => Some(e),
+            Self::RecoverySnapshotDecode(e) => Some(e),
             Self::Channel(e) => Some(e),
             Self::MbpDecode(e) => Some(e),
             Self::Entry(e) => Some(e),
@@ -333,6 +340,7 @@ macro_rules! convert {
 }
 convert!(CmeMdpDecodeError, Decode);
 convert!(CmeMdpChannelResetDecodeError, ChannelResetDecode);
+convert!(CmeMdpRecoverySnapshotDecodeError, RecoverySnapshotDecode);
 convert!(CmeMdpChannelError, Channel);
 convert!(CmeMdpMbpDecodeError, MbpDecode);
 convert!(CmeMdpMbpEntryError, Entry);

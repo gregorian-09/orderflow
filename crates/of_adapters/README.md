@@ -1583,11 +1583,13 @@ the MBP book validates and mutates price levels; this coordinator decides when
 those pieces describe one trustworthy recovery cycle.
 
 The snapshot boundary contains the instrument's tag 48 `SecurityID`, tag 369
-`LastMsgSeqNumProcessed`, tag 83 `RptSeq`, and tag 60 `TransactTime`. The host
-must decode and validate those fields using the exact CME schema and template
-for its channel before constructing [`CmeMdpMbpRecoverySnapshot`]. The
-coordinator does not treat a generic SBE message as a CME snapshot and does
-not retain the message bytes or price levels.
+`LastMsgSeqNumProcessed`, tag 83 `RptSeq`, and tag 60 `TransactTime`.
+[`CmeMdpRecoverySnapshotMessage`] decodes the pinned channel-310 schema-13
+template 52 and exposes the boundary plus borrowed entries. Its entry iterator
+preserves statistics rows; `into_book_level` selects validated bid/offer rows
+as aggregate levels. The caller still owns conversion into the configured book
+depth and supplies those levels to the atomic snapshot/replay owner. The decoder
+does not retain message bytes or allocate.
 
 ### Recovery states and barriers
 

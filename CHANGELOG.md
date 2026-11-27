@@ -7,6 +7,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Added
 
+- Added a bounded borrowed decoder for CME channel-310 schema-13 template-52
+  Market Recovery Snapshots and connected it to owner-bound buffered replay.
+  Bid/offer rows are validated in caller-owned storage before writes; transport
+  and service scheduling remain host-owned.
+
 - Added a bounded CME schema-13 channel-reset workflow. A matching reset closes
   readiness, empties registered MBP books, discards the invalidated packet epoch,
   and requires a newer complete per-instrument baseline beyond the reset packet

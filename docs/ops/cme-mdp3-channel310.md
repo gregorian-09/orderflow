@@ -270,8 +270,24 @@ documentation and your entitlement before selecting a procedure.
 
 The repository does not send a TCP replay request, subscribe to market
 recovery or implement CME's natural-refresh protocol. The host supplies those
-services. `CmeMdpBufferedRecovery` can own bounded complete-packet retention,
-registered books and candidate snapshot/replay application.
+services. `CmeMdpRecoverySnapshotMessage::decode` accepts the pinned
+channel-310 core schema-1/version-13/template-52 snapshot and exposes tag 369,
+tag 48, tag 83, tag 60, tag 911 and borrowed group entries. The decoder follows
+CME's [full recovery template](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457736274/MDP+3.0+-+Market+Data+Snapshot+-+Full+Recovery).
+`copy_book_levels` validates bid/offer row fields, contiguous levels, price
+order and both caller capacities before writing either output buffer; other
+statistics remain available in the entry iterator. Pass the result to
+`CmeMdpBufferedRecovery::prepare_wire_snapshot`, then commit the complete set
+through `recover_with_snapshots`. That owner retains packets and atomically
+publishes only after every registered instrument and packet boundary validates.
+
+The host checks a fixed `RecoveryDeadline` while its selected service is active.
+If an attempt expires or reconnects, keep readiness closed and install a trusted
+new generation with `reset_from_live`; do not reuse snapshots or packet bytes
+from the old attempt. Endpoint selection, socket lifetime, retry scheduling and
+provider credentials remain host-owned. CME recommends using the Market
+Recovery feed for recovery only and stopping its consumption after required
+state is acquired; see the [MBP/MBOFD recovery procedure](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457672425/MDP+3.0+-+MBP+and+MBOFD+Market+Recovery).
 
 ### Bounded owned packet recovery
 

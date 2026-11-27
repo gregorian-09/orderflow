@@ -40,6 +40,8 @@ mod cme_mdp_profile;
 mod cme_recovery;
 #[path = "venues/cme/cme_recovery_session.rs"]
 mod cme_recovery_session;
+#[path = "venues/cme/cme_recovery_snapshot.rs"]
+mod cme_recovery_snapshot;
 #[path = "venues/cme/cme_wire.rs"]
 mod cme_wire;
 #[path = "contracts/adapter_config.rs"]
@@ -190,6 +192,7 @@ pub use cme_mdp::*;
 pub use cme_mdp_profile::*;
 pub use cme_recovery::*;
 pub use cme_recovery_session::*;
+pub use cme_recovery_snapshot::*;
 pub use cme_wire::*;
 pub use config::*;
 pub use contract::*;
