@@ -1,5 +1,13 @@
 # of_adapters
 
+With `source-readiness`, `BinanceSnapshotAdapter::configure_readiness_scopes`
+binds every active subscription to fixed consumer scopes. Symbol loss revokes
+that scope at detection, before recovery scheduling; shared failure/reset/drop
+revokes all bound scopes. No clock, callback or I/O runs during revocation.
+New unbound subscriptions are rejected after binding. Default adapters retain
+their existing behavior; fresh validated recovery/permission remains necessary
+before reopening consumers.
+
 The Nasdaq canonical bridge optionally exposes `ItchRecoveryImage` and bounded
 `ItchAcceptedPayload` evidence. Separate accepted baseline/final quote images and
 the canonical baseline-prefix count let downstream recovery preserve available

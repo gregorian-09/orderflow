@@ -84,6 +84,19 @@ fn invalid_constructor_preserves_live_resources_and_admission() {
 }
 
 #[test]
+fn underlying_source_cancellation_revokes_without_a_driver_poll() {
+    let (adapter, mut runtime, handle, authority, gate) = setup(true);
+    let mut driver =
+        BinanceRecoveryDriver::new_resetting_analytics(adapter, &mut runtime, &[handle]).unwrap();
+    open(&authority, &gate);
+    let stamp = gate.admit(ReadinessAction::Order).unwrap().stamp();
+    // Bypass the driver's cancel/synchronization paths to exercise the binding
+    // installed on the actual source owner during construction.
+    driver.adapter.cancel();
+    assert!(gate.admit_stamp(&stamp, ReadinessAction::Order).is_err());
+}
+
+#[test]
 fn unavailable_polls_do_not_consume_epochs_and_invalid_work_precedes_source_effects() {
     let (adapter, mut runtime, handle, authority, gate) = setup(true);
     let mut driver = BinanceRecoveryDriver::new_resetting_analytics(

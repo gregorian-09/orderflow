@@ -14,7 +14,7 @@ multiline declarations, and implementation-specific detail.
 ## Features
 
 - `default`: empty feature
-- `binance-recovery`: `of_adapters/binance`
+- `binance-recovery`: `of_adapters/binance`, `of_adapters/source-readiness`
 - `nasdaq-itch`: `of_adapters/nasdaq_itch`
 - `tickbar`: `of_core/tickbar`
 - `async-supervisor`: `dep:tokio`
@@ -204,11 +204,11 @@ multiline declarations, and implementation-specific detail.
 | `enum` | `BinanceRuntimeRecoveryError` | Redacted source, native recovery or consumer publication failure | [`crates/of_runtime/src/isolation/binance_recovery/contracts.rs:54`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/isolation/binance_recovery/contracts.rs#L54) | `present` |
 | `struct` | `BinanceRecoveryPollReport` | Fixed-size summary of one bounded service/native scheduling turn | [`crates/of_runtime/src/isolation/binance_recovery/contracts.rs:86`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/isolation/binance_recovery/contracts.rs#L86) | `present` |
 | `struct` | `BinanceRecoveryDriver` | Drives one exclusively owned Binance snapshot service into fixed runtime scopes | [`crates/of_runtime/src/isolation/binance_recovery/mod.rs:38`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/isolation/binance_recovery/mod.rs#L38) | `present` |
-| `fn` | `new_resetting_analytics` | Binds an already connected/subscribed service to started isolated scopes | [`crates/of_runtime/src/isolation/binance_recovery/mod.rs:57`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/isolation/binance_recovery/mod.rs#L57) | `present` |
-| `fn` | `set_metadata` | Supplies trusted pinned metadata separately from actual source recovery | [`crates/of_runtime/src/isolation/binance_recovery/mod.rs:135`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/isolation/binance_recovery/mod.rs#L135) | `present` |
-| `fn` | `adapter` | Borrows source diagnostics without exposing mutable transport ownership | [`crates/of_runtime/src/isolation/binance_recovery/mod.rs:158`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/isolation/binance_recovery/mod.rs#L158) | `present` |
-| `fn` | `last_error` | Returns the most recent per-scope failure, if this driver owns the handle | [`crates/of_runtime/src/isolation/binance_recovery/mod.rs:162`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/isolation/binance_recovery/mod.rs#L162) | `present` |
-| `fn` | `cancel` | Revokes all bound consumers before cancelling/joining the owned service | [`crates/of_runtime/src/isolation/binance_recovery/mod.rs:172`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/isolation/binance_recovery/mod.rs#L172) | `present` |
+| `fn` | `new_resetting_analytics` | Binds an already connected/subscribed service to started isolated scopes | [`crates/of_runtime/src/isolation/binance_recovery/mod.rs:58`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/isolation/binance_recovery/mod.rs#L58) | `present` |
+| `fn` | `set_metadata` | Supplies trusted pinned metadata separately from actual source recovery | [`crates/of_runtime/src/isolation/binance_recovery/mod.rs:146`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/isolation/binance_recovery/mod.rs#L146) | `present` |
+| `fn` | `adapter` | Borrows source diagnostics without exposing mutable transport ownership | [`crates/of_runtime/src/isolation/binance_recovery/mod.rs:169`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/isolation/binance_recovery/mod.rs#L169) | `present` |
+| `fn` | `last_error` | Returns the most recent per-scope failure, if this driver owns the handle | [`crates/of_runtime/src/isolation/binance_recovery/mod.rs:173`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/isolation/binance_recovery/mod.rs#L173) | `present` |
+| `fn` | `cancel` | Revokes all bound consumers before cancelling/joining the owned service | [`crates/of_runtime/src/isolation/binance_recovery/mod.rs:183`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/isolation/binance_recovery/mod.rs#L183) | `present` |
 | `fn` | `poll` | Drives one bounded adapter poll, native drain and per-scope recovery turn | [`crates/of_runtime/src/isolation/binance_recovery/polling.rs:27`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/isolation/binance_recovery/polling.rs#L27) | `present` |
 | `fn` | `restart_scope` | Explicitly restarts one bound source subscription after closing its native scope and invalidating old plans | [`crates/of_runtime/src/isolation/binance_recovery/polling.rs:155`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/isolation/binance_recovery/polling.rs#L155) | `present` |
 | `enum` | `IsolationError` | Scoped ingress, registration or recovery failure | [`crates/of_runtime/src/isolation/contracts.rs:7`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/src/isolation/contracts.rs#L7) | `present` |

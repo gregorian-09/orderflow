@@ -7,6 +7,14 @@ HTTP snapshot requests, retries, gap detection and retained depth replay. Each
 configured instrument maps to one immutable isolated runtime scope. All adapter
 subscriptions must be represented, with distinct symbols below the same source.
 The existing adapter factory, runtime defaults and C ABI are unchanged.
+The runtime feature also enables `of_adapters/source-readiness` and installs
+immutable source-level scope bindings. Actual symbol loss revokes consumer
+epochs inside source input handling, before HTTP scheduling or post-poll runtime
+synchronization. The unaffected peer keeps its stamp. Shared failure, reset,
+cancellation and source destruction revoke all bound scopes before cleanup.
+These operations use concrete scope atomics without clocks, callbacks or I/O;
+they cannot publish permission. Async transport changes still require polling
+to be observed. No background coordinator is implied.
 HTTPS REST endpoints additionally require `of_adapters/transport-tls`; transport
 authorization, hostname verification and the service's HTTP/TLS bounds remain
 unchanged, with no plaintext fallback.
@@ -62,6 +70,9 @@ native scopes close before strict source activation can reset/cancel transport;
 activation failure leaves them closed and preserves diagnostic native domain
 state. External network effects and permission revocation cannot be rolled back.
 Hosts retain runtime scheduling and authority ownership.
+If a transferred source already owns readiness scopes, its destruction on
+rejection also closes those scopes. Direct source configuration rejects invalid
+bindings without changing existing admission or installing a partial mapping.
 
 Supply each scope's real pinned metadata through `set_metadata` using
 `BinanceRecoveryMetadata`: exact profile, metadata generation/revision, freshness

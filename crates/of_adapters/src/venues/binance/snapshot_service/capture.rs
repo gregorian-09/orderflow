@@ -79,6 +79,7 @@ impl BinanceSnapshotAdapter {
     }
 
     pub(super) fn begin_gap(&mut self, index: usize) -> Result<(), Error> {
+        self.readiness.revoke_symbol(&self.slots[index].symbol);
         let old = self.slots[index].id;
         let id = self.next_generation()?;
         let mut replacement = Slot::new(

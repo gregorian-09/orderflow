@@ -58,6 +58,7 @@ destinations. Cargo manifests remain the source of truth.
 | `of_execution_adapters` | `default` | `(empty feature)` |
 | `of_execution_adapters` | `fix` | `dep:of_fix` |
 | `of_adapters` | `default` | `(empty feature)` |
+| `of_adapters` | `source-readiness` | `dep:of_readiness` |
 | `of_adapters` | `transport-tls` | `dep:native-tls` |
 | `of_adapters` | `rithmic` | `dep:native-tls`, `dep:tungstenite` |
 | `of_adapters` | `cqg` | `dep:native-tls`, `dep:tungstenite` |
@@ -70,7 +71,7 @@ destinations. Cargo manifests remain the source of truth.
 | `of_persist` | `(none)` | `(empty feature)` |
 | `of_persist_parquet` | `(none)` | `(empty feature)` |
 | `of_runtime` | `default` | `(empty feature)` |
-| `of_runtime` | `binance-recovery` | `of_adapters/binance` |
+| `of_runtime` | `binance-recovery` | `of_adapters/binance`, `of_adapters/source-readiness` |
 | `of_runtime` | `nasdaq-itch` | `of_adapters/nasdaq_itch` |
 | `of_runtime` | `tickbar` | `of_core/tickbar` |
 | `of_runtime` | `async-supervisor` | `dep:tokio` |

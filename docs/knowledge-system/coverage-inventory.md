@@ -39,7 +39,7 @@ Coverage states are:
 
 | Surface | Authority | Baseline |
 | --- | --- | ---: |
-| Rust declaration candidates | Cargo package `src/` trees | `5918` |
+| Rust declaration candidates | Cargo package `src/` trees | `5919` |
 | C ABI symbol references | `bindings/api_manifest.toml` | `103` |
 | Python public classes | `bindings/python/orderflow/` | `74` |
 | Python public methods | `bindings/python/orderflow/` | `91` |
@@ -211,7 +211,7 @@ Candidate public declarations: `197`
 
 ## `of_adapters` Source Surface
 
-Candidate public declarations: `1479`
+Candidate public declarations: `1480`
 
 | Source file | Candidate declarations |
 | --- | ---: |
@@ -268,6 +268,7 @@ Candidate public declarations: `1479`
 | `crates/of_adapters/src/venues/binance/reconciled.rs` | `5` |
 | `crates/of_adapters/src/venues/binance/snapshot_service/contracts.rs` | `14` |
 | `crates/of_adapters/src/venues/binance/snapshot_service/publication.rs` | `7` |
+| `crates/of_adapters/src/venues/binance/snapshot_service/readiness.rs` | `1` |
 | `crates/of_adapters/src/venues/binance/snapshot_service/trades.rs` | `1` |
 | `crates/of_adapters/src/venues/binance/snapshot_service/worker.rs` | `4` |
 | `crates/of_adapters/src/venues/binance/snapshot_service.rs` | `13` |

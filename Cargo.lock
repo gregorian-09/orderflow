@@ -654,6 +654,7 @@ version = "0.5.0"
 dependencies = [
  "native-tls",
  "of_core",
+ "of_readiness",
  "serde",
  "serde_json",
  "socket2",

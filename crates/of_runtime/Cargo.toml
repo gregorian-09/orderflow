@@ -19,7 +19,7 @@ all-features = true
 
 [features]
 default = []
-binance-recovery = ["of_adapters/binance"]
+binance-recovery = ["of_adapters/binance", "of_adapters/source-readiness"]
 nasdaq-itch = ["of_adapters/nasdaq_itch"]
 tickbar = ["of_core/tickbar"]
 async-supervisor = ["dep:tokio"]

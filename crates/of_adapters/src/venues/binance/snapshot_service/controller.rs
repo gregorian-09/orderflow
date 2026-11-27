@@ -12,6 +12,9 @@ impl BinanceSnapshotAdapter {
         let result = batch
             .iter()
             .try_for_each(|message| self.process_text(&message.payload, message.received));
+        if result.is_err() {
+            self.readiness.revoke_all();
+        }
         batch.clear();
         self.inbound = batch;
         result?;
@@ -160,6 +163,7 @@ impl BinanceSnapshotAdapter {
             if !matches!(self.slots[index].state, State::Ready | State::Failed)
                 && Instant::now() >= self.slots[index].deadline
             {
+                self.readiness.revoke_symbol(&self.slots[index].symbol);
                 self.cancel_for(self.slots[index].id)?;
                 self.fail_symbol(index, Error::TimedOut);
             }
@@ -167,6 +171,7 @@ impl BinanceSnapshotAdapter {
         Ok(())
     }
     pub(super) fn fail_symbol(&mut self, index: usize, error: Error) {
+        self.readiness.revoke_symbol(&self.slots[index].symbol);
         if !matches!(error, Error::AttemptsExhausted | Error::TimedOut) {
             self.slots[index].last_attempt_error = Some(error);
         }
@@ -217,6 +222,7 @@ impl BinanceSnapshotAdapter {
         Ok(())
     }
     pub(super) fn reset_all(&mut self, now: Instant) -> Result<(), Error> {
+        self.readiness.revoke_all();
         if let Some(fetch) = self.fetch.take() {
             self.endpoint = Some(fetch.cancel()?);
         }
@@ -230,6 +236,7 @@ impl BinanceSnapshotAdapter {
         Ok(())
     }
     pub(super) fn connection_lost(&mut self) -> Result<(), Error> {
+        self.readiness.revoke_all();
         self.inner.connected = false;
         self.inner.websocket_policy.disconnected();
         self.reset_all(Instant::now())?;
@@ -240,6 +247,7 @@ impl BinanceSnapshotAdapter {
         Ok(())
     }
     pub(super) fn fail_service(&mut self, error: Error) {
+        self.readiness.revoke_all();
         if let Some(fetch) = self.fetch.take() {
             if let Ok(endpoint) = fetch.cancel() {
                 self.endpoint = Some(endpoint);

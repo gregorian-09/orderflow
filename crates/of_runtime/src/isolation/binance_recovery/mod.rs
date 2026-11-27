@@ -45,6 +45,7 @@ impl BinanceRecoveryDriver {
     /// All bindings must share one source and have distinct canonical instruments.
     /// Construction reserves control state before closing their consumer scopes.
     /// Passing the service transfers transport ownership, including on rejection.
+    /// Dropping a rejected source also revokes any scopes it already owned.
     /// Enables strict typed/provider-ID trade ingress, starting fresh source
     /// recovery and discarding queued legacy output. Existing HTTP work can be
     /// cancelled/joined within its service request deadline after native closure.
@@ -108,6 +109,16 @@ impl BinanceRecoveryDriver {
         }
         // All pure/fallible binding preflight precedes closure. Consumers must
         // be closed before source activation can cancel/reset live transport.
+        let mut source_scopes = Vec::new();
+        source_scopes
+            .try_reserve_exact(bindings.len())
+            .map_err(|_| BinanceRuntimeRecoveryError::Configuration)?;
+        source_scopes.extend(
+            bindings
+                .iter()
+                .map(|binding| (binding.symbol.clone(), binding.gate.clone())),
+        );
+        adapter.configure_readiness_scopes(&source_scopes)?;
         for binding in &bindings {
             runtime.pause_scope(&binding.handle)?;
         }

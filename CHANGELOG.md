@@ -7,6 +7,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Added
 
+- Added opt-in Binance source-level readiness bindings, installed automatically
+  by the scoped recovery driver. Detected symbol gaps/failures revoke the target
+  before recovery scheduling, while peers retain admission. Shared failure,
+  reset, cancellation and source drop close all bound scopes before cleanup.
+  Revocation invokes no clocks, callbacks or I/O; existing defaults stay unchanged.
+
 - Added separate Nasdaq metadata observation/admission clocks for accepted replay.
   Reordered original receipts preserve component age; replay and duplicates cannot
   refresh old evidence. Ready snapshots expose exact exclusive age expiry and

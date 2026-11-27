@@ -3,6 +3,7 @@ mod capture;
 mod contracts;
 mod controller;
 mod publication;
+mod readiness;
 mod recovery;
 mod trades;
 mod worker;
@@ -77,6 +78,7 @@ impl Slot {
 /// authorization and polling cadence. Drop/cancel joins at most one bounded request;
 /// an OS connect can take the remaining request timeout before observing cancellation.
 pub struct BinanceSnapshotAdapter {
+    readiness: readiness::SourceReadiness,
     strict_trades: bool,
     context: std::sync::Arc<()>,
     inner: BinanceAdapter,
@@ -164,6 +166,7 @@ impl BinanceSnapshotAdapter {
             .try_reserve_exact(policy.ingress)
             .map_err(|_| BinanceSnapshotError::Capacity)?;
         Ok(Self {
+            readiness: readiness::SourceReadiness::default(),
             strict_trades: false,
             context: std::sync::Arc::new(()),
             inner,
@@ -259,6 +262,9 @@ impl BinanceSnapshotAdapter {
             return self.unsubscribe_depth(&request.symbol);
         }
         self.admit()?;
+        if !self.readiness.allows(&request.symbol) {
+            return Err(BinanceSnapshotError::InvalidConfig);
+        }
         if usize::from(request.depth_levels) > self.policy.snapshot_limit {
             return Err(BinanceSnapshotError::InvalidConfig);
         }
@@ -277,9 +283,9 @@ impl BinanceSnapshotAdapter {
         }
         let id = self.next_generation()?;
         let replacement = Slot::new(request.symbol.clone(), id, Instant::now(), self.policy);
-        self.inner
-            .subscribe(request)
-            .map_err(|_| BinanceSnapshotError::WebSocket)?;
+        self.readiness.revoke_symbol(&request.symbol);
+        let result = self.inner.subscribe(request);
+        self.check_control_result(result)?;
         if let Some(index) = index {
             self.cancel_for(self.slots[index].id)?;
             self.clear_capture(index);
@@ -299,9 +305,9 @@ impl BinanceSnapshotAdapter {
         if !valid_service_symbol(symbol) {
             return Err(BinanceSnapshotError::InvalidConfig);
         }
-        self.inner
-            .unsubscribe(symbol.clone())
-            .map_err(|_| BinanceSnapshotError::WebSocket)?;
+        self.readiness.revoke_symbol(symbol);
+        let result = self.inner.unsubscribe(symbol.clone());
+        self.check_control_result(result)?;
         if let Some(index) = self.slots.iter().position(|slot| &slot.symbol == symbol) {
             self.cancel_for(self.slots[index].id)?;
             self.clear_capture(index);
@@ -345,6 +351,7 @@ impl BinanceSnapshotAdapter {
         let queued = self.inner.queue.len();
         let result = self.advance();
         if let Err(error) = result {
+            self.readiness.revoke_all();
             self.inner.queue.truncate(queued);
             for slot in &mut self.slots {
                 slot.candidate = None;
@@ -370,6 +377,7 @@ impl BinanceSnapshotAdapter {
 }
 impl Drop for BinanceSnapshotAdapter {
     fn drop(&mut self) {
+        self.readiness.revoke_all();
         if let Some(fetch) = self.fetch.take() {
             let _ = fetch.cancel();
         }

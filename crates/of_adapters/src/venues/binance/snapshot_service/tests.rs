@@ -1,5 +1,8 @@
 //! Deterministic service state-machine coverage; no socket or HTTP worker starts here.
 use super::*;
+#[cfg(feature = "source-readiness")]
+#[path = "testing/readiness.rs"]
+mod readiness;
 #[path = "testing/strict_trades.rs"]
 mod strict_trades;
 
