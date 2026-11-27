@@ -459,7 +459,20 @@ Allocation reservations are fallible. The byte trait uses these defaults; typed
 methods allow explicit limits. Frames supply no checksum, authentication, runtime
 identity, WAL anchor or readiness evidence.
 
-Pattern state preserves map contents, but its existing hash-based pruning and
-wall-clock book observations do not guarantee deterministic replay at capacity.
+Pattern state preserves map contents. For deterministic recording and replay,
+use [`PatternDetector::try_on_trade_replay`],
+[`PatternDetector::try_on_book_update_at`] and [`PatternDetector::snapshot_at`].
+Book updates and snapshots use caller-supplied observation timestamps; floating
+profile reductions use ascending price order. At capacity, maps evict their
+smallest key (side then price for side-qualified keys), regardless of hash seed.
+Guarded updates reject negative trade volume, native mutation overflow or storage
+reservation failure before changing semantic state; reservations may grow private
+capacity. Snapshot arithmetic keeps the native valid-state/book contract and does
+not validate untrusted books. Exact floating-point results remain platform-bound.
+Legacy methods retain wall-clock observations and arbitrary eviction, so callers
+must choose the replay path consistently for both recording and continuation.
+The state format and native struct fields remain unchanged.
+
 Full runtime composition, identity/configuration checks, integrity/WAL validation
-and replay before readiness remain R13 work.
+and staged replay before readiness remain R13 work; the runtime has not yet opted
+into these explicit pattern replay methods.

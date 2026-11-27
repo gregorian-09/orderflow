@@ -1,6 +1,9 @@
 #[path = "owner_state/patterns.rs"]
 mod checkpoint_state;
 use super::*;
+#[path = "patterns/replay.rs"]
+mod replay;
+pub use replay::PatternReplayError;
 
 /// All detected practitioner patterns in one snapshot.
 /// Snapshot of all detected practitioner patterns.
@@ -214,6 +217,16 @@ impl PatternDetector {
         _buy_volume: i64,
         _sell_volume: i64,
     ) {
+        self.on_trade_inner::<false>(price, size, ts_exchange_ns, cumulative_delta);
+    }
+
+    fn on_trade_inner<const DETERMINISTIC: bool>(
+        &mut self,
+        price: i64,
+        size: i64,
+        ts_exchange_ns: u64,
+        cumulative_delta: i64,
+    ) {
         if self.session_start_ns == 0 {
             self.session_start_ns = ts_exchange_ns;
         }
@@ -240,8 +253,11 @@ impl PatternDetector {
         *self.level_volume.entry(price).or_insert(0) += size;
         // Accumulate composite (multi-session) volume profile
         *self.composite_level_volume.entry(price).or_insert(0) += size;
-        prune_hash_map(&mut self.level_volume, DEFAULT_PATTERN_PRICE_LEVEL_CAP);
-        prune_hash_map(
+        replay::prune::<DETERMINISTIC, _, _>(
+            &mut self.level_volume,
+            DEFAULT_PATTERN_PRICE_LEVEL_CAP,
+        );
+        replay::prune::<DETERMINISTIC, _, _>(
             &mut self.composite_level_volume,
             DEFAULT_PATTERN_PRICE_LEVEL_CAP,
         );
@@ -295,6 +311,16 @@ impl PatternDetector {
             .unwrap_or_default()
             .as_nanos() as u64;
 
+        self.on_book_update_inner::<false>(side, price, size, ts);
+    }
+
+    fn on_book_update_inner<const DETERMINISTIC: bool>(
+        &mut self,
+        side: Side,
+        price: i64,
+        size: i64,
+        ts: u64,
+    ) {
         let side_key: i8 = match side {
             Side::Bid => 0,
             Side::Ask => 1,
@@ -384,27 +410,39 @@ impl PatternDetector {
         self.large_bid_prices.retain(|(t, _, _)| *t > cutoff);
         self.large_ask_prices.retain(|(t, _, _)| *t > cutoff);
         self.recent_levels.retain(|(t, _, _)| *t > cutoff);
-        prune_hash_map(&mut self.bid_level_sizes, DEFAULT_PATTERN_PRICE_LEVEL_CAP);
-        prune_hash_map(&mut self.ask_level_sizes, DEFAULT_PATTERN_PRICE_LEVEL_CAP);
-        prune_hash_map(
+        replay::prune::<DETERMINISTIC, _, _>(
+            &mut self.bid_level_sizes,
+            DEFAULT_PATTERN_PRICE_LEVEL_CAP,
+        );
+        replay::prune::<DETERMINISTIC, _, _>(
+            &mut self.ask_level_sizes,
+            DEFAULT_PATTERN_PRICE_LEVEL_CAP,
+        );
+        replay::prune::<DETERMINISTIC, _, _>(
             &mut self.bid_level_timestamps,
             DEFAULT_PATTERN_PRICE_LEVEL_CAP,
         );
-        prune_hash_map(
+        replay::prune::<DETERMINISTIC, _, _>(
             &mut self.ask_level_timestamps,
             DEFAULT_PATTERN_PRICE_LEVEL_CAP,
         );
-        prune_hash_map(&mut self.bid_prev_sizes, DEFAULT_PATTERN_PRICE_LEVEL_CAP);
-        prune_hash_map(&mut self.ask_prev_sizes, DEFAULT_PATTERN_PRICE_LEVEL_CAP);
-        prune_hash_map(
+        replay::prune::<DETERMINISTIC, _, _>(
+            &mut self.bid_prev_sizes,
+            DEFAULT_PATTERN_PRICE_LEVEL_CAP,
+        );
+        replay::prune::<DETERMINISTIC, _, _>(
+            &mut self.ask_prev_sizes,
+            DEFAULT_PATTERN_PRICE_LEVEL_CAP,
+        );
+        replay::prune::<DETERMINISTIC, _, _>(
             &mut self.level_first_seen,
             DEFAULT_PATTERN_PRICE_LEVEL_CAP * 2,
         );
-        prune_hash_map(
+        replay::prune::<DETERMINISTIC, _, _>(
             &mut self.level_last_seen,
             DEFAULT_PATTERN_PRICE_LEVEL_CAP * 2,
         );
-        prune_hash_map(
+        replay::prune::<DETERMINISTIC, _, _>(
             &mut self.level_max_size,
             DEFAULT_PATTERN_PRICE_LEVEL_CAP * 2,
         );
@@ -418,11 +456,21 @@ impl PatternDetector {
         _mean_volume: f64,
         _std_volume: f64,
     ) -> PatternSnapshot {
-        let mut snap = PatternSnapshot::default();
         let now_ns = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos() as u64;
+
+        self.snapshot_inner(book, now_ns, self.level_volume.values().copied())
+    }
+
+    fn snapshot_inner(
+        &self,
+        book: &BookSnapshot,
+        now_ns: u64,
+        volume_rows: impl Iterator<Item = i64>,
+    ) -> PatternSnapshot {
+        let mut snap = PatternSnapshot::default();
 
         // ---- 2.1 Footprint Chart Patterns ----
 
@@ -702,7 +750,7 @@ impl PatternDetector {
             let mut hvn = 0u32;
             let mut lvn = 0u32;
 
-            for &vol in self.level_volume.values() {
+            for vol in volume_rows {
                 if vol <= 0 {
                     continue;
                 }

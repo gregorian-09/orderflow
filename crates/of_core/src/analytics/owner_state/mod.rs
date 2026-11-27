@@ -169,8 +169,9 @@ pub(crate) mod sealed {
 /// Sealed typed state contract for the library's auxiliary analytics owners.
 /// State includes effective owner configuration, histories and pending samples.
 /// Runtime identity/configuration permission and WAL publication remain separate.
-/// Pattern archives preserve map contents, but existing hash-based eviction and
-/// wall-clock book observations do not provide deterministic replay at capacity.
+/// Pattern archives preserve map contents. Use the detector's explicit replay
+/// updates and `snapshot_at` for deterministic continuation; legacy hash eviction
+/// and wall-clock observations do not provide deterministic replay at capacity.
 ///
 /// # Example
 /// ```

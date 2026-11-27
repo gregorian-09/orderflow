@@ -7,6 +7,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Added
 
+- Added opt-in pattern replay updates with recorded book timestamps, deterministic
+  bounded eviction and stable profile reductions. Guarded updates reserve storage
+  and check native mutation arithmetic before changing semantic state. Checkpoint
+  continuation now matches at full trade/book map capacity on the explicit path;
+  existing methods and state schemas are preserved. Runtime integration is R13.
+
 - Added bounded, versioned checkpoints for 25 native auxiliary analytics owners,
   including effective configuration, pending samples and exact floating-point bits.
   Typed restore validates shape and aggregate storage budgets before replacing any

@@ -31,3 +31,7 @@ path = "tests/persistence/accumulator_state.rs"
 [[test]]
 name = "owner_state"
 path = "tests/persistence/owner_state.rs"
+
+[[test]]
+name = "pattern_replay"
+path = "tests/persistence/pattern_replay.rs"
