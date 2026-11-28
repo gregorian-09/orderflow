@@ -450,6 +450,87 @@ pub struct CmeMdpDecodedRepoDefinitionWithRelatedInstruments<'a> {
     pub related_instruments: CmeMdpRepoRelatedInstruments<'a>,
 }
 
+/// One collateral instrument from a schema-13 repo `NoUnderlyings` row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpRepoUnderlying<'a> {
+    /// Optional CME `SecurityID` from tag 309; `i32::MIN` is the null sentinel.
+    pub security_id: Option<i32>,
+    /// Borrowed fixed-width tag-311 symbol, including padding.
+    pub symbol: &'a [u8],
+    /// Borrowed fixed-width tag-458 alternate identifier, including padding.
+    pub alternate_id: &'a [u8],
+    /// Tag 459 alternate-identifier source (1 is CUSIP, 4 is ISIN).
+    pub alternate_id_source: i32,
+    /// Borrowed fixed-width tag-2720 full name, including padding.
+    pub full_name: &'a [u8],
+    /// Borrowed fixed-width tag-310 security type, including padding.
+    pub security_type: &'a [u8],
+    /// Borrowed fixed-width tag-592 country code, including padding.
+    pub country_of_issue: &'a [u8],
+    /// Borrowed fixed-width tag-306 issuer, including padding.
+    pub issuer: &'a [u8],
+    /// Optional maximum lifetime in years from tag 37717; 255 is null.
+    pub max_lifetime_years: Option<u8>,
+    /// Optional minimum days to maturity from tag 37718; 65535 is null.
+    pub min_days_to_maturity: Option<u16>,
+    /// Optional tag-37519 underlying instrument GUID; `u64::MAX` is null.
+    pub instrument_guid: Option<u64>,
+    /// Optional tag-542 maturity date as days since the Unix epoch; 65535 is null.
+    pub maturity_date_days: Option<u16>,
+}
+
+/// Allocation-free view of a repo definition's collateral instruments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpRepoUnderlyings<'a> {
+    entries: SbeRepeatingGroup<'a>,
+}
+
+impl<'a> CmeMdpRepoUnderlyings<'a> {
+    /// Returns the number of collateral rows.
+    pub const fn len(self) -> usize {
+        self.entries.len()
+    }
+
+    /// Returns whether this repo has no collateral rows.
+    pub const fn is_empty(self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Returns one decoded collateral row without allocating.
+    pub fn get(self, index: usize) -> Option<CmeMdpRepoUnderlying<'a>> {
+        let bytes = self.entries.entries().nth(index)?.bytes();
+        let security_id = i32::from_le_bytes(bytes[20..24].try_into().ok()?);
+        let alternate_id_source = i32::from_le_bytes(bytes[36..40].try_into().ok()?);
+        let min_days_to_maturity = u16::from_le_bytes(bytes[106..108].try_into().ok()?);
+        let instrument_guid = u64::from_le_bytes(bytes[108..116].try_into().ok()?);
+        let maturity_date_days = u16::from_le_bytes(bytes[116..118].try_into().ok()?);
+        Some(CmeMdpRepoUnderlying {
+            symbol: &bytes[0..20],
+            security_id: (security_id != i32::MIN).then_some(security_id),
+            alternate_id: &bytes[24..36],
+            alternate_id_source,
+            full_name: &bytes[40..70],
+            security_type: &bytes[70..78],
+            country_of_issue: &bytes[78..80],
+            issuer: &bytes[80..105],
+            max_lifetime_years: (bytes[105] != u8::MAX).then_some(bytes[105]),
+            min_days_to_maturity: (min_days_to_maturity != u16::MAX)
+                .then_some(min_days_to_maturity),
+            instrument_guid: (instrument_guid != u64::MAX).then_some(instrument_guid),
+            maturity_date_days: (maturity_date_days != u16::MAX).then_some(maturity_date_days),
+        })
+    }
+}
+
+/// A repo definition with its borrowed collateral rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpDecodedRepoDefinitionWithUnderlyings<'a> {
+    /// Scalar definition, lifecycle action, and borrowed repo symbol.
+    pub definition: CmeMdpDecodedInstrumentDefinitionWithSymbol<'a>,
+    /// Borrowed repo collateral values from the schema-13 repeating group.
+    pub underlyings: CmeMdpRepoUnderlyings<'a>,
+}
+
 /// One tailor-made repo broken-date contract from the schema-13 group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CmeMdpRepoBrokenDate {
@@ -816,6 +897,28 @@ pub fn decode_cme_mdp_repo_definition_with_related_instruments(
     })
 }
 
+/// Decodes template 58 and preserves its repo collateral instruments.
+///
+/// Each schema-13 collateral row is validated before a borrowed view is
+/// returned. The view includes the fixed-width identifiers and names plus the
+/// optional security ID, lifetime, maturity, and GUID values.
+///
+/// # Errors
+/// Returns the same profile and definition errors as
+/// [`decode_cme_mdp_repo_definition`], including malformed trailing groups.
+pub fn decode_cme_mdp_repo_definition_with_underlyings(
+    message: SbeMessage<'_>,
+) -> Result<CmeMdpDecodedRepoDefinitionWithUnderlyings<'_>, CmeMdpInstrumentDefinitionDecodeError> {
+    let definition = decode_cme_mdp_repo_definition_with_symbol(message)?;
+    let underlyings = decode_repo_underlyings(message)?;
+    Ok(CmeMdpDecodedRepoDefinitionWithUnderlyings {
+        definition,
+        underlyings: CmeMdpRepoUnderlyings {
+            entries: underlyings,
+        },
+    })
+}
+
 /// Decodes template 58 and preserves related repo instruments and broken dates.
 ///
 /// The underlying, related-instrument, and broken-date groups are all validated
@@ -845,12 +948,33 @@ pub fn decode_cme_mdp_repo_definition_with_relationships(
 fn decode_repo_relationship_groups(
     message: SbeMessage<'_>,
 ) -> Result<(SbeRepeatingGroup<'_>, SbeRepeatingGroup<'_>), CmeMdpInstrumentDefinitionDecodeError> {
+    let (_, related_instruments, broken_dates) = decode_repo_groups(message)?;
+    Ok((related_instruments, broken_dates))
+}
+
+fn decode_repo_underlyings(
+    message: SbeMessage<'_>,
+) -> Result<SbeRepeatingGroup<'_>, CmeMdpInstrumentDefinitionDecodeError> {
+    let (underlyings, _, _) = decode_repo_groups(message)?;
+    Ok(underlyings)
+}
+
+fn decode_repo_groups(
+    message: SbeMessage<'_>,
+) -> Result<
+    (
+        SbeRepeatingGroup<'_>,
+        SbeRepeatingGroup<'_>,
+        SbeRepeatingGroup<'_>,
+    ),
+    CmeMdpInstrumentDefinitionDecodeError,
+> {
     let mut groups = ByteCursor::new(message.extension_body()?);
     skip_definition_group(&mut groups, 9)?; // NoEvents
     skip_definition_group(&mut groups, 4)?; // NoMDFeedTypes
     skip_definition_group(&mut groups, 4)?; // NoInstAttrib
     skip_definition_group(&mut groups, 5)?; // NoLotTypeRules
-    skip_definition_group(&mut groups, 118)?; // NoUnderlyings
+    let underlyings = decode_definition_group(&mut groups, 118)?;
     let related_instruments = decode_definition_group(&mut groups, 32)?;
     let broken_dates = decode_definition_group(&mut groups, 16)?;
     if !groups.is_empty() {
@@ -858,7 +982,7 @@ fn decode_repo_relationship_groups(
             remaining: groups.remaining(),
         });
     }
-    Ok((related_instruments, broken_dates))
+    Ok((underlyings, related_instruments, broken_dates))
 }
 
 /// Decodes one exact schema-13 CME spread Security Definition.
@@ -1835,6 +1959,27 @@ mod tests {
         wire
     }
 
+    fn repo_definition_with_underlying() -> Vec<u8> {
+        let mut wire = definition_message(58, 276, b'A', b"GBX\x0a", &[118, 32, 16]);
+        let underlyings_offset = 8 + 276 + 3 + 7 + 3 + 3;
+        wire[underlyings_offset + 2] = 1;
+        let mut entry = vec![b' '; 118];
+        entry[0..5].copy_from_slice(b"TBOND");
+        entry[20..24].copy_from_slice(&905_i32.to_le_bytes());
+        entry[24..36].copy_from_slice(b"US91282CJL63");
+        entry[36..40].copy_from_slice(&4_i32.to_le_bytes());
+        entry[40..52].copy_from_slice(b"UST 4.5 2033");
+        entry[70..76].copy_from_slice(b"TBOND ");
+        entry[78..80].copy_from_slice(b"US");
+        entry[80..102].copy_from_slice(b"UNITED STATES TREASURY");
+        entry[105] = 30;
+        entry[106..108].copy_from_slice(&45_u16.to_le_bytes());
+        entry[108..116].copy_from_slice(&0x2122_2324_2526_2728_u64.to_le_bytes());
+        entry[116..118].copy_from_slice(&20_000_u16.to_le_bytes());
+        wire.splice(underlyings_offset + 3..underlyings_offset + 3, entry);
+        wire
+    }
+
     fn repo_definition_with_broken_date() -> Vec<u8> {
         let mut wire = repo_definition_with_related_instrument();
         let broken_dates_offset = 8 + 276 + 3 + 7 + 3 + 3 + 3 + 3 + 32;
@@ -2299,6 +2444,81 @@ mod tests {
         truncated.truncate(truncated.len() - 4);
         assert!(decode_cme_mdp_repo_definition_with_relationships(
             SbeMessage::decode(&truncated, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn repo_decoder_preserves_collateral_instrument_details() {
+        let wire = repo_definition_with_underlying();
+        let decoded = decode_cme_mdp_repo_definition_with_underlyings(
+            SbeMessage::decode(&wire, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(decoded.underlyings.len(), 1);
+        let mut full_name = [b' '; 30];
+        full_name[..12].copy_from_slice(b"UST 4.5 2033");
+        let mut issuer = [b' '; 25];
+        issuer[..22].copy_from_slice(b"UNITED STATES TREASURY");
+        assert_eq!(
+            decoded.underlyings.get(0),
+            Some(CmeMdpRepoUnderlying {
+                security_id: Some(905),
+                symbol: b"TBOND               ",
+                alternate_id: b"US91282CJL63",
+                alternate_id_source: 4,
+                full_name: &full_name,
+                security_type: b"TBOND   ",
+                country_of_issue: b"US",
+                issuer: &issuer,
+                max_lifetime_years: Some(30),
+                min_days_to_maturity: Some(45),
+                instrument_guid: Some(0x2122_2324_2526_2728),
+                maturity_date_days: Some(20_000),
+            })
+        );
+
+        let empty = definition_message(58, 276, b'A', b"GBX\x0a", &[118, 32, 16]);
+        let empty = decode_cme_mdp_repo_definition_with_underlyings(
+            SbeMessage::decode(&empty, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap();
+        assert!(empty.underlyings.is_empty());
+        assert_eq!(empty.underlyings.get(0), None);
+    }
+
+    #[test]
+    fn repo_underlying_decoder_preserves_schema_nulls_and_rejects_bad_rows() {
+        let mut nulls = repo_definition_with_underlying();
+        let row = 8 + 276 + 3 + 7 + 3 + 3;
+        nulls[row + 3 + 20..row + 3 + 24].copy_from_slice(&i32::MIN.to_le_bytes());
+        nulls[row + 3 + 105] = u8::MAX;
+        nulls[row + 3 + 106..row + 3 + 108].copy_from_slice(&u16::MAX.to_le_bytes());
+        nulls[row + 3 + 108..row + 3 + 116].copy_from_slice(&u64::MAX.to_le_bytes());
+        nulls[row + 3 + 116..row + 3 + 118].copy_from_slice(&u16::MAX.to_le_bytes());
+        let decoded = decode_cme_mdp_repo_definition_with_underlyings(
+            SbeMessage::decode(&nulls, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap();
+        let underlying = decoded.underlyings.get(0).unwrap();
+        assert_eq!(underlying.security_id, None);
+        assert_eq!(underlying.max_lifetime_years, None);
+        assert_eq!(underlying.min_days_to_maturity, None);
+        assert_eq!(underlying.instrument_guid, None);
+        assert_eq!(underlying.maturity_date_days, None);
+
+        let mut short_block = definition_message(58, 276, b'A', b"GBX\x0a", &[118, 32, 16]);
+        let group = 8 + 276 + 3 + 7 + 3 + 3;
+        short_block[group..group + 2].copy_from_slice(&117_u16.to_le_bytes());
+        assert!(decode_cme_mdp_repo_definition_with_underlyings(
+            SbeMessage::decode(&short_block, CME_MDP_BYTE_ORDER).unwrap()
+        )
+        .is_err());
+
+        let mut truncated = repo_definition_with_underlying();
+        truncated.truncate(truncated.len() - 1);
+        assert!(decode_cme_mdp_repo_definition_with_underlyings(
+            SbeMessage::decode(&truncated, CME_MDP_BYTE_ORDER).unwrap()
         )
         .is_err());
     }
