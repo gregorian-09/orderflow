@@ -20,6 +20,7 @@ all-features = true
 [features]
 default = []
 binance-recovery = ["of_adapters/binance", "of_adapters/source-readiness"]
+cme-recovery = []
 nasdaq-itch = ["of_adapters/nasdaq_itch"]
 nasdaq-recovery = ["nasdaq-itch", "of_adapters/source-readiness"]
 tickbar = ["of_core/tickbar"]
@@ -89,3 +90,8 @@ path = "tests/isolation/runtime_isolation.rs"
 [[test]]
 name = "binance_recovery"
 path = "tests/recovery/binance_recovery.rs"
+
+[[test]]
+name = "cme_recovery"
+path = "tests/recovery/cme_recovery.rs"
+required-features = ["cme-recovery"]

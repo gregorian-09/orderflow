@@ -82,6 +82,12 @@ pub use engine::{
     BinanceRuntimeRecoveryError,
 };
 
+/// Owned CME recovery driving and scoped native publication.
+#[cfg(feature = "cme-recovery")]
+pub use engine::{
+    CmeMdpRecoveryDriver, CmeRecoveryMetadata, CmeRecoveryPollReport, CmeRuntimeRecoveryError,
+};
+
 /// Owned Nasdaq recovery, metadata admission and scoped consumer publication.
 #[cfg(feature = "nasdaq-recovery")]
 pub use engine::{

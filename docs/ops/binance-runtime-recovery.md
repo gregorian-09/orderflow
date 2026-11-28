@@ -134,5 +134,6 @@ peer trading, explicit analytics loss, fresh signal admission, metadata expiry,
 control-clock panic/retry, resource exhaustion, cancellation and drop. Pure tests
 cover owner/generation/image validation, subscription projection, constructor
 rollback, foreign runtime handles and repeated closed-poll epoch stability.
-Nasdaq continuous-history orchestration and pending CME source packages remain
-separate R11 work. This Binance path does not complete the overall R11 package.
+Nasdaq continuous-history orchestration and CME snapshot recovery use their own
+source-specific owners. Together, the Binance, Nasdaq and CME drivers complete
+R11's owned scoped recovery boundary; provider certification remains E08/X01.

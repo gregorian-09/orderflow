@@ -582,6 +582,55 @@ impl<const CAPACITY: usize, const SYMBOL_CAPACITY: usize>
             .is_some_and(CmeMdpMatchEventPublisher::is_ready)
     }
 
+    /// Returns the trusted live recovery generation, if the publisher is ready.
+    pub fn recovery_generation(&self) -> Option<u64> {
+        self.is_ready().then_some(self.generation).flatten()
+    }
+
+    /// Returns the active schema definition's update-time revision for a symbol.
+    ///
+    /// The value is available only for a uniquely mapped subscribed futures
+    /// symbol while its complete-event baseline is ready.
+    pub fn definition_revision(&self, symbol: &SymbolId) -> Option<u64> {
+        if !self.is_ready() || symbol.venue != "CME" {
+            return None;
+        }
+        let mut identities = self.directory.iter().filter(|entry| {
+            entry.symbol() == symbol.symbol.as_bytes()
+                && self
+                    .runtime_definition(entry.security_id())
+                    .is_some_and(|definition| {
+                        definition.template_id == CME_MDP_FUTURES_DEFINITION_TEMPLATE_ID
+                    })
+        });
+        let identity = identities.next()?;
+        if identities.next().is_some()
+            || !self
+                .subscriptions
+                .iter()
+                .any(|subscription| subscription.symbol == *symbol)
+        {
+            return None;
+        }
+        self.definitions
+            .get(identity.security_id())
+            .map(|definition| definition.last_update_time_ns)
+    }
+
+    /// Returns pending normalized output awaiting the host's bounded poll.
+    pub fn pending_events(&self) -> usize {
+        self.pending.len()
+    }
+
+    /// Discards completed output already covered by a trusted recovery image.
+    ///
+    /// This is intended for an exclusive runtime recovery owner after it has
+    /// closed consumers and validated that the replacement baseline covers the
+    /// queued events. It changes no book or packet-sequence state.
+    pub fn discard_pending_events(&mut self) {
+        self.pending.clear();
+    }
+
     /// Builds exact normalized recovery snapshots for the configured subscriptions.
     ///
     /// These snapshots are derived only from the adapter's currently installed,
@@ -651,9 +700,10 @@ impl<const CAPACITY: usize, const SYMBOL_CAPACITY: usize>
                 return Err(CmeMdpRuntimeAdapterError::MissingSnapshotBoundary);
             }
 
-            let depth = usize::from(subscription.depth_levels)
-                .min(session.depth())
-                .min(usize::from(scalar.market_depth));
+            let depth = usize::from(subscription.depth_levels);
+            if depth > session.depth() || depth > usize::from(scalar.market_depth) {
+                return Err(CmeMdpRuntimeAdapterError::UnknownSubscription);
+            }
             let mut bids = Vec::new();
             let mut asks = Vec::new();
             bids.try_reserve_exact(depth)

@@ -59,7 +59,15 @@ scopes. `new_resetting_analytics` explicitly acknowledges unrecovered trade hist
 fresh validated book images reset analytics before independently checked metadata
 and permission publish scoped readiness. Peers continue live processing. A fresh
 trade must then evaluate a new signal. See the repository's
-`docs/ops/binance-runtime-recovery.md` for bounds, lifecycle and remaining R11 work.
+`docs/ops/binance-runtime-recovery.md` for bounds, lifecycle and history-loss policy.
+
+With `cme-recovery`, `CmeMdpRecoveryDriver<C, S>` owns a configured channel-310
+bridge and binds every subscribed CME instrument to fixed isolated scopes. A
+trusted complete-event baseline resets the native book with explicit analytics
+loss; source gaps close the channel's consumers, and a newer baseline plus
+matching definition metadata is required before readiness can reopen. Hosts
+retain multicast, snapshot acquisition, credentials and WAL ownership. See
+[`cme-runtime-recovery.md`](../../docs/ops/cme-runtime-recovery.md).
 
 ```rust
 use of_adapters::RawEvent;

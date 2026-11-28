@@ -4,7 +4,8 @@ Enable `of_runtime/nasdaq-recovery` to use `NasdaqRecoveryDriver<C>` with a real
 `ItchMarketDataAdapter<C>` and `IsolatedRuntime<S>`. The feature forwards
 `nasdaq-itch` and the adapter's optional concrete source-readiness bindings.
 Existing defaults, legacy runtime paths and C/binding exports are unchanged.
-This implements the Nasdaq portion of R11; CME orchestration remains partial.
+This implements the Nasdaq portion of R11; the opt-in CME recovery owner is
+documented in [`cme-runtime-recovery.md`](cme-runtime-recovery.md).
 
 ## Configure explicit ownership
 
