@@ -34,8 +34,9 @@ and this project follows [Semantic Versioning](https://semver.org/).
   while preserving unknown future codes. Added exact Decimal9 tick lookup for
   the currently published CME VTT tables; unsupported codes fail explicitly.
   Option tag 202 is now available as its exact Decimal9 strike mantissa with
-  the schema null sentinel preserved; underlying display-factor lookup remains
-  explicit at the caller boundary.
+  the schema null sentinel preserved. Option strike normalization now requires
+  exactly one matching underlying future definition before using its display
+  factor.
 
 - Added a bounded CME channel-310 schema-13 template-54 futures definition
   decoder. It validates the SBE identity, parses add/modify/delete actions, and

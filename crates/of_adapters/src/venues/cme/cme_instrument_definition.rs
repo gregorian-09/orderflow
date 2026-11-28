@@ -492,6 +492,76 @@ pub struct CmeMdpDecodedOptionDefinitionWithPricing<'a> {
     pub strike_price_mantissa: Option<i64>,
 }
 
+/// An option's exact pricing data paired with its borrowed underlying IDs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpDecodedOptionDefinitionWithPricingAndUnderlyings<'a> {
+    /// Option strike, VTT code, and price display metadata.
+    pub pricing: CmeMdpDecodedOptionDefinitionWithPricing<'a>,
+    /// Underlying SecurityIDs and symbols from the validated schema group.
+    pub underlyings: CmeMdpOptionUnderlyings<'a>,
+}
+
+/// A schema-13 futures definition with exact price and display metadata.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpDecodedFuturesDefinitionWithPriceDisplay<'a> {
+    /// Common futures definition, symbol, price metadata, and display format.
+    pub definition: CmeMdpDecodedInstrumentDefinitionWithPriceDisplay<'a>,
+}
+
+/// Failure while resolving an option strike through its underlying future.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CmeMdpOptionStrikeNormalizationError {
+    /// The option must identify exactly one underlying future for this rule.
+    UnderlyingCount {
+        /// Number of underlyings declared by the option definition.
+        count: usize,
+    },
+    /// The supplied future definition does not match the option's underlying ID.
+    UnderlyingSecurityIdMismatch {
+        /// SecurityID required by the option definition.
+        expected_security_id: i32,
+        /// SecurityID in the supplied future definition.
+        actual_security_id: i32,
+    },
+    /// Exact Decimal9 normalization failed.
+    Price(CmeMdpPriceNormalizationError),
+}
+
+impl fmt::Display for CmeMdpOptionStrikeNormalizationError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnderlyingCount { count } => write!(
+                formatter,
+                "CME option has {count} underlying rows; exactly one is required"
+            ),
+            Self::UnderlyingSecurityIdMismatch {
+                expected_security_id,
+                actual_security_id,
+            } => write!(
+                formatter,
+                "CME option underlying SecurityID {expected_security_id} does not match future definition {actual_security_id}"
+            ),
+            Self::Price(error) => write!(formatter, "CME option strike normalization failed: {error}"),
+        }
+    }
+}
+
+impl Error for CmeMdpOptionStrikeNormalizationError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Price(error) => Some(error),
+            Self::UnderlyingCount { .. } | Self::UnderlyingSecurityIdMismatch { .. } => None,
+        }
+    }
+}
+
+impl From<CmeMdpPriceNormalizationError> for CmeMdpOptionStrikeNormalizationError {
+    fn from(error: CmeMdpPriceNormalizationError) -> Self {
+        Self::Price(error)
+    }
+}
+
 /// One option underlying from the schema-13 `NoUnderlyings` group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CmeMdpOptionUnderlying<'a> {
@@ -1467,6 +1537,98 @@ pub fn decode_cme_mdp_option_definition_with_pricing(
     })
 }
 
+/// Decodes option pricing metadata together with its validated underlying rows.
+///
+/// # Errors
+/// Returns the selected option decoder's error for a different profile,
+/// malformed fixed fields, or malformed underlying groups.
+pub fn decode_cme_mdp_option_definition_with_pricing_and_underlyings(
+    message: SbeMessage<'_>,
+) -> Result<
+    CmeMdpDecodedOptionDefinitionWithPricingAndUnderlyings<'_>,
+    CmeMdpInstrumentDefinitionDecodeError,
+> {
+    Ok(CmeMdpDecodedOptionDefinitionWithPricingAndUnderlyings {
+        pricing: decode_cme_mdp_option_definition_with_pricing(message)?,
+        underlyings: decode_cme_mdp_option_definition_with_underlyings(message)?.underlyings,
+    })
+}
+
+/// Decodes a futures-only price-display result for option strike normalization.
+///
+/// This typed wrapper prevents callers from supplying another option or spread
+/// definition as the strike's underlying display-factor source.
+///
+/// # Errors
+/// Returns [`CmeMdpInstrumentDefinitionDecodeError::WrongProfile`] for a
+/// non-futures template, or the selected definition decoder's error for a
+/// malformed message.
+pub fn decode_cme_mdp_futures_definition_with_price_display(
+    message: SbeMessage<'_>,
+) -> Result<CmeMdpDecodedFuturesDefinitionWithPriceDisplay<'_>, CmeMdpInstrumentDefinitionDecodeError>
+{
+    if message.header().template_id() != CME_MDP_FUTURES_DEFINITION_TEMPLATE_ID {
+        return Err(CmeMdpInstrumentDefinitionDecodeError::WrongProfile);
+    }
+    Ok(CmeMdpDecodedFuturesDefinitionWithPriceDisplay {
+        definition: decode_cme_mdp_instrument_definition_with_price_display(message)?,
+    })
+}
+
+/// Normalizes an option strike with the display factor of its exact underlying future.
+///
+/// The option must have exactly one decoded underlying, and its SecurityID
+/// must match the supplied futures definition. A null strike returns `None`
+/// after the identity check. The conversion uses the future's tag-9787 display
+/// factor, as CME recommends for comparing option strikes to the underlying
+/// future's book and trade prices.
+///
+/// # Errors
+/// Returns an error when the option has zero or multiple underlyings, the
+/// future SecurityID does not match, or exact integer scaling fails.
+pub fn normalize_cme_mdp_option_strike(
+    option: CmeMdpDecodedOptionDefinitionWithPricingAndUnderlyings<'_>,
+    underlying: CmeMdpDecodedFuturesDefinitionWithPriceDisplay<'_>,
+    scale: CmeMdpDecimalPriceScale,
+) -> Result<Option<i64>, CmeMdpOptionStrikeNormalizationError> {
+    if option.underlyings.len() != 1 {
+        return Err(CmeMdpOptionStrikeNormalizationError::UnderlyingCount {
+            count: option.underlyings.len(),
+        });
+    }
+
+    let Some(option_underlying) = option.underlyings.get(0) else {
+        return Err(CmeMdpOptionStrikeNormalizationError::UnderlyingCount {
+            count: option.underlyings.len(),
+        });
+    };
+    let expected_security_id = option_underlying.security_id;
+    let actual_security_id = underlying
+        .definition
+        .definition
+        .decoded
+        .definition
+        .security_id;
+    if actual_security_id != expected_security_id {
+        return Err(
+            CmeMdpOptionStrikeNormalizationError::UnderlyingSecurityIdMismatch {
+                expected_security_id,
+                actual_security_id,
+            },
+        );
+    }
+
+    option
+        .pricing
+        .strike_price_mantissa
+        .map(|strike| {
+            scale
+                .normalize_globex_price(strike, underlying.definition.price.display_factor_mantissa)
+                .map_err(Into::into)
+        })
+        .transpose()
+}
+
 fn decode_fractional_eligibility(
     message: SbeMessage<'_>,
 ) -> Result<Option<bool>, CmeMdpInstrumentDefinitionDecodeError> {
@@ -2409,6 +2571,67 @@ mod tests {
             ),
             Err(CmeMdpInstrumentDefinitionDecodeError::WrongProfile)
         ));
+    }
+
+    #[test]
+    fn option_strike_uses_only_the_matching_underlying_future_factor() {
+        let mut option_wire = option_definition_with_underlying();
+        option_wire[8 + 80..8 + 88].copy_from_slice(&(120_i64 * 1_000_000_000).to_le_bytes());
+        let option = decode_cme_mdp_option_definition_with_pricing_and_underlyings(
+            SbeMessage::decode(&option_wire, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap();
+
+        let mut future_wire = futures_definition(b'A', b"GBX\x0a");
+        future_wire[8 + 55..8 + 59].copy_from_slice(&901_i32.to_le_bytes());
+        future_wire[8 + 99..8 + 107].copy_from_slice(&10_000_000_i64.to_le_bytes());
+        let future = decode_cme_mdp_futures_definition_with_price_display(
+            SbeMessage::decode(&future_wire, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            normalize_cme_mdp_option_strike(
+                option,
+                future,
+                CmeMdpDecimalPriceScale::new(2).unwrap()
+            ),
+            Ok(Some(120))
+        );
+
+        let mut unrelated_future_wire = future_wire.clone();
+        unrelated_future_wire[8 + 55..8 + 59].copy_from_slice(&902_i32.to_le_bytes());
+        let unrelated_future = decode_cme_mdp_futures_definition_with_price_display(
+            SbeMessage::decode(&unrelated_future_wire, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            normalize_cme_mdp_option_strike(
+                option,
+                unrelated_future,
+                CmeMdpDecimalPriceScale::new(2).unwrap()
+            ),
+            Err(
+                CmeMdpOptionStrikeNormalizationError::UnderlyingSecurityIdMismatch {
+                    expected_security_id: 901,
+                    actual_security_id: 902,
+                }
+            )
+        );
+
+        let empty_option_wire = definition_message(55, 221, b'A', b"GBX\x0a", &[24, 24]);
+        let empty_option = decode_cme_mdp_option_definition_with_pricing_and_underlyings(
+            SbeMessage::decode(&empty_option_wire, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            normalize_cme_mdp_option_strike(
+                empty_option,
+                future,
+                CmeMdpDecimalPriceScale::new(2).unwrap()
+            ),
+            Err(CmeMdpOptionStrikeNormalizationError::UnderlyingCount { count: 0 })
+        );
     }
 
     #[test]
