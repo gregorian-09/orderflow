@@ -19,6 +19,12 @@ pub struct CmeMdpMatchEventApplication<'a, const CAPACITY: usize> {
     pub(super) error: Option<CmeMdpMatchEventError>,
 }
 impl<const CAPACITY: usize> CmeMdpMatchEventApplication<'_, CAPACITY> {
+    pub(super) fn reject(&mut self, error: CmeMdpMatchEventError) {
+        if self.error.is_none() {
+            self.error = Some(error);
+        }
+    }
+
     /// Returns whether this owner tracks a SecurityID.
     pub fn contains_instrument(&self, security_id: i32) -> bool {
         self.sessions
@@ -43,7 +49,7 @@ impl<const CAPACITY: usize> CmeMdpMatchEventApplication<'_, CAPACITY> {
         }
         let result = self.apply(entry, transact_time_ns);
         if let Err(error) = result {
-            self.error = Some(error);
+            self.reject(error);
         }
         result
     }

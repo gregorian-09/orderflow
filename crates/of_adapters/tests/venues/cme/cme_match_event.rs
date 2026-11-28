@@ -4,13 +4,13 @@
 //! not captured CME deployment artifacts. Schema identity/version are pinned 1/13.
 
 use of_adapters::{
-    BinaryByteOrder as Order, ByteCursor, CmeMdpBufferedError as BufferedError,
-    CmeMdpChannel310BookProfile, CmeMdpFeed as Feed, CmeMdpMatchEventAdmission as Admission,
-    CmeMdpMatchEventApplication as Application, CmeMdpMatchEventError as Error,
-    CmeMdpMatchEventLimits as Limits, CmeMdpMatchEventPublisher as Owner,
-    CmeMdpMatchEventTemplate as Template, CmeMdpMbpEntryLayout, CmeMdpMbpIncremental,
-    CmeMdpMbpIncrementalLayout, CmeMdpMbpRecoverySession as Session, SbeGroupCountWidth as Width,
-    SbeGroupLimits, SbeMessage, SbeRepeatingGroup,
+    decode_cme_channel_310_template_46, BinaryByteOrder as Order, ByteCursor,
+    CmeMdpBufferedError as BufferedError, CmeMdpChannel310BookProfile, CmeMdpFeed as Feed,
+    CmeMdpMatchEventAdmission as Admission, CmeMdpMatchEventApplication as Application,
+    CmeMdpMatchEventError as Error, CmeMdpMatchEventLimits as Limits,
+    CmeMdpMatchEventPublisher as Owner, CmeMdpMatchEventTemplate as Template, CmeMdpMbpEntryLayout,
+    CmeMdpMbpIncremental, CmeMdpMbpIncrementalLayout, CmeMdpMbpRecoverySession as Session,
+    SbeGroupCountWidth as Width, SbeGroupLimits, SbeMessage, SbeRepeatingGroup,
 };
 
 fn baseline(packet: u32, rpt: u32) -> [Session<4>; 2] {
@@ -122,6 +122,108 @@ fn quantity(sessions: &[Session<4>], index: usize) -> Option<u64> {
         .bid(1)
         .unwrap()
         .map(|level| level.quantity)
+}
+
+// Schema-derived version-13 field offsets. This byte builder is a synthetic
+// structural fixture, not a CME-captured wire message.
+fn schema_13_template_46(mbo_action: u8) -> Vec<u8> {
+    let mut body = 1300_u64.to_le_bytes().to_vec();
+    body.extend_from_slice(&[0x80, 0, 0]);
+    body.extend_from_slice(&[32, 0, 1]);
+    body.extend_from_slice(&100_i64.to_le_bytes());
+    body.extend_from_slice(&5_i32.to_le_bytes());
+    body.extend_from_slice(&7_i32.to_le_bytes());
+    body.extend_from_slice(&11_u32.to_le_bytes());
+    body.extend_from_slice(&1_i32.to_le_bytes());
+    body.extend_from_slice(&[1, 0, b'0', 0, 0, 0, 0, 0]);
+    body.extend_from_slice(&[24, 0, 0, 0, 0, 0, 0, 1]);
+    body.extend_from_slice(&123_u64.to_le_bytes());
+    body.extend_from_slice(&u64::MAX.to_le_bytes());
+    body.extend_from_slice(&5_i32.to_le_bytes());
+    body.extend_from_slice(&[u8::MAX, mbo_action, 0, 0]);
+    frame(46, 11, &body)
+}
+
+fn decode_schema_13(
+    message: SbeMessage<'_>,
+    application: &mut Application<'_, 4>,
+) -> Result<(), Error> {
+    decode_cme_channel_310_template_46(message, application, SbeGroupLimits::new(32, 1024).unwrap())
+}
+
+fn swallow_schema_13_error(
+    message: SbeMessage<'_>,
+    application: &mut Application<'_, 4>,
+) -> Result<(), Error> {
+    let _ = decode_schema_13(message, application);
+    Ok(())
+}
+
+#[test]
+fn pinned_schema_decoder_accepts_aligned_mbo_group_and_publishes_mbp_event() {
+    let mut owner = Owner::new(
+        1,
+        10,
+        &baseline(10, 10),
+        &[Template::new(46, 11, Some(8)).unwrap()],
+        limits(),
+    )
+    .unwrap();
+    let message = schema_13_template_46(2);
+    let packet = packet(11, &[message]);
+    assert_eq!(
+        owner
+            .on_packet_with(Feed::A, &packet, 1, decode_schema_13)
+            .unwrap(),
+        Admission::Accepted {
+            completed: 1,
+            pending: false
+        }
+    );
+    assert_eq!(quantity(owner.published_sessions(), 0), Some(5));
+    assert_eq!(owner.completed_event(0).unwrap().0.updates, 1);
+}
+
+#[test]
+fn pinned_schema_decoder_rejects_invalid_mbo_action_atomically() {
+    let mut owner = Owner::new(
+        1,
+        10,
+        &baseline(10, 10),
+        &[Template::new(46, 11, Some(8)).unwrap()],
+        limits(),
+    )
+    .unwrap();
+    let published = owner.published_sessions().to_vec();
+    let packet = packet(11, &[schema_13_template_46(9)]);
+    assert!(matches!(
+        owner.on_packet_with(Feed::A, &packet, 1, decode_schema_13),
+        Err(Error::UnsupportedMboAction(9))
+    ));
+    assert_eq!(owner.published_sessions(), published);
+    assert!(owner.completed_event(0).is_none());
+    assert!(!owner.is_ready());
+}
+
+#[test]
+fn swallowed_concrete_decoder_error_cannot_publish_its_staged_mbp_row() {
+    let mut owner = Owner::new(
+        1,
+        10,
+        &baseline(10, 10),
+        &[Template::new(46, 11, Some(8)).unwrap()],
+        limits(),
+    )
+    .unwrap();
+    let published = owner.published_sessions().to_vec();
+    let packet = packet(11, &[schema_13_template_46(9)]);
+    assert!(matches!(
+        owner.on_packet_with(Feed::A, &packet, 1, swallow_schema_13_error),
+        Err(Error::UnsupportedMboAction(9))
+    ));
+    assert_eq!(owner.published_sessions(), published);
+    assert!(owner.completed_event(0).is_none());
+    assert!(!owner.is_ready());
 }
 
 #[test]

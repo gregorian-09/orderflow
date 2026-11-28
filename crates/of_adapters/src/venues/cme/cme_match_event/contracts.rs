@@ -161,6 +161,8 @@ pub enum CmeMdpMatchEventError {
     Sbe(SbeDecodeError),
     /// Message identity/version/template does not match the configured schema-13 bindings.
     UnsupportedHeader,
+    /// A template-46 MBO row uses an unrecognized order update action.
+    UnsupportedMboAction(u8),
     /// A reserved or recovery-resend indicator was offered on the live path.
     UnsupportedIndicator(u8),
     /// A finite sequence cannot advance, or a packet was skipped.

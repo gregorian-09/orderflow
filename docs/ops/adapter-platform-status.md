@@ -238,7 +238,7 @@ added, and one additive runtime feature; no factory provider was repurposed.
 | ID | Capability | Status | Source / test evidence | Completion boundary or missing acceptance |
 | --- | --- | --- | --- | --- |
 | M11 | CME Security Definition wire ingestion | Partial | [version-13 template 54 decoder and tests](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_instrument_definition.rs), [reference-data state](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_identity.rs) | Channel-310 version-13 futures template 54 validates schema/template identity, decodes A/M/D, obtains positive depth from the GBX feed entry, and applies the borrowed symbol/action through the existing identity directory. Independent CME wire fixtures and other definition templates remain open. |
-| M12 | CME match-event grouping and atomic publication | Partial | [cme_match_event](https://github.com/gregorian-09/orderflow/tree/main/crates/of_adapters/src/venues/cme/cme_match_event), [workflow tests](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/tests/venues/cme/cme_match_event.rs) | Bounded host-decoder workflow now groups across packets, publishes every complete event only after full-packet validation, and covers gap/restart/overflow/deadline/panic failures. Bind the exact production-schema semantic decoder and independent wire fixtures (overlaps M11/M14); synthetic template/layout evidence alone does not close this package. |
+| M12 | CME match-event grouping and atomic publication | Partial | [schema-bound decoder](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_match_event/decoder.rs), [workflow tests](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/tests/venues/cme/cme_match_event.rs) | Bounded host-decoder workflow groups across packets and atomically publishes complete events; an additive channel-310 schema-13 template-46 decoder now pins the root/MBP offsets and CME null sentinels, validates the aligned 8-byte MBO dimensions/actions, and poisons staging on swallowed decoder errors. Twenty focused tests pass, including rollback. Still partial: MBP application currently accepts outright bid/offer rows only, does not build order-level MBO state, and lacks independent schema-13 capture fixtures. The only public capture inspected here is schema 9 and contains no template 46. |
 | M14 | CME normalization and runtime adapter bridge | Partial | [cme_incremental.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_incremental.rs), [cme_identity.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_identity.rs), [cme_recovery_session.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_recovery_session.rs) | Compose packet, template, instrument, book and recovery owners with integer scaling and provenance into MarketDataAdapter events; verify multi-instrument channel readiness before publication. |
 
 ### Open runtime integration
@@ -357,8 +357,10 @@ The workflow accepts a complete host semantic decoder and explicit schema-13
 template bindings; it does not authenticate the deployment artifact or supply
 all production template decoders. M11 now decodes channel-310 version-13 futures
 template 54 into the existing scalar contract and applies it through the existing
-identity directory; independent wire fixtures remain open. M12 still needs its
-semantic decoder and independent wire evidence. R12's owned bounded shutdown
+identity directory; independent wire fixtures remain open. M12 now has a concrete
+schema-bound template-46 MBP event decoder and aligned MBO validation; it remains
+partial pending full channel-310 semantics and independent version-13 wire evidence.
+R12's owned bounded shutdown
 implementation is complete after lifecycle, durability, compatibility and ASan
 verification. The objective now has 15/21 packages complete and six remaining:
 M11, M12, M14, R11, E07 and E08.

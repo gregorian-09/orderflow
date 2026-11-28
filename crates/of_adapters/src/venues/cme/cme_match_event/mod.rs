@@ -2,9 +2,11 @@
 
 mod application;
 mod contracts;
+mod decoder;
 mod ingest;
 pub use application::CmeMdpMatchEventApplication;
 pub use contracts::*;
+pub use decoder::decode_cme_channel_310_template_46;
 
 use crate::{
     CmeMdpFeed, CmeMdpMbpRecoverySession, CmeMdpUdpPacket, SbeMessage,
