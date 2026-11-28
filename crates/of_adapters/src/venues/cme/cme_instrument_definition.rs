@@ -483,6 +483,15 @@ pub struct CmeMdpDecodedOptionDefinitionWithTickRule<'a> {
     pub tick_rule: CmeMdpOptionTickRule,
 }
 
+/// An option definition with its exact schema-13 tag-202 strike and tick rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpDecodedOptionDefinitionWithPricing<'a> {
+    /// Decoded option fields, price metadata, display format, and tick rule.
+    pub definition: CmeMdpDecodedOptionDefinitionWithTickRule<'a>,
+    /// Optional tag-202 Decimal9 strike mantissa; `i64::MAX` is null.
+    pub strike_price_mantissa: Option<i64>,
+}
+
 /// One option underlying from the schema-13 `NoUnderlyings` group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CmeMdpOptionUnderlying<'a> {
@@ -1436,6 +1445,28 @@ pub fn decode_cme_mdp_option_definition_with_tick_rule(
     })
 }
 
+/// Decodes an option definition with exact tag-202 strike and tag-6350 tick rule.
+///
+/// The strike remains an unscaled Decimal9 Globex mantissa. CME's option strike
+/// display rule uses the underlying future's display factor, so callers must
+/// join the decoded underlying SecurityID to that future's current definition
+/// before normalizing it.
+///
+/// # Errors
+/// Returns [`CmeMdpInstrumentDefinitionDecodeError::WrongProfile`] for a
+/// non-option template, or the selected definition decoder's error for a
+/// malformed message.
+pub fn decode_cme_mdp_option_definition_with_pricing(
+    message: SbeMessage<'_>,
+) -> Result<CmeMdpDecodedOptionDefinitionWithPricing<'_>, CmeMdpInstrumentDefinitionDecodeError> {
+    let definition = decode_cme_mdp_option_definition_with_tick_rule(message)?;
+    let strike = read_definition_i64(message.fixed_body()?, 80)?;
+    Ok(CmeMdpDecodedOptionDefinitionWithPricing {
+        definition,
+        strike_price_mantissa: (strike != i64::MAX).then_some(strike),
+    })
+}
+
 fn decode_fractional_eligibility(
     message: SbeMessage<'_>,
 ) -> Result<Option<bool>, CmeMdpInstrumentDefinitionDecodeError> {
@@ -2347,6 +2378,33 @@ mod tests {
         let wrong_template = futures_definition(b'A', b"GBX\x0a");
         assert!(matches!(
             decode_cme_mdp_option_definition_with_tick_rule(
+                SbeMessage::decode(&wrong_template, CME_MDP_BYTE_ORDER).unwrap(),
+            ),
+            Err(CmeMdpInstrumentDefinitionDecodeError::WrongProfile)
+        ));
+    }
+
+    #[test]
+    fn option_pricing_decoder_preserves_decimal9_strike_and_null() {
+        let mut populated = definition_message(55, 221, b'A', b"GBX\x0a", &[24, 24]);
+        populated[8 + 80..8 + 88].copy_from_slice(&(-12_345_000_000_i64).to_le_bytes());
+        let decoded = decode_cme_mdp_option_definition_with_pricing(
+            SbeMessage::decode(&populated, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(decoded.strike_price_mantissa, Some(-12_345_000_000));
+
+        let mut null = definition_message(55, 221, b'A', b"GBX\x0a", &[24, 24]);
+        null[8 + 80..8 + 88].copy_from_slice(&i64::MAX.to_le_bytes());
+        let decoded = decode_cme_mdp_option_definition_with_pricing(
+            SbeMessage::decode(&null, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(decoded.strike_price_mantissa, None);
+
+        let wrong_template = futures_definition(b'A', b"GBX\x0a");
+        assert!(matches!(
+            decode_cme_mdp_option_definition_with_pricing(
                 SbeMessage::decode(&wrong_template, CME_MDP_BYTE_ORDER).unwrap(),
             ),
             Err(CmeMdpInstrumentDefinitionDecodeError::WrongProfile)

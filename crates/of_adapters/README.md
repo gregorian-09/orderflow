@@ -1571,7 +1571,11 @@ inclusive/exclusive bands to Decimal9 Globex prices. Use
 `normalize_tick_for_price` to apply the selected display factor and integer
 output scale after choosing a band. An unsupported or future code returns an
 error; it never falls back to tag 969. CME can update this published table, so
-review the source before changing supported codes. See
+review the source before changing supported codes. The additive
+`decode_cme_mdp_option_definition_with_pricing` decoder preserves tag 202 as an
+optional Decimal9 strike mantissa; the caller must join the option's underlying
+SecurityID to its current future definition before applying that future's
+display factor. See
 [CME Globex pricing guidance](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457225869/MDP+3.0+-+CME+Globex+Pricing), the [CME options Security Definition specification](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457575167/MDP+3.0+-+Market+Data+Security+Definition+-+Options), and the [CME futures Security Definition specification](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457327569/MDP+3.0+-+Market+Data+Security+Definition+-+Futures).
 
 ## CME Market by Price state

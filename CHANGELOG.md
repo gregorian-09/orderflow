@@ -33,6 +33,9 @@ and this project follows [Semantic Versioning](https://semver.org/).
   distinguishes null (not VTT-eligible), standard tick, and variable-table codes
   while preserving unknown future codes. Added exact Decimal9 tick lookup for
   the currently published CME VTT tables; unsupported codes fail explicitly.
+  Option tag 202 is now available as its exact Decimal9 strike mantissa with
+  the schema null sentinel preserved; underlying display-factor lookup remains
+  explicit at the caller boundary.
 
 - Added a bounded CME channel-310 schema-13 template-54 futures definition
   decoder. It validates the SBE identity, parses add/modify/delete actions, and
