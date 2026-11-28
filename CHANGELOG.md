@@ -33,6 +33,10 @@ and this project follows [Semantic Versioning](https://semver.org/).
   bindings. Completed-event evidence retains first-message exchange and gateway
   UTC timestamps separately from monotonic host receive time.
 
+- Added a focused CME futures MBP runtime mapper. It joins the row, current
+  futures definition, and instrument directory by SecurityID, applies exact
+  display scaling, and emits the existing `RawEvent::Book` shape.
+
 - Added an additive schema-13 option definition decoder for tag 6350. It
   distinguishes null (not VTT-eligible), standard tick, and variable-table codes
   while preserving unknown future codes. Added exact Decimal9 tick lookup for

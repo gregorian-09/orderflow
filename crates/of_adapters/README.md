@@ -1587,6 +1587,14 @@ underlying and exact SecurityID match, then applies that future definition's
 tag-9787 factor. See
 [CME Globex pricing guidance](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457225869/MDP+3.0+-+CME+Globex+Pricing), the [CME options Security Definition specification](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457575167/MDP+3.0+-+Market+Data+Security+Definition+-+Options), and the [CME futures Security Definition specification](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457327569/MDP+3.0+-+Market+Data+Security+Definition+-+Futures).
 
+`normalize_cme_mdp_futures_book_entry` projects one decoded outright futures
+row to the existing `RawEvent::Book` type. It requires the row, directory entry,
+and current futures definition to share a SecurityID, rejects implied rows and
+fractional/unknown display formats, and applies exact Decimal9 display scaling.
+The caller supplies exchange and receive timestamps in the runtime's expected
+UTC nanosecond domain. Packet acquisition and whole-channel runtime composition
+remain separate integration work.
+
 ## CME Market by Price state
 
 CME aggregate Market by Price (MBP) represents each instrument as a bounded
