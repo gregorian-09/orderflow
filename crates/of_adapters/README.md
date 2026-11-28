@@ -1505,9 +1505,12 @@ prices, rejects precision loss instead of rounding, and preserves a missing
 minimum increment as `None`.
 
 ```rust
-use of_adapters::CmeMdpDecimalPriceScale;
+use of_adapters::{CmeMdpDecimalPriceScale, CmeMdpPriceDisplayFormat};
 
-let cents = CmeMdpDecimalPriceScale::new(2)?;
+let cents = CmeMdpDecimalPriceScale::for_display_format(
+    2,
+    CmeMdpPriceDisplayFormat::NonFractional,
+)?;
 let display_price = cents.normalize_globex_price(
     113_700_000_000_000, // Globex price 113700 at exponent -9
     10_000_000,           // DisplayFactor 0.01 at exponent -9
@@ -1526,7 +1529,12 @@ display factor. CME documents that fractional products require tags 37702,
 unavailable for variable-tick-table instruments. The caller must establish
 eligibility from the selected profile before choosing this scale. Option
 strike prices can also require the underlying future's display factor, which
-this helper does not infer. See [CME Globex pricing guidance](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457225869/MDP+3.0+-+CME+Globex+Pricing).
+this helper does not infer. The additive
+`decode_cme_mdp_instrument_definition_with_price_display` entry point reports
+the schema's tag 872 fractional eligibility bit as `Fractional`,
+`NonFractional`, or `Unknown`; use `for_display_format` to reject fractional
+and unknown formats before scaling. `NonFractional` does not establish VTT
+eligibility. See [CME Globex pricing guidance](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457225869/MDP+3.0+-+CME+Globex+Pricing) and the [CME Security Definition specification](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457327569/MDP+3.0+-+Market+Data+Security+Definition+-+Futures).
 
 ## CME Market by Price state
 

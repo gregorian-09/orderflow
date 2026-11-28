@@ -122,6 +122,30 @@ impl CmeMdpDecimalPriceScale {
         Ok(Self { decimal_places })
     }
 
+    /// Creates a scale only when definition metadata establishes a
+    /// non-fractional display format.
+    ///
+    /// Variable-tick-table and option strike-price rules still require
+    /// separate profile validation before using the returned scale.
+    ///
+    /// # Errors
+    /// Returns an error for an invalid decimal scale, fractional or unknown
+    /// display format.
+    pub const fn for_display_format(
+        decimal_places: u8,
+        display_format: CmeMdpPriceDisplayFormat,
+    ) -> Result<Self, CmeMdpPriceNormalizationError> {
+        match display_format {
+            CmeMdpPriceDisplayFormat::NonFractional => Self::new(decimal_places),
+            CmeMdpPriceDisplayFormat::Fractional => {
+                Err(CmeMdpPriceNormalizationError::FractionalProduct)
+            }
+            CmeMdpPriceDisplayFormat::Unknown => {
+                Err(CmeMdpPriceNormalizationError::UnknownDisplayFormat)
+            }
+        }
+    }
+
     /// Returns the number of fractional decimal places in the integer output.
     pub const fn decimal_places(self) -> u8 {
         self.decimal_places
@@ -191,6 +215,10 @@ pub enum CmeMdpPriceNormalizationError {
     InvalidDisplayFactor,
     /// A minimum price increment must be positive when present.
     InvalidTick,
+    /// Decimal display scaling was requested for a fractional-price product.
+    FractionalProduct,
+    /// The definition did not establish whether the product is fractional.
+    UnknownDisplayFormat,
     /// The exact result cannot be represented at the requested output scale.
     PrecisionLoss,
     /// The exact result is outside the `i64` range.
@@ -206,6 +234,18 @@ impl fmt::Display for CmeMdpPriceNormalizationError {
             ),
             Self::InvalidDisplayFactor => write!(f, "CME display factor must be positive"),
             Self::InvalidTick => write!(f, "CME minimum price increment must be positive"),
+            Self::FractionalProduct => {
+                write!(
+                    f,
+                    "fractional CME products cannot use decimal display scaling"
+                )
+            }
+            Self::UnknownDisplayFormat => {
+                write!(
+                    f,
+                    "CME definition did not establish a decimal display format"
+                )
+            }
             Self::PrecisionLoss => write!(f, "CME price cannot be represented at this scale"),
             Self::Overflow => write!(f, "normalized CME price exceeds i64"),
         }
@@ -242,6 +282,30 @@ pub struct CmeMdpDecodedInstrumentDefinitionWithPriceMetadata<'a> {
     pub definition: CmeMdpDecodedInstrumentDefinitionWithSymbol<'a>,
     /// Price conversion metadata from the template-specific root offsets.
     pub price: CmeMdpInstrumentPriceMetadata,
+}
+
+/// Price display format indicated by CME tag 872 eligibility bit 11.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CmeMdpPriceDisplayFormat {
+    /// The definition identifies a fractional-display instrument.
+    Fractional,
+    /// The definition carries eligibility attributes with the fractional bit clear.
+    /// This does not establish variable-tick-table eligibility.
+    NonFractional,
+    /// The definition does not carry eligibility attributes to establish format.
+    Unknown,
+}
+
+/// A definition with exact price values and its schema-reported display format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpDecodedInstrumentDefinitionWithPriceDisplay<'a> {
+    /// The decoded scalar fields, lifecycle action, and borrowed symbol.
+    pub definition: CmeMdpDecodedInstrumentDefinitionWithSymbol<'a>,
+    /// Exact tag 969 and tag 9787 Decimal9 mantissas.
+    pub price: CmeMdpInstrumentPriceMetadata,
+    /// Fractional-product eligibility from tag 872 bit 11, when present.
+    pub display_format: CmeMdpPriceDisplayFormat,
 }
 
 /// One borrowed FX trading-session row from a schema-13 template-63 definition.
@@ -686,6 +750,55 @@ pub fn decode_cme_mdp_instrument_definition_with_price_metadata(
             display_factor_mantissa,
         },
     })
+}
+
+/// Decodes price metadata and the schema-13 fractional-display eligibility bit.
+///
+/// This accepts futures 54, options 55, spreads 56, fixed-income 57, repo 58,
+/// and FX 63. The value is `Unknown` if the definition has no instrument
+/// eligibility entry. This does not determine variable-tick-table eligibility
+/// or option strike-price conventions.
+///
+/// # Errors
+/// Returns the selected template decoder's errors, rejects unsupported
+/// templates, and rejects malformed SBE fields or repeating groups.
+pub fn decode_cme_mdp_instrument_definition_with_price_display(
+    message: SbeMessage<'_>,
+) -> Result<
+    CmeMdpDecodedInstrumentDefinitionWithPriceDisplay<'_>,
+    CmeMdpInstrumentDefinitionDecodeError,
+> {
+    let decoded = decode_cme_mdp_instrument_definition_with_price_metadata(message)?;
+    let fractional = decode_fractional_eligibility(message)?;
+    let display_format = match fractional {
+        Some(true) => CmeMdpPriceDisplayFormat::Fractional,
+        Some(false) => CmeMdpPriceDisplayFormat::NonFractional,
+        None => CmeMdpPriceDisplayFormat::Unknown,
+    };
+    Ok(CmeMdpDecodedInstrumentDefinitionWithPriceDisplay {
+        definition: decoded.definition,
+        price: decoded.price,
+        display_format,
+    })
+}
+
+fn decode_fractional_eligibility(
+    message: SbeMessage<'_>,
+) -> Result<Option<bool>, CmeMdpInstrumentDefinitionDecodeError> {
+    let mut groups = ByteCursor::new(message.extension_body()?);
+    skip_definition_group(&mut groups, 9)?; // NoEvents
+    skip_definition_group(&mut groups, 4)?; // NoMDFeedTypes
+    let attributes = decode_definition_group(&mut groups, 4)?; // NoInstAttrib
+    if attributes.is_empty() {
+        return Ok(None);
+    }
+
+    const FRACTIONAL_ELIGIBILITY: u32 = 1 << 11;
+    Ok(Some(attributes.entries().any(|entry| {
+        let bytes = entry.bytes();
+        let value = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+        value & FRACTIONAL_ELIGIBILITY != 0
+    })))
 }
 
 fn read_definition_i64(
@@ -1276,6 +1389,14 @@ mod tests {
             integer.normalize_globex_tick(Some(0), 1_000_000_000),
             Err(CmeMdpPriceNormalizationError::InvalidTick)
         );
+        assert_eq!(
+            CmeMdpDecimalPriceScale::for_display_format(2, CmeMdpPriceDisplayFormat::Fractional),
+            Err(CmeMdpPriceNormalizationError::FractionalProduct)
+        );
+        assert_eq!(
+            CmeMdpDecimalPriceScale::for_display_format(2, CmeMdpPriceDisplayFormat::Unknown),
+            Err(CmeMdpPriceNormalizationError::UnknownDisplayFormat)
+        );
     }
 
     fn definition(security_id: i32, update_time_ns: u64) -> CmeMdpInstrumentDefinition {
@@ -1335,6 +1456,18 @@ mod tests {
             bytes.push(0);
         }
         bytes
+    }
+
+    fn definition_with_eligibility(flags: u32) -> Vec<u8> {
+        let mut wire = futures_definition(b'A', b"GBX\x0a");
+        let root_length = usize::from(u16::from_le_bytes([wire[0], wire[1]]));
+        let attributes_offset = 8 + root_length + 10;
+        wire[attributes_offset + 2] = 1;
+        wire.splice(
+            attributes_offset + 3..attributes_offset + 3,
+            flags.to_le_bytes(),
+        );
+        wire
     }
 
     fn futures_definition(action: u8, feed: &[u8]) -> Vec<u8> {
@@ -1419,6 +1552,11 @@ mod tests {
             );
             assert_eq!(decoded.price.display_factor_mantissa, factor);
             assert_eq!(*optional, matches!(wire[2], 55..=57));
+            let display = decode_cme_mdp_instrument_definition_with_price_display(
+                SbeMessage::decode(wire, CME_MDP_BYTE_ORDER).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(display.display_format, CmeMdpPriceDisplayFormat::Unknown);
         }
 
         let mut optional_null = definition_message(55, 221, b'A', b"GBX\x0a", &[24, 24]);
@@ -1432,6 +1570,48 @@ mod tests {
             .min_price_increment_mantissa,
             None
         );
+    }
+
+    #[test]
+    fn price_display_decoder_reports_fractional_decimal_and_unknown_formats() {
+        let fractional_wire = definition_with_eligibility(1 << 11);
+        let fractional = decode_cme_mdp_instrument_definition_with_price_display(
+            SbeMessage::decode(&fractional_wire, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            fractional.display_format,
+            CmeMdpPriceDisplayFormat::Fractional
+        );
+
+        let non_fractional_wire = definition_with_eligibility(1);
+        let non_fractional = decode_cme_mdp_instrument_definition_with_price_display(
+            SbeMessage::decode(&non_fractional_wire, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            non_fractional.display_format,
+            CmeMdpPriceDisplayFormat::NonFractional
+        );
+
+        let unknown_wire = futures_definition(b'A', b"GBX\x0a");
+        let unknown = decode_cme_mdp_instrument_definition_with_price_display(
+            SbeMessage::decode(&unknown_wire, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(unknown.display_format, CmeMdpPriceDisplayFormat::Unknown);
+    }
+
+    #[test]
+    fn malformed_price_display_attribute_preserves_decode_failure() {
+        let mut wire = definition_with_eligibility(1 << 11);
+        wire.truncate(wire.len() - 4);
+        assert!(matches!(
+            decode_cme_mdp_instrument_definition_with_price_display(
+                SbeMessage::decode(&wire, CME_MDP_BYTE_ORDER).unwrap()
+            ),
+            Err(CmeMdpInstrumentDefinitionDecodeError::Sbe(_))
+        ));
     }
 
     #[test]
