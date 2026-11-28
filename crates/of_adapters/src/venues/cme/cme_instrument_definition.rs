@@ -223,6 +223,11 @@ pub enum CmeMdpPriceNormalizationError {
     PrecisionLoss,
     /// The exact result is outside the `i64` range.
     Overflow,
+    /// CME has no supported tick-band table for this VTT code.
+    UnsupportedVariableTickRule {
+        /// Unrecognized CME tag-6350 code.
+        code: u8,
+    },
 }
 
 impl fmt::Display for CmeMdpPriceNormalizationError {
@@ -248,6 +253,9 @@ impl fmt::Display for CmeMdpPriceNormalizationError {
             }
             Self::PrecisionLoss => write!(f, "CME price cannot be represented at this scale"),
             Self::Overflow => write!(f, "normalized CME price exceeds i64"),
+            Self::UnsupportedVariableTickRule { code } => {
+                write!(f, "unsupported CME variable tick rule {code}")
+            }
         }
     }
 }
@@ -334,6 +342,135 @@ impl CmeMdpOptionTickRule {
             0 => Self::Standard,
             code => Self::Variable { code },
         }
+    }
+}
+
+/// One CME Globex variable-tick table from the published channel-310 rules.
+///
+/// Prices and returned ticks use the schema's Decimal9 Globex units. The
+/// supported codes and bands reflect CME's published current table; callers
+/// should reject an unsupported code rather than substituting tag 969.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpVariableTickTable {
+    code: u8,
+}
+
+impl CmeMdpVariableTickTable {
+    /// Selects one VTT code documented by CME's current pricing table.
+    ///
+    /// # Errors
+    /// Returns [`CmeMdpPriceNormalizationError::UnsupportedVariableTickRule`]
+    /// for codes without a locally defined table.
+    pub const fn from_code(code: u8) -> Result<Self, CmeMdpPriceNormalizationError> {
+        match code {
+            1..=4 | 10..=18 => Ok(Self { code }),
+            _ => Err(CmeMdpPriceNormalizationError::UnsupportedVariableTickRule { code }),
+        }
+    }
+
+    /// Returns the CME tag-6350 code for this table.
+    pub const fn code(self) -> u8 {
+        self.code
+    }
+
+    /// Returns the exact Decimal9 tick size for one Decimal9 Globex price.
+    ///
+    /// The CME pricing table uses inclusive/exclusive thresholds; this method
+    /// implements those boundaries directly without floating-point conversion.
+    ///
+    /// # Errors
+    /// Returns [`CmeMdpPriceNormalizationError::UnsupportedVariableTickRule`]
+    /// if this table contains a code without a known band definition.
+    pub fn tick_mantissa_for_price(
+        self,
+        price_mantissa: i64,
+    ) -> Result<i64, CmeMdpPriceNormalizationError> {
+        const PRICE_SCALE: i64 = 1_000_000_000;
+        const TICK_5: i64 = 5 * PRICE_SCALE;
+        const TICK_10: i64 = 10 * PRICE_SCALE;
+        const TICK_25: i64 = 25 * PRICE_SCALE;
+        const TICK_50: i64 = 50 * PRICE_SCALE;
+        const TICK_100: i64 = 100 * PRICE_SCALE;
+        let price = i128::from(price_mantissa);
+        let scale = i128::from(PRICE_SCALE);
+        let abs_band = |threshold: i64, inner: i64, outer: i64| {
+            if price < -i128::from(threshold) * scale || price > i128::from(threshold) * scale {
+                outer
+            } else {
+                inner
+            }
+        };
+        let tick = match self.code {
+            1 => abs_band(500, TICK_5, TICK_10),
+            2 => abs_band(5, 500_000_000, PRICE_SCALE),
+            3 => abs_band(10, PRICE_SCALE, 2 * PRICE_SCALE),
+            4 => abs_band(500, TICK_5, TICK_25),
+            10 => abs_band(300, TICK_5, TICK_25),
+            11 => abs_band(300, TICK_5, TICK_10),
+            12 => abs_band(5, 250_000_000, 500_000_000),
+            13 => abs_band(25, PRICE_SCALE, 5 * PRICE_SCALE),
+            14 => abs_band(25, 2_500_000_000, 5 * PRICE_SCALE),
+            15 => abs_band(1_000, TICK_5, TICK_25),
+            16 => abs_band(5_000, TICK_25, TICK_50),
+            17 => {
+                let minus_10_000 = -10_000_i128 * scale;
+                let minus_2_000 = -2_000_i128 * scale;
+                let minus_500 = -500_i128 * scale;
+                let plus_500 = 500_i128 * scale;
+                let plus_2_000 = 2_000_i128 * scale;
+                let plus_10_000 = 10_000_i128 * scale;
+                if price < minus_10_000 || price > plus_10_000 {
+                    TICK_50
+                } else if price < minus_2_000 || price > plus_2_000 {
+                    TICK_25
+                } else if price < minus_500 || price > plus_500 {
+                    TICK_10
+                } else {
+                    TICK_5
+                }
+            }
+            18 => {
+                let minus_50_000 = -50_000_i128 * scale;
+                let minus_10_000 = -10_000_i128 * scale;
+                let minus_500 = -500_i128 * scale;
+                let plus_500 = 500_i128 * scale;
+                let plus_10_000 = 10_000_i128 * scale;
+                let plus_50_000 = 50_000_i128 * scale;
+                if price < minus_50_000 || price > plus_50_000 {
+                    TICK_100
+                } else if price < minus_10_000 || price > plus_10_000 {
+                    TICK_50
+                } else if price < minus_500 || price > plus_500 {
+                    TICK_25
+                } else {
+                    TICK_5
+                }
+            }
+            code => {
+                return Err(CmeMdpPriceNormalizationError::UnsupportedVariableTickRule { code });
+            }
+        };
+        Ok(tick)
+    }
+
+    /// Returns the price-dependent tick at the selected integer output scale.
+    ///
+    /// The VTT lookup uses the original Decimal9 Globex price. The returned
+    /// tick then uses the supplied CME display factor and decimal output scale.
+    ///
+    /// # Errors
+    /// Returns an error for an unsupported table code, invalid display factor,
+    /// precision loss, invalid output scale, or integer overflow.
+    pub fn normalize_tick_for_price(
+        self,
+        price_mantissa: i64,
+        display_factor_mantissa: i64,
+        decimal_places: u8,
+    ) -> Result<i64, CmeMdpPriceNormalizationError> {
+        let tick_mantissa = self.tick_mantissa_for_price(price_mantissa)?;
+        CmeMdpDecimalPriceScale::new(decimal_places)?
+            .normalize_globex_tick(Some(tick_mantissa), display_factor_mantissa)?
+            .ok_or(CmeMdpPriceNormalizationError::InvalidTick)
     }
 }
 
@@ -2214,6 +2351,79 @@ mod tests {
             ),
             Err(CmeMdpInstrumentDefinitionDecodeError::WrongProfile)
         ));
+    }
+
+    #[test]
+    fn current_vtt_tables_use_exact_globex_decimal9_boundaries() {
+        const SCALE: i64 = 1_000_000_000;
+        let cases = [
+            (1, 500 * SCALE, 5 * SCALE),
+            (1, 500 * SCALE + 1, 10 * SCALE),
+            (2, 5 * SCALE, 500_000_000),
+            (2, 5 * SCALE + 1, SCALE),
+            (3, 10 * SCALE, SCALE),
+            (3, 10 * SCALE + 1, 2 * SCALE),
+            (4, 500 * SCALE, 5 * SCALE),
+            (4, 500 * SCALE + 1, 25 * SCALE),
+            (10, 300 * SCALE, 5 * SCALE),
+            (10, 300 * SCALE + 1, 25 * SCALE),
+            (11, -300 * SCALE, 5 * SCALE),
+            (11, -300 * SCALE - 1, 10 * SCALE),
+            (12, -5 * SCALE, 250_000_000),
+            (12, -5 * SCALE - 1, 500_000_000),
+            (13, 25 * SCALE, SCALE),
+            (13, 25 * SCALE + 1, 5 * SCALE),
+            (14, -25 * SCALE, 2_500_000_000),
+            (14, -25 * SCALE - 1, 5 * SCALE),
+            (15, 1_000 * SCALE, 5 * SCALE),
+            (15, 1_000 * SCALE + 1, 25 * SCALE),
+            (16, -5_000 * SCALE, 25 * SCALE),
+            (16, -5_000 * SCALE - 1, 50 * SCALE),
+            (17, -10_000 * SCALE, 25 * SCALE),
+            (17, -2_000 * SCALE, 10 * SCALE),
+            (17, -500 * SCALE, 5 * SCALE),
+            (17, 500 * SCALE + 1, 10 * SCALE),
+            (17, 2_000 * SCALE + 1, 25 * SCALE),
+            (17, 10_000 * SCALE + 1, 50 * SCALE),
+            (18, -50_000 * SCALE, 50 * SCALE),
+            (18, -10_000 * SCALE, 25 * SCALE),
+            (18, -500 * SCALE, 5 * SCALE),
+            (18, 500 * SCALE + 1, 25 * SCALE),
+            (18, 10_000 * SCALE + 1, 50 * SCALE),
+            (18, 50_000 * SCALE + 1, 100 * SCALE),
+        ];
+
+        for (code, price, expected_tick) in cases {
+            let table = CmeMdpVariableTickTable::from_code(code).unwrap();
+            assert_eq!(
+                table.tick_mantissa_for_price(price),
+                Ok(expected_tick),
+                "VTT {code} at Decimal9 price {price}"
+            );
+        }
+    }
+
+    #[test]
+    fn vtt_table_selection_rejects_codes_without_a_published_table() {
+        for code in [0, 5, 9, 19, u8::MAX] {
+            assert_eq!(
+                CmeMdpVariableTickTable::from_code(code),
+                Err(CmeMdpPriceNormalizationError::UnsupportedVariableTickRule { code })
+            );
+        }
+    }
+
+    #[test]
+    fn vtt_tick_normalization_uses_globex_price_then_display_factor() {
+        let table = CmeMdpVariableTickTable::from_code(1).unwrap();
+        assert_eq!(
+            table.normalize_tick_for_price(510_000_000_000, 10_000_000, 2),
+            Ok(10)
+        );
+        assert_eq!(
+            table.normalize_tick_for_price(510_000_000_000, 0, 2),
+            Err(CmeMdpPriceNormalizationError::InvalidDisplayFactor)
+        );
     }
 
     #[test]

@@ -31,7 +31,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 - Added an additive schema-13 option definition decoder for tag 6350. It
   distinguishes null (not VTT-eligible), standard tick, and variable-table codes
-  while preserving unknown future codes without inventing tick bands.
+  while preserving unknown future codes. Added exact Decimal9 tick lookup for
+  the currently published CME VTT tables; unsupported codes fail explicitly.
 
 - Added a bounded CME channel-310 schema-13 template-54 futures definition
   decoder. It validates the SBE identity, parses add/modify/delete actions, and

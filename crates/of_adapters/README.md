@@ -1565,8 +1565,14 @@ the schema's tag 872 fractional eligibility bit as `Fractional`,
 and unknown formats before scaling. `NonFractional` does not establish VTT
 eligibility. For options, `decode_cme_mdp_option_definition_with_tick_rule`
 preserves tag 6350 as `NotVttEligible`, `Standard`, or `Variable { code }`.
-The variable code is evidence only; this crate does not yet resolve its price
-bands. See [CME Globex pricing guidance](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457225869/MDP+3.0+-+CME+Globex+Pricing), the [CME options Security Definition specification](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457575167/MDP+3.0+-+Market+Data+Security+Definition+-+Options), and the [CME futures Security Definition specification](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457327569/MDP+3.0+-+Market+Data+Security+Definition+-+Futures).
+`CmeMdpVariableTickTable::from_code` supplies the currently published tables
+(codes 1–4 and 10–18), and `tick_mantissa_for_price` applies their exact
+inclusive/exclusive bands to Decimal9 Globex prices. Use
+`normalize_tick_for_price` to apply the selected display factor and integer
+output scale after choosing a band. An unsupported or future code returns an
+error; it never falls back to tag 969. CME can update this published table, so
+review the source before changing supported codes. See
+[CME Globex pricing guidance](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457225869/MDP+3.0+-+CME+Globex+Pricing), the [CME options Security Definition specification](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457575167/MDP+3.0+-+Market+Data+Security+Definition+-+Options), and the [CME futures Security Definition specification](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457327569/MDP+3.0+-+Market+Data+Security+Definition+-+Futures).
 
 ## CME Market by Price state
 
