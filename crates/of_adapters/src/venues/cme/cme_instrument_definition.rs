@@ -88,6 +88,65 @@ pub struct CmeMdpDecodedInstrumentDefinitionWithSymbol<'a> {
     pub symbol: &'a [u8],
 }
 
+/// One borrowed FX trading-session row from a schema-13 template-63 definition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpFxTradingSession<'a> {
+    /// Tag 75 trade date as days since the Unix epoch, or `None` when null.
+    pub trade_date: Option<u16>,
+    /// Tag 64 settlement date as days since the Unix epoch, or `None` when null.
+    pub settlement_date: Option<u16>,
+    /// Tag 541 maturity date as days since the Unix epoch, or `None` when null.
+    pub maturity_date: Option<u16>,
+    /// Borrowed, fixed-width tag 455 ISIN bytes, including padding.
+    pub security_alt_id: &'a [u8],
+}
+
+/// Allocation-free view of the FX trading-session rows in one definition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpFxTradingSessions<'a> {
+    entries: SbeRepeatingGroup<'a>,
+}
+
+impl<'a> CmeMdpFxTradingSessions<'a> {
+    /// Returns the number of trading-session rows.
+    pub const fn len(self) -> usize {
+        self.entries.len()
+    }
+
+    /// Returns whether the definition has no trading-session rows.
+    pub const fn is_empty(self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Returns one decoded trading-session row without allocating.
+    pub fn get(self, index: usize) -> Option<CmeMdpFxTradingSession<'a>> {
+        let bytes = self.entries.entries().nth(index)?.bytes();
+        // The schema decoder validates the block length before this view is
+        // constructed, so each entry contains all 18 bytes used below.
+        let date = |offset| {
+            let raw = u16::from_le_bytes([bytes[offset], bytes[offset + 1]]);
+            (raw != u16::MAX).then_some(raw)
+        };
+        Some(CmeMdpFxTradingSession {
+            trade_date: date(0),
+            settlement_date: date(2),
+            maturity_date: date(4),
+            security_alt_id: &bytes[6..18],
+        })
+    }
+}
+
+/// An FX definition with its borrowed symbol and typed trading-session view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpDecodedFxInstrumentDefinitionWithSessions<'a> {
+    /// Common scalar definition and lifecycle action.
+    pub decoded: CmeMdpDecodedInstrumentDefinition,
+    /// Borrowed fixed-width tag 55 symbol, including CME padding bytes.
+    pub symbol: &'a [u8],
+    /// Borrowed per-trade-date settlement and maturity schedule.
+    pub trading_sessions: CmeMdpFxTradingSessions<'a>,
+}
+
 impl CmeMdpDecodedInstrumentDefinitionWithSymbol<'_> {
     /// Applies this decoded action to the existing fixed-capacity identity owner.
     ///
@@ -357,10 +416,8 @@ pub fn decode_cme_mdp_repo_definition_with_symbol(
 
 /// Decodes one exact schema-13 CME FX Security Definition (template 63).
 ///
-/// The scalar runtime fields and borrowed symbol follow the existing
-/// `CmeMdpInstrumentDefinition` contract. The trading-session group is
-/// bounds-checked but the session schedule is not retained by that scalar
-/// contract.
+/// This scalar entry point leaves the product-specific trading-session
+/// schedule available only through [`decode_cme_mdp_fx_definition_with_sessions`].
 ///
 /// # Errors
 /// Rejects a different schema/template, truncated or oversized groups,
@@ -383,6 +440,38 @@ pub fn decode_cme_mdp_fx_definition_with_symbol(
     decode_definition_with_symbol(message, CME_MDP_FX_DEFINITION_TEMPLATE_ID, 337, 9, &[18])
 }
 
+/// Decodes template 63 and preserves its typed, borrowed trading-session rows.
+///
+/// Session rows and the symbol borrow the input message. No allocation is
+/// performed, and the scalar entry points remain available for callers that
+/// need only runtime book metadata.
+///
+/// # Errors
+/// Returns the same profile, structure, action, depth, or field errors as
+/// [`decode_cme_mdp_fx_definition`].
+pub fn decode_cme_mdp_fx_definition_with_sessions(
+    message: SbeMessage<'_>,
+) -> Result<
+    CmeMdpDecodedFxInstrumentDefinitionWithSessions<'_>,
+    CmeMdpInstrumentDefinitionDecodeError,
+> {
+    let (decoded, sessions) = decode_definition_with_symbol_and_tail(
+        message,
+        CME_MDP_FX_DEFINITION_TEMPLATE_ID,
+        337,
+        9,
+        &[18],
+    )?;
+    let trading_sessions = sessions.ok_or(CmeMdpInstrumentDefinitionDecodeError::WrongProfile)?;
+    Ok(CmeMdpDecodedFxInstrumentDefinitionWithSessions {
+        decoded: decoded.decoded,
+        symbol: decoded.symbol,
+        trading_sessions: CmeMdpFxTradingSessions {
+            entries: trading_sessions,
+        },
+    })
+}
+
 fn decode_definition_with_symbol<'a>(
     message: SbeMessage<'a>,
     template_id: u16,
@@ -391,6 +480,29 @@ fn decode_definition_with_symbol<'a>(
     trailing_groups: &[usize],
 ) -> Result<CmeMdpDecodedInstrumentDefinitionWithSymbol<'a>, CmeMdpInstrumentDefinitionDecodeError>
 {
+    decode_definition_with_symbol_and_tail(
+        message,
+        template_id,
+        root_block_length,
+        lot_rules_block_length,
+        trailing_groups,
+    )
+    .map(|(decoded, _)| decoded)
+}
+
+fn decode_definition_with_symbol_and_tail<'a>(
+    message: SbeMessage<'a>,
+    template_id: u16,
+    root_block_length: usize,
+    lot_rules_block_length: usize,
+    trailing_groups: &[usize],
+) -> Result<
+    (
+        CmeMdpDecodedInstrumentDefinitionWithSymbol<'a>,
+        Option<SbeRepeatingGroup<'a>>,
+    ),
+    CmeMdpInstrumentDefinitionDecodeError,
+> {
     let header = message.header();
     if header.template_id() != template_id
         || header.schema_id() != CME_MDP_CORE_SCHEMA_ID
@@ -439,8 +551,12 @@ fn decode_definition_with_symbol<'a>(
     let market_depth = gbx_depth.ok_or(CmeMdpInstrumentDefinitionDecodeError::MissingGbxDepth)?;
     skip_definition_group(&mut groups, 4)?; // NoInstAttrib
     skip_definition_group(&mut groups, lot_rules_block_length)?; // NoLotTypeRules
-    for minimum_block_length in trailing_groups {
-        skip_definition_group(&mut groups, *minimum_block_length)?;
+    let mut trailing_group = None;
+    for (index, minimum_block_length) in trailing_groups.iter().enumerate() {
+        let group = decode_definition_group(&mut groups, *minimum_block_length)?;
+        if index + 1 == trailing_groups.len() {
+            trailing_group = Some(group);
+        }
     }
     if !groups.is_empty() {
         return Err(CmeMdpInstrumentDefinitionDecodeError::TrailingBytes {
@@ -456,10 +572,13 @@ fn decode_definition_with_symbol<'a>(
         trading_status,
     )
     .map_err(CmeMdpInstrumentDefinitionDecodeError::InvalidDefinition)?;
-    Ok(CmeMdpDecodedInstrumentDefinitionWithSymbol {
-        decoded: CmeMdpDecodedInstrumentDefinition { action, definition },
-        symbol,
-    })
+    Ok((
+        CmeMdpDecodedInstrumentDefinitionWithSymbol {
+            decoded: CmeMdpDecodedInstrumentDefinition { action, definition },
+            symbol,
+        },
+        trailing_group,
+    ))
 }
 
 fn definition_group_limits() -> SbeGroupLimits {
@@ -471,6 +590,13 @@ fn skip_definition_group(
     cursor: &mut ByteCursor<'_>,
     minimum_block_length: usize,
 ) -> Result<(), CmeMdpInstrumentDefinitionDecodeError> {
+    decode_definition_group(cursor, minimum_block_length).map(|_| ())
+}
+
+fn decode_definition_group<'a>(
+    cursor: &mut ByteCursor<'a>,
+    minimum_block_length: usize,
+) -> Result<SbeRepeatingGroup<'a>, CmeMdpInstrumentDefinitionDecodeError> {
     let group = SbeRepeatingGroup::decode_with_count_width(
         cursor,
         CME_MDP_BYTE_ORDER,
@@ -483,7 +609,7 @@ fn skip_definition_group(
             minimum: minimum_block_length,
         });
     }
-    Ok(())
+    Ok(group)
 }
 
 /// One profile-decoded CME Security Definition boundary.
@@ -1074,12 +1200,32 @@ mod tests {
         let mut fx_wire = definition_message(63, 337, b'A', b"GBX\x0a", &[18]);
         let lot_type_rules_block_length = 8 + 337 + 3 + 7 + 3;
         fx_wire[lot_type_rules_block_length] = 9;
-        let decoded = decode_cme_mdp_fx_definition_with_symbol(
+        let sessions_group_offset = lot_type_rules_block_length + 3;
+        fx_wire[sessions_group_offset + 2] = 1;
+        let mut session = [b' '; 18];
+        session[0..2].copy_from_slice(&20_000_u16.to_le_bytes());
+        session[2..4].copy_from_slice(&u16::MAX.to_le_bytes());
+        session[4..6].copy_from_slice(&20_100_u16.to_le_bytes());
+        session[6..18].copy_from_slice(b"US1234567890");
+        fx_wire.extend_from_slice(&session);
+
+        let decoded = decode_cme_mdp_fx_definition_with_sessions(
             SbeMessage::decode(&fx_wire, CME_MDP_BYTE_ORDER).unwrap(),
         )
         .unwrap();
         assert_eq!(decoded.symbol, &fx_wire[8 + 35..8 + 55]);
         assert_eq!(decoded.decoded.definition.appl_id, 7);
+        assert_eq!(decoded.trading_sessions.len(), 1);
+        assert_eq!(
+            decoded.trading_sessions.get(0),
+            Some(CmeMdpFxTradingSession {
+                trade_date: Some(20_000),
+                settlement_date: None,
+                maturity_date: Some(20_100),
+                security_alt_id: b"US1234567890",
+            })
+        );
+        assert_eq!(decoded.trading_sessions.get(1), None);
 
         let mut malformed = definition_message(63, 337, b'A', b"GBX\x0a", &[18]);
         malformed[lot_type_rules_block_length] = 9;
