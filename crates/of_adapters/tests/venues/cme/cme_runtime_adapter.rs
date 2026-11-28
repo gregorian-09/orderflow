@@ -1,9 +1,9 @@
 //! Public CME MarketDataAdapter bridge lifecycle and failure guarantees.
 
 use of_adapters::{
-    AdapterError, CmeMdpDecimalPriceScale, CmeMdpFeed, CmeMdpMatchEventLimits,
-    CmeMdpMbpRecoverySession, CmeMdpRuntimeAdapter, CmeMdpRuntimeAdapterError, MarketDataAdapter,
-    RawEvent, SubscribeReq,
+    AdapterError, CmeMdpDecimalPriceScale, CmeMdpFeed, CmeMdpMatchEventLimits, CmeMdpMbpLevel,
+    CmeMdpMbpRecoverySession, CmeMdpMbpSide, CmeMdpMbpUpdate, CmeMdpMbpUpdateAction,
+    CmeMdpRuntimeAdapter, CmeMdpRuntimeAdapterError, MarketDataAdapter, RawEvent, SubscribeReq,
 };
 use of_core::{BookAction, Side, SymbolId};
 
@@ -98,6 +98,13 @@ fn session_for(
 }
 
 fn ready_adapter(output_capacity: usize) -> CmeMdpRuntimeAdapter<4, 16> {
+    ready_adapter_with_session(output_capacity, session(10, 10))
+}
+
+fn ready_adapter_with_session(
+    output_capacity: usize,
+    baseline: CmeMdpMbpRecoverySession<4>,
+) -> CmeMdpRuntimeAdapter<4, 16> {
     let mut adapter =
         CmeMdpRuntimeAdapter::new(CmeMdpDecimalPriceScale::new(2).unwrap(), output_capacity)
             .unwrap();
@@ -108,7 +115,7 @@ fn ready_adapter(output_capacity: usize) -> CmeMdpRuntimeAdapter<4, 16> {
         .install_baseline(
             1,
             10,
-            &[session(10, 10)],
+            &[baseline],
             CmeMdpMatchEventLimits::new(4096, 8192, 16, 8, 32, 4, 4, 100).unwrap(),
         )
         .unwrap();
@@ -123,6 +130,52 @@ fn ready_adapter(output_capacity: usize) -> CmeMdpRuntimeAdapter<4, 16> {
         })
         .unwrap();
     adapter
+}
+
+#[test]
+fn recovery_snapshot_exports_exact_subscribed_baseline_with_host_receipt_time() {
+    let mut baseline = session(9, 9);
+    baseline
+        .observe_incremental(
+            10,
+            10,
+            10_000,
+            CmeMdpMbpUpdate::new(
+                7,
+                CmeMdpMbpSide::Bid,
+                CmeMdpMbpUpdateAction::New,
+                1,
+                CmeMdpMbpLevel::new(120_000_000_000, 5, 1),
+            ),
+        )
+        .unwrap();
+    let adapter = ready_adapter_with_session(8, baseline);
+
+    let snapshots = adapter.recovery_snapshots(2_000).unwrap();
+
+    assert_eq!(snapshots.len(), 1);
+    let snapshot = &snapshots[0];
+    assert_eq!(snapshot.symbol.venue, "CME");
+    assert_eq!(snapshot.symbol.symbol, "ESM6");
+    assert_eq!(snapshot.last_sequence, 10);
+    assert_eq!(snapshot.ts_exchange_ns, 10_000);
+    assert_eq!(snapshot.ts_recv_ns, 2_000);
+    assert_eq!(snapshot.bids.len(), 1);
+    assert_eq!(snapshot.bids[0].level, 1);
+    assert_eq!(snapshot.bids[0].price, 120);
+    assert_eq!(snapshot.bids[0].size, 5);
+    assert!(snapshot.asks.is_empty());
+}
+
+#[test]
+fn recovery_snapshot_rejects_out_of_range_receipt_time_without_mutating_adapter() {
+    let adapter = ready_adapter(8);
+
+    assert!(matches!(
+        adapter.recovery_snapshots(i64::MAX as u64 + 1),
+        Err(CmeMdpRuntimeAdapterError::InvalidSnapshotTimestamp)
+    ));
+    assert!(adapter.is_ready());
 }
 
 #[test]

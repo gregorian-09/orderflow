@@ -21,6 +21,7 @@ use crate::{
     CME_MDP_BYTE_ORDER, CME_MDP_FUTURES_DEFINITION_TEMPLATE_ID,
     CME_MDP_MBOFD_MBP_COMBINED_TEMPLATE_ID,
 };
+use of_core::{BookLevel, BookSnapshot};
 use std::{error::Error, fmt};
 
 const MAX_SBE_GROUP_ENTRIES: usize = 4096;
@@ -63,10 +64,14 @@ pub enum CmeMdpRuntimeAdapterError {
     Disconnected,
     /// The supplied subscription is not a configured CME futures symbol.
     UnknownSubscription,
+    /// The ready recovery baseline has no instrument sequence or event time.
+    MissingSnapshotBoundary,
     /// A subscription has zero or greater-than-defined depth.
     InvalidSubscriptionDepth,
     /// Runtime output reservation failed.
     AllocationFailed,
+    /// The host snapshot receipt timestamp exceeds the runtime timestamp range.
+    InvalidSnapshotTimestamp,
 }
 
 impl fmt::Display for CmeMdpRuntimeAdapterError {
@@ -104,10 +109,16 @@ impl fmt::Display for CmeMdpRuntimeAdapterError {
             Self::UnknownSubscription => {
                 formatter.write_str("CME futures symbol is not configured")
             }
+            Self::MissingSnapshotBoundary => {
+                formatter.write_str("CME baseline lacks an instrument sequence or event time")
+            }
             Self::InvalidSubscriptionDepth => {
                 formatter.write_str("CME subscription depth is invalid")
             }
             Self::AllocationFailed => formatter.write_str("CME runtime adapter allocation failed"),
+            Self::InvalidSnapshotTimestamp => {
+                formatter.write_str("CME snapshot receive timestamp exceeds runtime range")
+            }
         }
     }
 }
@@ -571,6 +582,118 @@ impl<const CAPACITY: usize, const SYMBOL_CAPACITY: usize>
             .is_some_and(CmeMdpMatchEventPublisher::is_ready)
     }
 
+    /// Builds exact normalized recovery snapshots for the configured subscriptions.
+    ///
+    /// These snapshots are derived only from the adapter's currently installed,
+    /// trusted complete-event baseline. The host supplies its receipt timestamp;
+    /// no event time or sequence is invented. The result is independent staging:
+    /// allocation or conversion failure leaves the adapter and output queue intact.
+    ///
+    /// # Errors
+    /// Rejects a missing baseline, invalid receipt timestamp, missing or ambiguous
+    /// subscription identity, missing sequence/timestamp evidence, unsupported
+    /// price normalization, and allocation failure.
+    pub fn recovery_snapshots(
+        &self,
+        receive_time_ns: u64,
+    ) -> Result<Vec<BookSnapshot>, CmeMdpRuntimeAdapterError> {
+        if !self.is_ready() {
+            return Err(CmeMdpRuntimeAdapterError::BaselineMissing);
+        }
+        if receive_time_ns > i64::MAX as u64 {
+            return Err(CmeMdpRuntimeAdapterError::InvalidSnapshotTimestamp);
+        }
+
+        let mut snapshots = Vec::new();
+        snapshots
+            .try_reserve_exact(self.subscriptions.len())
+            .map_err(|_| CmeMdpRuntimeAdapterError::AllocationFailed)?;
+        for subscription in &self.subscriptions {
+            let mut identities = self.directory.iter().filter(|entry| {
+                entry.symbol() == subscription.symbol.symbol.as_bytes()
+                    && self
+                        .runtime_definition(entry.security_id())
+                        .is_some_and(|definition| {
+                            definition.template_id == CME_MDP_FUTURES_DEFINITION_TEMPLATE_ID
+                        })
+            });
+            let identity = identities
+                .next()
+                .ok_or(CmeMdpRuntimeAdapterError::UnknownSubscription)?;
+            if identities.next().is_some() {
+                return Err(CmeMdpRuntimeAdapterError::UnknownSubscription);
+            }
+            let session = self
+                .previous_sessions
+                .iter()
+                .find(|session| session.security_id() == identity.security_id())
+                .filter(|session| session.is_ready())
+                .ok_or(CmeMdpRuntimeAdapterError::BaselineMissing)?;
+            let definition = self.runtime_definition(identity.security_id()).ok_or(
+                CmeMdpRuntimeAdapterError::MissingFuturesDefinition {
+                    security_id: identity.security_id(),
+                },
+            )?;
+            let scalar = self.definitions.get(identity.security_id()).ok_or(
+                CmeMdpRuntimeAdapterError::MissingFuturesDefinition {
+                    security_id: identity.security_id(),
+                },
+            )?;
+            let sequence = session
+                .recovery()
+                .last_rpt_seq()
+                .ok_or(CmeMdpRuntimeAdapterError::MissingSnapshotBoundary)?;
+            let exchange_time_ns = session
+                .recovery()
+                .last_transact_time_ns()
+                .ok_or(CmeMdpRuntimeAdapterError::MissingSnapshotBoundary)?;
+            if exchange_time_ns > i64::MAX as u64 {
+                return Err(CmeMdpRuntimeAdapterError::MissingSnapshotBoundary);
+            }
+
+            let depth = usize::from(subscription.depth_levels)
+                .min(session.depth())
+                .min(usize::from(scalar.market_depth));
+            let mut bids = Vec::new();
+            let mut asks = Vec::new();
+            bids.try_reserve_exact(depth)
+                .map_err(|_| CmeMdpRuntimeAdapterError::AllocationFailed)?;
+            asks.try_reserve_exact(depth)
+                .map_err(|_| CmeMdpRuntimeAdapterError::AllocationFailed)?;
+            for (index, level) in session.book().bids().iter().take(depth).enumerate() {
+                if let Some(level) = level {
+                    append_snapshot_level(
+                        &mut bids,
+                        index,
+                        *level,
+                        self.scale,
+                        definition.price.display_factor_mantissa,
+                    )?;
+                }
+            }
+            for (index, level) in session.book().offers().iter().take(depth).enumerate() {
+                if let Some(level) = level {
+                    append_snapshot_level(
+                        &mut asks,
+                        index,
+                        *level,
+                        self.scale,
+                        definition.price.display_factor_mantissa,
+                    )?;
+                }
+            }
+            snapshots.push(BookSnapshot {
+                symbol: subscription.symbol.clone(),
+                bids,
+                asks,
+                last_sequence: u64::from(sequence),
+                ts_exchange_ns: exchange_time_ns,
+                ts_recv_ns: receive_time_ns,
+            });
+        }
+        Ok(snapshots)
+    }
+
     fn apply_decoded_definition(
         &mut self,
         decoded: CmeMdpDecodedInstrumentDefinitionWithPriceDisplay<'_>,
@@ -670,6 +793,38 @@ impl<const CAPACITY: usize, const SYMBOL_CAPACITY: usize>
             })
         })
     }
+}
+
+fn append_snapshot_level(
+    output: &mut Vec<BookLevel>,
+    index: usize,
+    level: crate::CmeMdpMbpLevel,
+    scale: crate::CmeMdpDecimalPriceScale,
+    display_factor_mantissa: i64,
+) -> Result<(), CmeMdpRuntimeAdapterError> {
+    if level.quantity == 0 {
+        return Err(CmeMdpRuntimeAdapterError::Normalization(
+            CmeMdpRuntimeEventError::InvalidQuantity,
+        ));
+    }
+    let level_index =
+        u16::try_from(index + 1).map_err(|_| CmeMdpRuntimeAdapterError::CapacityExceeded {
+            capacity: usize::from(u16::MAX),
+        })?;
+    let price = scale
+        .normalize_globex_price(level.price, display_factor_mantissa)
+        .map_err(|error| {
+            CmeMdpRuntimeAdapterError::Normalization(CmeMdpRuntimeEventError::Price(error))
+        })?;
+    let size = i64::try_from(level.quantity).map_err(|_| {
+        CmeMdpRuntimeAdapterError::Normalization(CmeMdpRuntimeEventError::QuantityOverflow)
+    })?;
+    output.push(BookLevel {
+        level: level_index,
+        price,
+        size,
+    });
+    Ok(())
 }
 
 impl<const CAPACITY: usize, const SYMBOL_CAPACITY: usize> crate::MarketDataAdapter
