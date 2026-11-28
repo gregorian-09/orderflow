@@ -621,6 +621,14 @@ transaction even if the callback swallows the error. Unknown templates and live
 recovery/reserved indicator bits fail closed. Control/reset messages must be
 rejected until their own recovery workflow is supported.
 
+Bindings may opt into first-message clock provenance with
+`CmeMdpMatchEventTemplate::with_exchange_time_offset`. The configured
+schema-derived root offset supplies exchange UTC time and the validated packet
+header supplies gateway UTC time. Completed-event evidence keeps those values
+separate from `started_ns`, which is monotonic host receive time used for event
+deadlines. Consumers cannot accidentally calculate latency across different
+clock domains.
+
 Hosts that already hold an order-level baseline can opt into MBO tracking with
 `new_with_mbo_baseline`. The schema-13 decoder resolves each non-null
 `ReferenceID` to that message's MBP row, then applies its instrument, side and

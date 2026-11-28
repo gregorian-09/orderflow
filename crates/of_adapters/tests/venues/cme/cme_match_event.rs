@@ -200,6 +200,28 @@ fn pinned_schema_decoder_accepts_aligned_mbo_group_and_publishes_mbp_event() {
 }
 
 #[test]
+fn completed_event_retains_explicit_exchange_gateway_and_receive_times() {
+    let template = Template::new(46, 16, Some(8))
+        .unwrap()
+        .with_exchange_time_offset(0)
+        .unwrap();
+    let mut owner = Owner::new(1, 10, &baseline(10, 10), &[template], limits()).unwrap();
+    owner
+        .on_packet_with(
+            Feed::A,
+            &packet(11, &[message(0x80, 1100, &[(7, 11, 5, 0)])]),
+            1000,
+            decode,
+        )
+        .unwrap();
+
+    let evidence = owner.completed_event(0).unwrap().0;
+    assert_eq!(evidence.exchange_time_ns, Some(1100));
+    assert_eq!(evidence.gateway_time_ns, Some(1200));
+    assert_eq!(evidence.started_ns, 1000);
+}
+
+#[test]
 fn pinned_schema_decoder_publishes_reference_linked_mbo_state_atomically() {
     let mut first_order = schema_13_template_46(0);
     let row = first_order.len() - 4;
@@ -802,6 +824,10 @@ fn quiet_instruments_keep_rptseq_time_and_can_join_later_events() {
 #[test]
 fn invalid_configuration_fails_before_any_publication_owner_exists() {
     assert!(Template::new(46, 8, Some(8)).is_err());
+    assert!(Template::new(46, 16, Some(8))
+        .unwrap()
+        .with_exchange_time_offset(9)
+        .is_err());
     assert!(Limits::new(1, 1, 1, 1, 1, 1, 1, 0).is_err());
     let duplicate = [bindings()[0], bindings()[0]];
     assert!(Owner::new(1, 10, &baseline(10, 10), &duplicate, limits()).is_err());

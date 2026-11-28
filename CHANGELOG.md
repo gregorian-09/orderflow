@@ -29,6 +29,10 @@ and this project follows [Semantic Versioning](https://semver.org/).
   trusted implied baseline is installed. Existing outright-only iteration stays
   unchanged.
 
+- Added optional schema-bound exchange-time offsets to CME match-event template
+  bindings. Completed-event evidence retains first-message exchange and gateway
+  UTC timestamps separately from monotonic host receive time.
+
 - Added an additive schema-13 option definition decoder for tag 6350. It
   distinguishes null (not VTT-eligible), standard tick, and variable-table codes
   while preserving unknown future codes. Added exact Decimal9 tick lookup for

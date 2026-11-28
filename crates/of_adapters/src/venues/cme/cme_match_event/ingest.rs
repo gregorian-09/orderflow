@@ -82,6 +82,23 @@ impl<const CAPACITY: usize> CmeMdpMatchEventPublisher<CAPACITY> {
             let indicator = binding
                 .indicator_offset
                 .map(|offset| root[usize::from(offset)]);
+            let exchange_time_ns = binding
+                .exchange_time_offset
+                .map(|offset| {
+                    let start = usize::from(offset);
+                    let end = start + std::mem::size_of::<u64>();
+                    let field = root
+                        .get(start..end)
+                        .ok_or(CmeMdpMatchEventError::UnsupportedHeader)?;
+                    field
+                        .try_into()
+                        .map(u64::from_le_bytes)
+                        .map_err(|_| CmeMdpMatchEventError::UnsupportedHeader)
+                })
+                .transpose()?;
+            let gateway_time_ns = binding
+                .exchange_time_offset
+                .map(|_| packet.sending_time_ns());
             if indicator.is_some_and(|value| value & 0x60 != 0) {
                 return Err(CmeMdpMatchEventError::UnsupportedIndicator(
                     indicator.unwrap(),
@@ -98,6 +115,8 @@ impl<const CAPACITY: usize> CmeMdpMatchEventPublisher<CAPACITY> {
                     packets: 1,
                     sources: source_bit,
                     started_ns: now,
+                    exchange_time_ns,
+                    gateway_time_ns,
                 });
                 current.messages = bounded_add(
                     current.messages,

@@ -16,6 +16,7 @@ pub struct CmeMdpMatchEventTemplate {
     pub(super) template_id: u16,
     pub(super) minimum_root: u16,
     pub(super) indicator_offset: Option<u16>,
+    pub(super) exchange_time_offset: Option<u16>,
 }
 impl CmeMdpMatchEventTemplate {
     /// Validates a template binding without allocating.
@@ -37,7 +38,27 @@ impl CmeMdpMatchEventTemplate {
             template_id,
             minimum_root,
             indicator_offset,
+            exchange_time_offset: None,
         })
+    }
+
+    /// Configures an optional schema-derived exchange timestamp field.
+    ///
+    /// The field is an unsigned little-endian UTC nanosecond timestamp from the
+    /// template's fixed root block. Event evidence stores it with the packet's
+    /// gateway timestamp; `started_ns` separately records monotonic receive time.
+    ///
+    /// # Errors
+    /// Rejects an offset whose eight-byte field does not fit in the minimum root.
+    pub fn with_exchange_time_offset(mut self, offset: u16) -> Result<Self, CmeMdpMatchEventError> {
+        let end = usize::from(offset) + std::mem::size_of::<u64>();
+        if end > usize::from(self.minimum_root) {
+            return Err(CmeMdpMatchEventError::InvalidConfiguration(
+                "exchange time offset",
+            ));
+        }
+        self.exchange_time_offset = Some(offset);
+        Ok(self)
     }
 }
 
@@ -127,6 +148,12 @@ pub struct CmeMdpMatchEventEvidence {
     pub sources: u8,
     /// Monotonic receive time at which the first event message arrived.
     pub started_ns: u64,
+    /// Exchange UTC time from the first event message, when its template binding
+    /// identifies a timestamp field.
+    pub exchange_time_ns: Option<u64>,
+    /// Gateway UTC time from the packet carrying the first event message, when
+    /// its template binding identifies a timestamp field.
+    pub gateway_time_ns: Option<u64>,
 }
 
 /// Result of accepting a datagram into the event owner.
