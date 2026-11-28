@@ -377,6 +377,57 @@ impl<const CAPACITY: usize> CmeMdpMatchEventPublisher<CAPACITY> {
         source: CmeMdpFeed,
         bytes: &[u8],
         now_ns: u64,
+        decode: F,
+    ) -> Result<CmeMdpMatchEventAdmission, CmeMdpMatchEventError>
+    where
+        F: FnMut(
+            SbeMessage<'_>,
+            &mut CmeMdpMatchEventApplication<'_, CAPACITY>,
+        ) -> Result<(), CmeMdpMatchEventError>,
+    {
+        self.on_packet_inner(source, bytes, now_ns, None, decode)
+    }
+
+    /// Accepts a canonical datagram while retaining host UTC receive provenance.
+    ///
+    /// `now_monotonic_ns` drives deadlines and regression checks. The separate
+    /// `receive_time_ns` must be UTC nanoseconds in the same epoch as CME's
+    /// exchange and gateway timestamps. It is retained only as event evidence;
+    /// it never affects timeout decisions.
+    ///
+    /// # Errors
+    /// Returns the same packet, decoder, sequence, timeout, and budget errors as
+    /// [`Self::on_packet_with`]. Any such failure closes readiness and preserves
+    /// prior published books and caller-owned output.
+    pub fn on_packet_with_receive_time<F>(
+        &mut self,
+        source: CmeMdpFeed,
+        bytes: &[u8],
+        now_monotonic_ns: u64,
+        receive_time_ns: u64,
+        decode: F,
+    ) -> Result<CmeMdpMatchEventAdmission, CmeMdpMatchEventError>
+    where
+        F: FnMut(
+            SbeMessage<'_>,
+            &mut CmeMdpMatchEventApplication<'_, CAPACITY>,
+        ) -> Result<(), CmeMdpMatchEventError>,
+    {
+        self.on_packet_inner(
+            source,
+            bytes,
+            now_monotonic_ns,
+            Some(receive_time_ns),
+            decode,
+        )
+    }
+
+    fn on_packet_inner<F>(
+        &mut self,
+        source: CmeMdpFeed,
+        bytes: &[u8],
+        now_monotonic_ns: u64,
+        receive_time_ns: Option<u64>,
         mut decode: F,
     ) -> Result<CmeMdpMatchEventAdmission, CmeMdpMatchEventError>
     where
@@ -394,7 +445,13 @@ impl<const CAPACITY: usize> CmeMdpMatchEventPublisher<CAPACITY> {
         if let Some(books) = &mut self.event_mbo_books {
             books.clear();
         }
-        let result = self.ingest(source, bytes, now_ns, &mut decode);
+        let result = self.ingest(
+            source,
+            bytes,
+            now_monotonic_ns,
+            receive_time_ns,
+            &mut decode,
+        );
         if result.is_ok() {
             self.failed = false;
         } else {

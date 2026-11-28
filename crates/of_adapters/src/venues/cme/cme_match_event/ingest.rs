@@ -8,6 +8,7 @@ impl<const CAPACITY: usize> CmeMdpMatchEventPublisher<CAPACITY> {
         source: CmeMdpFeed,
         bytes: &[u8],
         now: u64,
+        receive_time_ns: Option<u64>,
         decode: &mut F,
     ) -> Result<CmeMdpMatchEventAdmission, CmeMdpMatchEventError>
     where
@@ -117,6 +118,7 @@ impl<const CAPACITY: usize> CmeMdpMatchEventPublisher<CAPACITY> {
                     started_ns: now,
                     exchange_time_ns,
                     gateway_time_ns,
+                    receive_time_ns,
                 });
                 current.messages = bounded_add(
                     current.messages,

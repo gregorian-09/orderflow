@@ -31,7 +31,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 - Added optional schema-bound exchange-time offsets to CME match-event template
   bindings. Completed-event evidence retains first-message exchange and gateway
-  UTC timestamps separately from monotonic host receive time.
+  UTC timestamps separately from monotonic host receive time; an additive packet
+  method also accepts host UTC receive time for runtime event provenance.
 
 - Added a focused CME futures MBP runtime mapper. It joins the row, current
   futures definition, and instrument directory by SecurityID, applies exact

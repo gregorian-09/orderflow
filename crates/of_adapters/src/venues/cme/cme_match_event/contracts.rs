@@ -154,6 +154,9 @@ pub struct CmeMdpMatchEventEvidence {
     /// Gateway UTC time from the packet carrying the first event message, when
     /// its template binding identifies a timestamp field.
     pub gateway_time_ns: Option<u64>,
+    /// Host receive UTC time for the first event message when supplied separately
+    /// from the monotonic deadline clock.
+    pub receive_time_ns: Option<u64>,
 }
 
 /// Result of accepting a datagram into the event owner.

@@ -207,10 +207,11 @@ fn completed_event_retains_explicit_exchange_gateway_and_receive_times() {
         .unwrap();
     let mut owner = Owner::new(1, 10, &baseline(10, 10), &[template], limits()).unwrap();
     owner
-        .on_packet_with(
+        .on_packet_with_receive_time(
             Feed::A,
             &packet(11, &[message(0x80, 1100, &[(7, 11, 5, 0)])]),
             1000,
+            1300,
             decode,
         )
         .unwrap();
@@ -218,6 +219,7 @@ fn completed_event_retains_explicit_exchange_gateway_and_receive_times() {
     let evidence = owner.completed_event(0).unwrap().0;
     assert_eq!(evidence.exchange_time_ns, Some(1100));
     assert_eq!(evidence.gateway_time_ns, Some(1200));
+    assert_eq!(evidence.receive_time_ns, Some(1300));
     assert_eq!(evidence.started_ns, 1000);
 }
 

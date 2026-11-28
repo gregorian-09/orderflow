@@ -626,8 +626,9 @@ Bindings may opt into first-message clock provenance with
 schema-derived root offset supplies exchange UTC time and the validated packet
 header supplies gateway UTC time. Completed-event evidence keeps those values
 separate from `started_ns`, which is monotonic host receive time used for event
-deadlines. Consumers cannot accidentally calculate latency across different
-clock domains.
+deadlines. `on_packet_with_receive_time` additionally accepts host receive UTC
+time in the same epoch as the CME timestamps. Consumers cannot accidentally
+calculate latency across different clock domains.
 
 Hosts that already hold an order-level baseline can opt into MBO tracking with
 `new_with_mbo_baseline`. The schema-13 decoder resolves each non-null
