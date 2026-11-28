@@ -308,6 +308,44 @@ pub struct CmeMdpDecodedInstrumentDefinitionWithPriceDisplay<'a> {
     pub display_format: CmeMdpPriceDisplayFormat,
 }
 
+/// Tick-rule classification from the option definition's tag 6350.
+///
+/// CME uses a null value when an option is not variable-tick-table eligible,
+/// zero for the standard tick in tag 969, and nonzero values as variable tick
+/// table codes. The code is retained without interpreting price bands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CmeMdpOptionTickRule {
+    /// Tag 6350 is null; the option does not use a variable tick table.
+    NotVttEligible,
+    /// Tag 6350 is zero; tag 969 supplies the fixed minimum increment.
+    Standard,
+    /// Tag 6350 references a variable tick table.
+    Variable {
+        /// CME's tick-rule code, retained as sent on the wire.
+        code: u8,
+    },
+}
+
+impl CmeMdpOptionTickRule {
+    const fn from_wire(value: u8) -> Self {
+        match value {
+            u8::MAX => Self::NotVttEligible,
+            0 => Self::Standard,
+            code => Self::Variable { code },
+        }
+    }
+}
+
+/// An option definition with its display eligibility and tag-6350 tick rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpDecodedOptionDefinitionWithTickRule<'a> {
+    /// Common definition fields, price metadata, and display eligibility.
+    pub definition: CmeMdpDecodedInstrumentDefinitionWithPriceDisplay<'a>,
+    /// Tag 6350 classification. Variable bands require separate table data.
+    pub tick_rule: CmeMdpOptionTickRule,
+}
+
 /// One option underlying from the schema-13 `NoUnderlyings` group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CmeMdpOptionUnderlying<'a> {
@@ -1235,6 +1273,32 @@ pub fn decode_cme_mdp_instrument_definition_with_price_display(
     })
 }
 
+/// Decodes an option definition's price metadata, display eligibility, and tick rule.
+///
+/// The schema-13 option template stores tag 6350 as an `Int8NULL` at root
+/// offset 135. This decoder preserves nonzero VTT codes, but does not infer
+/// their band tables or use tag 969 as a substitute when the tick rule is
+/// variable.
+///
+/// # Errors
+/// Returns [`CmeMdpInstrumentDefinitionDecodeError::WrongProfile`] for a
+/// non-option template, or the selected definition decoder's error for a
+/// malformed message.
+pub fn decode_cme_mdp_option_definition_with_tick_rule(
+    message: SbeMessage<'_>,
+) -> Result<CmeMdpDecodedOptionDefinitionWithTickRule<'_>, CmeMdpInstrumentDefinitionDecodeError> {
+    if message.header().template_id() != CME_MDP_OPTION_DEFINITION_TEMPLATE_ID {
+        return Err(CmeMdpInstrumentDefinitionDecodeError::WrongProfile);
+    }
+
+    let definition = decode_cme_mdp_instrument_definition_with_price_display(message)?;
+    let tick_rule = CmeMdpOptionTickRule::from_wire(message.fixed_body()?[135]);
+    Ok(CmeMdpDecodedOptionDefinitionWithTickRule {
+        definition,
+        tick_rule,
+    })
+}
+
 fn decode_fractional_eligibility(
     message: SbeMessage<'_>,
 ) -> Result<Option<bool>, CmeMdpInstrumentDefinitionDecodeError> {
@@ -2123,6 +2187,33 @@ mod tests {
         )
         .unwrap();
         assert_eq!(unknown.display_format, CmeMdpPriceDisplayFormat::Unknown);
+    }
+
+    #[test]
+    fn option_tick_rule_distinguishes_null_standard_and_vtt_codes() {
+        let cases = [
+            (u8::MAX, CmeMdpOptionTickRule::NotVttEligible),
+            (0, CmeMdpOptionTickRule::Standard),
+            (17, CmeMdpOptionTickRule::Variable { code: 17 }),
+        ];
+
+        for (wire_value, expected) in cases {
+            let mut wire = definition_message(55, 221, b'A', b"GBX\x0a", &[24, 24]);
+            wire[8 + 135] = wire_value;
+            let decoded = decode_cme_mdp_option_definition_with_tick_rule(
+                SbeMessage::decode(&wire, CME_MDP_BYTE_ORDER).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(decoded.tick_rule, expected);
+        }
+
+        let wrong_template = futures_definition(b'A', b"GBX\x0a");
+        assert!(matches!(
+            decode_cme_mdp_option_definition_with_tick_rule(
+                SbeMessage::decode(&wrong_template, CME_MDP_BYTE_ORDER).unwrap(),
+            ),
+            Err(CmeMdpInstrumentDefinitionDecodeError::WrongProfile)
+        ));
     }
 
     #[test]

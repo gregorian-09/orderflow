@@ -29,6 +29,10 @@ and this project follows [Semantic Versioning](https://semver.org/).
   trusted implied baseline is installed. Existing outright-only iteration stays
   unchanged.
 
+- Added an additive schema-13 option definition decoder for tag 6350. It
+  distinguishes null (not VTT-eligible), standard tick, and variable-table codes
+  while preserving unknown future codes without inventing tick bands.
+
 - Added a bounded CME channel-310 schema-13 template-54 futures definition
   decoder. It validates the SBE identity, parses add/modify/delete actions, and
   takes positive market depth only from the GBX feed entry. A symbol-bearing
