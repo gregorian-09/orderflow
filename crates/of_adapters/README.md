@@ -1593,8 +1593,12 @@ row to the existing `RawEvent::Book` type. It requires the row, directory entry,
 and current futures definition to share a SecurityID, rejects implied rows and
 fractional/unknown display formats, and applies exact Decimal9 display scaling.
 The caller supplies exchange and receive timestamps in the runtime's expected
-UTC nanosecond domain. Packet acquisition and whole-channel runtime composition
-remain separate integration work.
+UTC nanosecond domain. `append_cme_mdp_futures_book_snapshot_delta` compares two
+ready snapshots for the same instrument and appends only changed levels as
+upsert/delete events. It stages and validates the complete delta before changing
+the caller's output, so a later invalid level or allocation failure cannot leak a
+prefix. Packet acquisition and whole-channel runtime composition remain separate
+integration work.
 
 ## CME Market by Price state
 

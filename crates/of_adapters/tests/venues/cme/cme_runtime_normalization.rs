@@ -1,11 +1,13 @@
 use of_adapters::{
-    normalize_cme_mdp_futures_book_entry, CmeMdpDecimalPriceScale,
-    CmeMdpDecodedFuturesDefinitionWithPriceDisplay, CmeMdpDecodedInstrumentDefinition,
-    CmeMdpDecodedInstrumentDefinitionWithPriceDisplay, CmeMdpDecodedInstrumentDefinitionWithSymbol,
-    CmeMdpInstrumentDefinition, CmeMdpInstrumentDefinitionAction, CmeMdpInstrumentDirectoryEntry,
+    append_cme_mdp_futures_book_snapshot_delta, normalize_cme_mdp_futures_book_entry,
+    CmeMdpDecimalPriceScale, CmeMdpDecodedFuturesDefinitionWithPriceDisplay,
+    CmeMdpDecodedInstrumentDefinition, CmeMdpDecodedInstrumentDefinitionWithPriceDisplay,
+    CmeMdpDecodedInstrumentDefinitionWithSymbol, CmeMdpInstrumentDefinition,
+    CmeMdpInstrumentDefinitionAction, CmeMdpInstrumentDirectoryEntry,
     CmeMdpInstrumentPriceMetadata, CmeMdpMbpBookEntry, CmeMdpMbpBookKind, CmeMdpMbpEntry,
-    CmeMdpMbpSide, CmeMdpMbpUpdateAction, CmeMdpPriceDisplayFormat, CmeMdpRuntimeEventError,
-    RawEvent,
+    CmeMdpMbpLevel, CmeMdpMbpRecoverySession, CmeMdpMbpSide, CmeMdpMbpUpdate,
+    CmeMdpMbpUpdateAction, CmeMdpPriceDisplayFormat, CmeMdpRuntimeEventError,
+    CmeMdpRuntimeTimestamps, RawEvent,
 };
 use of_core::{BookAction, Side};
 
@@ -61,6 +63,37 @@ fn entry(
     }
 }
 
+fn live_session() -> CmeMdpMbpRecoverySession<4> {
+    let mut session = CmeMdpMbpRecoverySession::new(7, 4).unwrap();
+    session.mark_live(1, 10, 1_000).unwrap();
+    session
+}
+
+fn observe_bid(
+    session: &mut CmeMdpMbpRecoverySession<4>,
+    packet_sequence: u32,
+    rpt_seq: u32,
+    level: usize,
+    action: CmeMdpMbpUpdateAction,
+    price: i64,
+    quantity: u64,
+) {
+    session
+        .observe_incremental(
+            packet_sequence,
+            rpt_seq,
+            u64::from(rpt_seq) * 1_000,
+            CmeMdpMbpUpdate::new(
+                7,
+                CmeMdpMbpSide::Bid,
+                action,
+                level,
+                CmeMdpMbpLevel::new(price, quantity, 1),
+            ),
+        )
+        .unwrap();
+}
+
 #[test]
 fn normalizes_outright_future_row_into_runtime_book_event() {
     let event = normalize_cme_mdp_futures_book_entry(
@@ -112,6 +145,138 @@ fn delete_rows_publish_zero_size_and_delete_action() {
     };
     assert_eq!(book.action, BookAction::Delete);
     assert_eq!(book.size, 0);
+}
+
+#[test]
+fn snapshot_delta_publishes_only_changed_levels_and_preserves_output_on_error() {
+    let previous = live_session();
+    let mut current = previous;
+    observe_bid(
+        &mut current,
+        2,
+        11,
+        1,
+        CmeMdpMbpUpdateAction::New,
+        120_000_000_000,
+        5,
+    );
+    observe_bid(
+        &mut current,
+        3,
+        12,
+        2,
+        CmeMdpMbpUpdateAction::New,
+        119_000_000_000,
+        u64::MAX,
+    );
+
+    let mut out = vec![RawEvent::Book(of_core::BookUpdate {
+        symbol: of_core::SymbolId {
+            venue: "TEST".into(),
+            symbol: "KEEP".into(),
+        },
+        side: Side::Bid,
+        level: 1,
+        price: 1,
+        size: 1,
+        action: BookAction::Upsert,
+        sequence: 1,
+        ts_exchange_ns: 1,
+        ts_recv_ns: 1,
+    })];
+    assert_eq!(
+        append_cme_mdp_futures_book_snapshot_delta(
+            &previous,
+            &current,
+            identity(),
+            definition(7, CmeMdpPriceDisplayFormat::NonFractional),
+            CmeMdpDecimalPriceScale::new(2).unwrap(),
+            CmeMdpRuntimeTimestamps {
+                exchange_time_ns: 20_000,
+                receive_time_ns: 20_100,
+            },
+            &mut out,
+        ),
+        Err(CmeMdpRuntimeEventError::QuantityOverflow)
+    );
+    assert_eq!(out.len(), 1);
+    let RawEvent::Book(book) = &out[0] else {
+        panic!("failed conversion must preserve the caller's original event");
+    };
+    assert_eq!(book.symbol.symbol, "KEEP");
+    assert_eq!(book.price, 1);
+}
+
+#[test]
+fn snapshot_delta_uses_upserts_and_deletes_at_the_changed_depth() {
+    let previous = live_session();
+    let mut with_bid = previous;
+    observe_bid(
+        &mut with_bid,
+        2,
+        11,
+        1,
+        CmeMdpMbpUpdateAction::New,
+        120_000_000_000,
+        5,
+    );
+    let mut out = Vec::new();
+    assert_eq!(
+        append_cme_mdp_futures_book_snapshot_delta(
+            &previous,
+            &with_bid,
+            identity(),
+            definition(7, CmeMdpPriceDisplayFormat::NonFractional),
+            CmeMdpDecimalPriceScale::new(2).unwrap(),
+            CmeMdpRuntimeTimestamps {
+                exchange_time_ns: 20_000,
+                receive_time_ns: 20_100,
+            },
+            &mut out,
+        ),
+        Ok(1)
+    );
+    let [RawEvent::Book(upsert)] = out.as_slice() else {
+        panic!("one added CME level must produce one runtime event");
+    };
+    assert_eq!(upsert.action, BookAction::Upsert);
+    assert_eq!(upsert.price, 120);
+    assert_eq!(upsert.size, 5);
+
+    let mut current = with_bid;
+    observe_bid(
+        &mut current,
+        3,
+        12,
+        1,
+        CmeMdpMbpUpdateAction::Delete,
+        120_000_000_000,
+        0,
+    );
+    out.clear();
+
+    assert_eq!(
+        append_cme_mdp_futures_book_snapshot_delta(
+            &with_bid,
+            &current,
+            identity(),
+            definition(7, CmeMdpPriceDisplayFormat::NonFractional),
+            CmeMdpDecimalPriceScale::new(2).unwrap(),
+            CmeMdpRuntimeTimestamps {
+                exchange_time_ns: 20_000,
+                receive_time_ns: 20_100,
+            },
+            &mut out,
+        ),
+        Ok(1)
+    );
+    let [RawEvent::Book(book)] = out.as_slice() else {
+        panic!("one removed CME level must produce one runtime event");
+    };
+    assert_eq!(book.action, BookAction::Delete);
+    assert_eq!(book.price, 120);
+    assert_eq!(book.size, 0);
+    assert_eq!(book.sequence, 12);
 }
 
 #[test]

@@ -9,6 +9,16 @@ use crate::{
 use of_core::{BookAction, Side};
 use std::{error::Error, fmt, str};
 
+/// Exchange and host receive times for one CME event, in the runtime's UTC
+/// nanosecond epoch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpRuntimeTimestamps {
+    /// Exchange transaction time for the event.
+    pub exchange_time_ns: u64,
+    /// Host UTC time at packet ingress.
+    pub receive_time_ns: u64,
+}
+
 /// Failure while converting an outright CME futures row into a runtime event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -24,12 +34,18 @@ pub enum CmeMdpRuntimeEventError {
     },
     /// The supplied futures definition is a deletion rather than active identity.
     DeletedDefinition,
+    /// The snapshots do not represent the same ready instrument boundary.
+    IncompatibleSnapshots,
     /// Implied depth is not the outright book consumed by the runtime event API.
     ImpliedBook,
     /// The supplied identity symbol is not valid UTF-8.
     InvalidSymbol,
     /// Allocating the owned runtime symbol failed.
     AllocationFailed,
+    /// The CME quantity cannot be represented by the runtime event contract.
+    QuantityOverflow,
+    /// A populated CME book level has zero quantity.
+    InvalidQuantity,
     /// The row's required fields or values are invalid.
     Entry(CmeMdpMbpEntryError),
     /// The price cannot be represented at the requested scale.
@@ -50,11 +66,18 @@ impl fmt::Display for CmeMdpRuntimeEventError {
             Self::DeletedDefinition => {
                 formatter.write_str("CME futures definition is deleted")
             }
+            Self::IncompatibleSnapshots => {
+                formatter.write_str("CME snapshots do not share a ready instrument boundary")
+            }
             Self::ImpliedBook => {
                 formatter.write_str("CME implied depth cannot be published as outright runtime depth")
             }
             Self::InvalidSymbol => formatter.write_str("CME identity symbol is not valid UTF-8"),
             Self::AllocationFailed => formatter.write_str("CME runtime symbol allocation failed"),
+            Self::QuantityOverflow => {
+                formatter.write_str("CME book quantity exceeds the runtime event range")
+            }
+            Self::InvalidQuantity => formatter.write_str("CME book level has zero quantity"),
             Self::Entry(error) => write!(formatter, "CME MBP row cannot be normalized: {error}"),
             Self::Price(error) => write!(formatter, "CME MBP price cannot be normalized: {error}"),
         }
@@ -68,11 +91,175 @@ impl Error for CmeMdpRuntimeEventError {
             Self::Price(error) => Some(error),
             Self::SecurityIdMismatch { .. }
             | Self::DeletedDefinition
+            | Self::IncompatibleSnapshots
             | Self::ImpliedBook
             | Self::InvalidSymbol
-            | Self::AllocationFailed => None,
+            | Self::AllocationFailed
+            | Self::QuantityOverflow
+            | Self::InvalidQuantity => None,
         }
     }
+}
+
+/// Appends the changes between two ready CME futures books as runtime events.
+///
+/// The sessions must describe the same instrument and depth. Every populated
+/// level is compared by side and price level; changed levels become upserts and
+/// levels removed from the new snapshot become deletes. Sequence comes from the
+/// new session's `RptSeq`; timestamps are supplied in the runtime's UTC
+/// nanosecond epoch. Events are staged and validated before `out` is changed.
+///
+/// # Errors
+/// Rejects unready or incompatible sessions, mismatched identities or deleted
+/// definitions, unsupported price display formats, invalid symbols, quantity
+/// overflow, price precision loss, and allocation failure. `out` is unchanged
+/// for every error.
+pub fn append_cme_mdp_futures_book_snapshot_delta<
+    const SYMBOL_CAPACITY: usize,
+    const CAPACITY: usize,
+>(
+    previous: &crate::CmeMdpMbpRecoverySession<CAPACITY>,
+    current: &crate::CmeMdpMbpRecoverySession<CAPACITY>,
+    identity: CmeMdpInstrumentDirectoryEntry<SYMBOL_CAPACITY>,
+    definition: CmeMdpDecodedFuturesDefinitionWithPriceDisplay<'_>,
+    scale: CmeMdpDecimalPriceScale,
+    timestamps: CmeMdpRuntimeTimestamps,
+    out: &mut Vec<RawEvent>,
+) -> Result<usize, CmeMdpRuntimeEventError> {
+    validate_snapshot_pair(previous, current, identity, definition)?;
+
+    let mut staged = Vec::new();
+    let maximum = current
+        .depth()
+        .checked_mul(2)
+        .ok_or(CmeMdpRuntimeEventError::AllocationFailed)?;
+    staged
+        .try_reserve_exact(maximum)
+        .map_err(|_| CmeMdpRuntimeEventError::AllocationFailed)?;
+
+    let sequence = current
+        .recovery()
+        .last_rpt_seq()
+        .ok_or(CmeMdpRuntimeEventError::IncompatibleSnapshots)?;
+    for (side, previous_levels, current_levels) in [
+        (
+            CmeMdpMbpSide::Bid,
+            previous.book().bids(),
+            current.book().bids(),
+        ),
+        (
+            CmeMdpMbpSide::Offer,
+            previous.book().offers(),
+            current.book().offers(),
+        ),
+    ] {
+        for (index, (previous_level, current_level)) in previous_levels
+            .iter()
+            .zip(current_levels)
+            .take(current.depth())
+            .enumerate()
+        {
+            if previous_level == current_level {
+                continue;
+            }
+            let level = u16::try_from(index + 1)
+                .map_err(|_| CmeMdpRuntimeEventError::IncompatibleSnapshots)?;
+            let value = current_level.or(*previous_level);
+            let Some(value) = value else {
+                continue;
+            };
+            let price = scale.normalize_globex_price(
+                value.price,
+                definition.definition.price.display_factor_mantissa,
+            )?;
+            let (action, size) = match current_level {
+                Some(level) if level.quantity > 0 => (
+                    BookAction::Upsert,
+                    i64::try_from(level.quantity)
+                        .map_err(|_| CmeMdpRuntimeEventError::QuantityOverflow)?,
+                ),
+                Some(_) => return Err(CmeMdpRuntimeEventError::InvalidQuantity),
+                None => (BookAction::Delete, 0),
+            };
+            staged.push(RawEvent::Book(BookUpdate {
+                symbol: runtime_symbol(identity)?,
+                side: match side {
+                    CmeMdpMbpSide::Bid => Side::Bid,
+                    CmeMdpMbpSide::Offer => Side::Ask,
+                },
+                level,
+                price,
+                size,
+                action,
+                sequence: u64::from(sequence),
+                ts_exchange_ns: timestamps.exchange_time_ns,
+                ts_recv_ns: timestamps.receive_time_ns,
+            }));
+        }
+    }
+
+    out.try_reserve(staged.len())
+        .map_err(|_| CmeMdpRuntimeEventError::AllocationFailed)?;
+    let count = staged.len();
+    out.append(&mut staged);
+    Ok(count)
+}
+
+fn validate_snapshot_pair<const SYMBOL_CAPACITY: usize, const CAPACITY: usize>(
+    previous: &crate::CmeMdpMbpRecoverySession<CAPACITY>,
+    current: &crate::CmeMdpMbpRecoverySession<CAPACITY>,
+    identity: CmeMdpInstrumentDirectoryEntry<SYMBOL_CAPACITY>,
+    definition: CmeMdpDecodedFuturesDefinitionWithPriceDisplay<'_>,
+) -> Result<(), CmeMdpRuntimeEventError> {
+    let previous_sequence = previous.recovery().last_rpt_seq();
+    let current_sequence = current.recovery().last_rpt_seq();
+    let book_changed = previous.book().bids() != current.book().bids()
+        || previous.book().offers() != current.book().offers();
+    let definition_security_id = definition
+        .definition
+        .definition
+        .decoded
+        .definition
+        .security_id;
+    if !previous.is_ready()
+        || !current.is_ready()
+        || previous.security_id() != current.security_id()
+        || previous.security_id() != identity.security_id()
+        || current.security_id() != definition_security_id
+        || previous.depth() != current.depth()
+        || previous_sequence.is_none()
+        || current_sequence
+            .is_none_or(|sequence| previous_sequence.is_some_and(|previous| sequence < previous))
+        || (book_changed && current_sequence == previous_sequence)
+    {
+        return Err(CmeMdpRuntimeEventError::IncompatibleSnapshots);
+    }
+    if matches!(
+        definition.definition.definition.decoded.action,
+        crate::CmeMdpInstrumentDefinitionAction::Delete
+    ) {
+        return Err(CmeMdpRuntimeEventError::DeletedDefinition);
+    }
+    match definition.definition.display_format {
+        CmeMdpPriceDisplayFormat::NonFractional => Ok(()),
+        CmeMdpPriceDisplayFormat::Fractional => {
+            Err(CmeMdpPriceNormalizationError::FractionalProduct.into())
+        }
+        CmeMdpPriceDisplayFormat::Unknown => {
+            Err(CmeMdpPriceNormalizationError::UnknownDisplayFormat.into())
+        }
+    }
+}
+
+fn runtime_symbol<const SYMBOL_CAPACITY: usize>(
+    identity: CmeMdpInstrumentDirectoryEntry<SYMBOL_CAPACITY>,
+) -> Result<SymbolId, CmeMdpRuntimeEventError> {
+    let symbol_text =
+        str::from_utf8(identity.symbol()).map_err(|_| CmeMdpRuntimeEventError::InvalidSymbol)?;
+    Ok(SymbolId {
+        venue: try_copy_string("CME")?,
+        symbol: try_copy_string(symbol_text)?,
+    })
 }
 
 impl From<CmeMdpMbpEntryError> for CmeMdpRuntimeEventError {

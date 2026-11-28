@@ -38,6 +38,10 @@ and this project follows [Semantic Versioning](https://semver.org/).
   futures definition, and instrument directory by SecurityID, applies exact
   display scaling, and emits the existing `RawEvent::Book` shape.
 
+- Added a bounded CME futures snapshot-delta mapper. It compares ready snapshots
+  by side and level, emits only changed upserts/deletes, and stages the full
+  result before appending so conversion failures preserve caller output.
+
 - Added an additive schema-13 option definition decoder for tag 6350. It
   distinguishes null (not VTT-eligible), standard tick, and variable-table codes
   while preserving unknown future codes. Added exact Decimal9 tick lookup for
