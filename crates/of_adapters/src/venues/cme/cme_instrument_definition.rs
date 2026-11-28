@@ -19,6 +19,10 @@ use crate::{
 
 /// CME channel-310 futures Security Definition template in schema version 13.
 pub const CME_MDP_FUTURES_DEFINITION_TEMPLATE_ID: u16 = 54;
+/// CME options Security Definition template in schema version 13.
+pub const CME_MDP_OPTION_DEFINITION_TEMPLATE_ID: u16 = 55;
+/// CME spread Security Definition template in schema version 13.
+pub const CME_MDP_SPREAD_DEFINITION_TEMPLATE_ID: u16 = 56;
 
 const FUTURES_DEFINITION_BLOCK_LEN: usize = 224;
 const MAX_DEFINITION_GROUP_ENTRIES: usize = 4096;
@@ -101,7 +105,7 @@ impl CmeMdpDecodedInstrumentDefinitionWithSymbol<'_> {
     }
 }
 
-/// Failure while decoding CME template 54 into the runtime definition contract.
+/// Failure while decoding a CME definition template into the runtime contract.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CmeMdpInstrumentDefinitionDecodeError {
@@ -133,9 +137,9 @@ impl fmt::Display for CmeMdpInstrumentDefinitionDecodeError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::WrongProfile => {
-                formatter.write_str("CME definition is not channel-310 template 54 schema 13")
+                formatter.write_str("CME definition does not match the selected schema-13 template")
             }
-            Self::Sbe(error) => write!(formatter, "CME template 54 decode failed: {error}"),
+            Self::Sbe(error) => write!(formatter, "CME definition decode failed: {error}"),
             Self::GroupBlockTooShort { declared, minimum } => write!(
                 formatter,
                 "CME template 54 group block is {declared} bytes; at least {minimum} are required"
@@ -199,11 +203,88 @@ pub fn decode_cme_mdp_futures_definition_with_symbol(
     message: SbeMessage<'_>,
 ) -> Result<CmeMdpDecodedInstrumentDefinitionWithSymbol<'_>, CmeMdpInstrumentDefinitionDecodeError>
 {
+    decode_definition_with_symbol(
+        message,
+        CME_MDP_FUTURES_DEFINITION_TEMPLATE_ID,
+        FUTURES_DEFINITION_BLOCK_LEN,
+        &[],
+    )
+}
+
+/// Decodes one exact schema-13 CME options Security Definition.
+///
+/// The scalar runtime fields and borrowed symbol follow the existing
+/// `CmeMdpInstrumentDefinition` contract. The two option-specific trailing
+/// groups (underlyings and related instruments) are bounds-checked before the
+/// result is returned; their richer relationships are not stored by that
+/// scalar contract.
+///
+/// # Errors
+/// Rejects a different schema/template, truncated or oversized groups,
+/// unsupported actions, absent GBX depth, and invalid runtime fields.
+pub fn decode_cme_mdp_option_definition(
+    message: SbeMessage<'_>,
+) -> Result<CmeMdpDecodedInstrumentDefinition, CmeMdpInstrumentDefinitionDecodeError> {
+    decode_cme_mdp_option_definition_with_symbol(message).map(|decoded| decoded.decoded)
+}
+
+/// Decodes template 55 and preserves its tag 55 symbol as a borrowed slice.
+///
+/// # Errors
+/// Returns the same profile, structure, action, depth, or field errors as
+/// [`decode_cme_mdp_option_definition`].
+pub fn decode_cme_mdp_option_definition_with_symbol(
+    message: SbeMessage<'_>,
+) -> Result<CmeMdpDecodedInstrumentDefinitionWithSymbol<'_>, CmeMdpInstrumentDefinitionDecodeError>
+{
+    decode_definition_with_symbol(
+        message,
+        CME_MDP_OPTION_DEFINITION_TEMPLATE_ID,
+        221,
+        &[24, 24],
+    )
+}
+
+/// Decodes one exact schema-13 CME spread Security Definition.
+///
+/// The scalar runtime fields and borrowed symbol follow the existing
+/// `CmeMdpInstrumentDefinition` contract. The spread's leg group is
+/// bounds-checked before the result is returned; leg relationships are not
+/// stored by that scalar contract.
+///
+/// # Errors
+/// Rejects a different schema/template, truncated or oversized groups,
+/// unsupported actions, absent GBX depth, and invalid runtime fields.
+pub fn decode_cme_mdp_spread_definition(
+    message: SbeMessage<'_>,
+) -> Result<CmeMdpDecodedInstrumentDefinition, CmeMdpInstrumentDefinitionDecodeError> {
+    decode_cme_mdp_spread_definition_with_symbol(message).map(|decoded| decoded.decoded)
+}
+
+/// Decodes template 56 and preserves its tag 55 symbol as a borrowed slice.
+///
+/// # Errors
+/// Returns the same profile, structure, action, depth, or field errors as
+/// [`decode_cme_mdp_spread_definition`].
+pub fn decode_cme_mdp_spread_definition_with_symbol(
+    message: SbeMessage<'_>,
+) -> Result<CmeMdpDecodedInstrumentDefinitionWithSymbol<'_>, CmeMdpInstrumentDefinitionDecodeError>
+{
+    decode_definition_with_symbol(message, CME_MDP_SPREAD_DEFINITION_TEMPLATE_ID, 255, &[18])
+}
+
+fn decode_definition_with_symbol<'a>(
+    message: SbeMessage<'a>,
+    template_id: u16,
+    root_block_length: usize,
+    trailing_groups: &[usize],
+) -> Result<CmeMdpDecodedInstrumentDefinitionWithSymbol<'a>, CmeMdpInstrumentDefinitionDecodeError>
+{
     let header = message.header();
-    if header.template_id() != CME_MDP_FUTURES_DEFINITION_TEMPLATE_ID
+    if header.template_id() != template_id
         || header.schema_id() != CME_MDP_CORE_SCHEMA_ID
         || header.version() != CME_MDP_CHANNEL_310_SCHEMA_VERSION
-        || usize::from(header.block_length()) < FUTURES_DEFINITION_BLOCK_LEN
+        || usize::from(header.block_length()) < root_block_length
     {
         return Err(CmeMdpInstrumentDefinitionDecodeError::WrongProfile);
     }
@@ -247,6 +328,9 @@ pub fn decode_cme_mdp_futures_definition_with_symbol(
     let market_depth = gbx_depth.ok_or(CmeMdpInstrumentDefinitionDecodeError::MissingGbxDepth)?;
     skip_definition_group(&mut groups, 4)?; // NoInstAttrib
     skip_definition_group(&mut groups, 5)?; // NoLotTypeRules
+    for minimum_block_length in trailing_groups {
+        skip_definition_group(&mut groups, *minimum_block_length)?;
+    }
     if !groups.is_empty() {
         return Err(CmeMdpInstrumentDefinitionDecodeError::TrailingBytes {
             remaining: groups.remaining(),
@@ -699,12 +783,18 @@ mod tests {
         );
     }
 
-    fn futures_definition(action: u8, feed: &[u8]) -> Vec<u8> {
+    fn definition_message(
+        template_id: u16,
+        root_block_length: usize,
+        action: u8,
+        feed: &[u8],
+        trailing_groups: &[u16],
+    ) -> Vec<u8> {
         let mut bytes = Vec::new();
-        for field in [224_u16, 54, 1, 13] {
+        for field in [root_block_length as u16, template_id, 1, 13] {
             bytes.extend_from_slice(&field.to_le_bytes());
         }
-        let mut root = [0_u8; FUTURES_DEFINITION_BLOCK_LEN];
+        let mut root = vec![0_u8; root_block_length];
         root[5] = action;
         root[6..14].copy_from_slice(&1234_u64.to_le_bytes());
         root[14] = 17;
@@ -719,7 +809,15 @@ mod tests {
         bytes.extend_from_slice(feed);
         bytes.extend_from_slice(&[4, 0, 0]); // NoInstAttrib
         bytes.extend_from_slice(&[5, 0, 0]); // NoLotTypeRules
+        for block_length in trailing_groups {
+            bytes.extend_from_slice(&block_length.to_le_bytes());
+            bytes.push(0);
+        }
         bytes
+    }
+
+    fn futures_definition(action: u8, feed: &[u8]) -> Vec<u8> {
+        definition_message(54, FUTURES_DEFINITION_BLOCK_LEN, action, feed, &[])
     }
 
     #[test]
@@ -775,6 +873,61 @@ mod tests {
             Ok(CmeMdpInstrumentDirectoryApply::Deleted { .. })
         ));
         assert!(directory.get(42).is_none());
+    }
+
+    #[test]
+    fn decodes_option_and_spread_templates_with_their_trailing_groups() {
+        let option_wire = definition_message(55, 221, b'A', b"GBX\x0a", &[24, 24]);
+        let option = decode_cme_mdp_option_definition_with_symbol(
+            SbeMessage::decode(&option_wire, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(option.symbol, &option_wire[8 + 35..8 + 55]);
+        assert_eq!(option.decoded.definition.security_id, 42);
+        assert_eq!(option.decoded.definition.market_depth, 10);
+
+        let mut spread_wire = definition_message(56, 255, b'M', b"GBX\x0c", &[18]);
+        spread_wire[8 + 6..8 + 14].copy_from_slice(&1235_u64.to_le_bytes());
+        let decoded = decode_cme_mdp_spread_definition_with_symbol(
+            SbeMessage::decode(&spread_wire, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            decoded.decoded.action,
+            CmeMdpInstrumentDefinitionAction::Modify
+        );
+        assert_eq!(decoded.decoded.definition.market_depth, 12);
+
+        let mut directory = CmeMdpInstrumentDirectory::<4, 16>::new().unwrap();
+        assert_eq!(
+            option.apply_to_directory(&mut directory),
+            Ok(CmeMdpInstrumentDirectoryApply::Inserted)
+        );
+        assert!(matches!(
+            decoded.apply_to_directory(&mut directory),
+            Ok(CmeMdpInstrumentDirectoryApply::Updated { .. })
+        ));
+        assert_eq!(directory.get(42).unwrap().symbol(), b"ESM6");
+    }
+
+    #[test]
+    fn option_and_spread_decoders_reject_missing_schema_groups() {
+        let mut option = definition_message(55, 221, b'A', b"GBX\x0a", &[24, 24]);
+        option.truncate(option.len() - 3);
+        assert!(matches!(
+            decode_cme_mdp_option_definition(
+                SbeMessage::decode(&option, CME_MDP_BYTE_ORDER).unwrap()
+            ),
+            Err(CmeMdpInstrumentDefinitionDecodeError::Sbe(_))
+        ));
+
+        let spread = definition_message(56, 255, b'A', b"GBX\x0a", &[]);
+        assert!(matches!(
+            decode_cme_mdp_spread_definition(
+                SbeMessage::decode(&spread, CME_MDP_BYTE_ORDER).unwrap()
+            ),
+            Err(CmeMdpInstrumentDefinitionDecodeError::Sbe(_))
+        ));
     }
 
     #[test]
