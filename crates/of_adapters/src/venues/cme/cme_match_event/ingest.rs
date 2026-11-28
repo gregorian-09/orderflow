@@ -47,6 +47,13 @@ impl<const CAPACITY: usize> CmeMdpMatchEventPublisher<CAPACITY> {
             return Err(CmeMdpMatchEventError::ChannelGap);
         }
         self.working.copy_from_slice(&self.pending);
+        if let Some(working_mbo) = self.working_mbo.as_deref_mut() {
+            working_mbo.clone_from_slice(
+                self.pending_mbo
+                    .as_deref()
+                    .expect("MBO staging arrays are enabled together"),
+            );
+        }
         let mut event = self.open;
         if let Some(event) = &mut event {
             event.packets =
@@ -115,6 +122,7 @@ impl<const CAPACITY: usize> CmeMdpMatchEventPublisher<CAPACITY> {
             };
             let mut app = CmeMdpMatchEventApplication {
                 sessions: &mut self.working,
+                mbo_books: self.working_mbo.as_deref_mut(),
                 sequence,
                 updates,
                 mbo_updates,
@@ -137,6 +145,13 @@ impl<const CAPACITY: usize> CmeMdpMatchEventPublisher<CAPACITY> {
                 }
                 self.reports.push(event.take().unwrap());
                 self.event_books.extend_from_slice(&self.working);
+                if let Some(event_mbo_books) = self.event_mbo_books.as_mut() {
+                    event_mbo_books.extend_from_slice(
+                        self.working_mbo
+                            .as_deref()
+                            .expect("MBO event and working states are enabled together"),
+                    );
+                }
             }
         }
         if message_count == 0 {
@@ -146,8 +161,23 @@ impl<const CAPACITY: usize> CmeMdpMatchEventPublisher<CAPACITY> {
             let start = self.event_books.len() - self.published.len();
             self.published.copy_from_slice(&self.event_books[start..]);
             self.published_sequence = last.last_packet;
+            if let Some(published_mbo) = self.published_mbo.as_deref_mut() {
+                let event_mbo_books = self
+                    .event_mbo_books
+                    .as_deref()
+                    .expect("MBO event and published states are enabled together");
+                let start = event_mbo_books.len() - published_mbo.len();
+                published_mbo.clone_from_slice(&event_mbo_books[start..]);
+            }
         }
         self.pending.copy_from_slice(&self.working);
+        if let Some(pending_mbo) = self.pending_mbo.as_deref_mut() {
+            pending_mbo.clone_from_slice(
+                self.working_mbo
+                    .as_deref()
+                    .expect("MBO pending and working states are enabled together"),
+            );
+        }
         self.open = event;
         self.last_sequence = sequence;
         self.last_packet.clear();

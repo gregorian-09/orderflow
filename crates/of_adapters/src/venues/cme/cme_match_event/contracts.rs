@@ -165,6 +165,8 @@ pub enum CmeMdpMatchEventError {
     UnsupportedHeader,
     /// A template-46 MBO row uses an unrecognized order update action.
     UnsupportedMboAction(u8),
+    /// A valid template-46 MBO action could not be applied to retained state.
+    Mbo(crate::CmeMdpMboBookError),
     /// A reserved or recovery-resend indicator was offered on the live path.
     UnsupportedIndicator(u8),
     /// A finite sequence cannot advance, or a packet was skipped.

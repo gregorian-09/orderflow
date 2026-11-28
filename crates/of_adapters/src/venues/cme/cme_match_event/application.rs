@@ -1,7 +1,7 @@
 //! Checked rows can mutate only a private event candidate.
 
 use super::*;
-use crate::{CmeMdpBufferedError, CmeMdpMbpEntry};
+use crate::{CmeMdpBufferedError, CmeMdpMboBook, CmeMdpMboOrder, CmeMdpMboUpdate, CmeMdpMbpEntry};
 
 /// Private-message transaction passed to the complete semantic decoder.
 ///
@@ -12,6 +12,7 @@ use crate::{CmeMdpBufferedError, CmeMdpMbpEntry};
 /// preventing callers from committing by swallowing a rejected row.
 pub struct CmeMdpMatchEventApplication<'a, const CAPACITY: usize> {
     pub(super) sessions: &'a mut [CmeMdpMbpRecoverySession<CAPACITY>],
+    pub(super) mbo_books: Option<&'a mut [CmeMdpMboBook<128>]>,
     pub(super) sequence: u32,
     pub(super) updates: &'a mut usize,
     pub(super) mbo_updates: &'a mut usize,
@@ -78,6 +79,60 @@ impl<const CAPACITY: usize> CmeMdpMatchEventApplication<'_, CAPACITY> {
             self.reject(error);
         }
         result
+    }
+
+    pub(super) fn observe_mbo_order_update(
+        &mut self,
+        update: CmeMdpMboUpdate,
+    ) -> Result<(), CmeMdpMatchEventError> {
+        if let Some(error) = self.error {
+            return Err(error);
+        }
+        let result = self.apply_mbo_order_update(update);
+        if let Err(error) = result {
+            self.reject(error);
+        }
+        result
+    }
+
+    fn apply_mbo_order_update(
+        &mut self,
+        update: CmeMdpMboUpdate,
+    ) -> Result<(), CmeMdpMatchEventError> {
+        if !self.permits_rows {
+            return Err(CmeMdpBufferedError::ProtocolRejected(
+                "non-event template cannot apply MBO rows",
+            )
+            .into());
+        }
+        if self
+            .updates
+            .checked_add(*self.mbo_updates)
+            .is_none_or(|updates| updates >= self.maximum)
+        {
+            return Err(CmeMdpMatchEventError::BudgetExceeded("event updates"));
+        }
+        if let Some(books) = self.mbo_books.as_deref_mut() {
+            let index = books
+                .binary_search_by_key(&update.security_id, |book| book.security_id())
+                .map_err(|_| CmeMdpBufferedError::UnknownInstrument(update.security_id))?;
+            books[index]
+                .apply(update)
+                .map_err(CmeMdpMatchEventError::Mbo)?;
+        }
+        *self.mbo_updates += 1;
+        Ok(())
+    }
+
+    pub(super) fn find_mbo_order(&self, order_id: u64) -> Option<CmeMdpMboOrder> {
+        self.mbo_books
+            .as_deref()?
+            .iter()
+            .find_map(|book| book.get_by_order_id(order_id).copied())
+    }
+
+    pub(super) fn has_mbo_state(&self) -> bool {
+        self.mbo_books.is_some()
     }
 
     fn apply(&mut self, entry: CmeMdpMbpEntry, time: u64) -> Result<(), CmeMdpMatchEventError> {

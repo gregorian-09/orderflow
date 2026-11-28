@@ -8,9 +8,10 @@ use of_adapters::{
     CmeMdpBufferedError as BufferedError, CmeMdpChannel310BookProfile, CmeMdpFeed as Feed,
     CmeMdpMatchEventAdmission as Admission, CmeMdpMatchEventApplication as Application,
     CmeMdpMatchEventError as Error, CmeMdpMatchEventLimits as Limits,
-    CmeMdpMatchEventPublisher as Owner, CmeMdpMatchEventTemplate as Template, CmeMdpMbpEntryLayout,
-    CmeMdpMbpIncremental, CmeMdpMbpIncrementalLayout, CmeMdpMbpRecoverySession as Session,
-    SbeGroupCountWidth as Width, SbeGroupLimits, SbeMessage, SbeRepeatingGroup,
+    CmeMdpMatchEventPublisher as Owner, CmeMdpMatchEventTemplate as Template, CmeMdpMboBook,
+    CmeMdpMbpEntryLayout, CmeMdpMbpIncremental, CmeMdpMbpIncrementalLayout,
+    CmeMdpMbpRecoverySession as Session, SbeGroupCountWidth as Width, SbeGroupLimits, SbeMessage,
+    SbeRepeatingGroup,
 };
 
 fn baseline(packet: u32, rpt: u32) -> [Session<4>; 2] {
@@ -184,6 +185,119 @@ fn pinned_schema_decoder_accepts_aligned_mbo_group_and_publishes_mbp_event() {
     let evidence = owner.completed_event(0).unwrap().0;
     assert_eq!(evidence.updates, 1);
     assert_eq!(evidence.mbo_updates, 1);
+}
+
+#[test]
+fn pinned_schema_decoder_publishes_reference_linked_mbo_state_atomically() {
+    let mut first_order = schema_13_template_46(0);
+    let row = first_order.len() - 4;
+    first_order[row] = 0; // ReferenceID resolves to the first MBP row.
+    let initial_mbo = [CmeMdpMboBook::<128>::new(7), CmeMdpMboBook::new(9)];
+    let mut owner = Owner::new_with_mbo_baseline(
+        1,
+        10,
+        &baseline(10, 10),
+        &initial_mbo,
+        &[Template::new(46, 11, Some(8)).unwrap()],
+        limits(),
+    )
+    .unwrap();
+    let packet = packet(11, &[first_order]);
+
+    assert_eq!(
+        owner
+            .on_packet_with(Feed::A, &packet, 1, decode_schema_13)
+            .unwrap(),
+        Admission::Accepted {
+            completed: 1,
+            pending: false
+        }
+    );
+    let (evidence, books) = owner.completed_event_mbo(0).unwrap();
+    assert_eq!(evidence.mbo_updates, 1);
+    assert_eq!(books[0].len(), 1);
+    assert_eq!(books[0].get_by_order_id(123).unwrap().price, 100);
+    assert_eq!(
+        books[0].get_by_order_id(123).unwrap().display_quantity,
+        Some(5)
+    );
+    assert!(books[1].is_empty());
+    assert_eq!(owner.published_mbo_books(), Some(books));
+}
+
+#[test]
+fn invalid_mbo_update_keeps_the_previous_published_order_books() {
+    let initial_mbo = [CmeMdpMboBook::<128>::new(7), CmeMdpMboBook::new(9)];
+    let mut owner = Owner::new_with_mbo_baseline(
+        1,
+        10,
+        &baseline(10, 10),
+        &initial_mbo,
+        &[Template::new(46, 11, Some(8)).unwrap()],
+        limits(),
+    )
+    .unwrap();
+    let before = owner.published_mbo_books().unwrap().to_vec();
+    let mut invalid_reference = schema_13_template_46(0);
+    let reference_offset = invalid_reference.len() - 4;
+    invalid_reference[reference_offset] = 1;
+
+    assert!(owner
+        .on_packet_with(
+            Feed::A,
+            &packet(11, &[invalid_reference]),
+            1,
+            decode_schema_13,
+        )
+        .is_err());
+    assert_eq!(owner.published_mbo_books().unwrap(), before);
+    assert!(owner.completed_event_mbo(0).is_none());
+    assert!(owner.is_failed());
+}
+
+#[test]
+fn mbo_restart_requires_and_installs_the_matching_order_book_baseline() {
+    let initial_mbo = [CmeMdpMboBook::<128>::new(7), CmeMdpMboBook::new(9)];
+    let mut owner = Owner::new_with_mbo_baseline(
+        1,
+        10,
+        &baseline(10, 10),
+        &initial_mbo,
+        &[Template::new(46, 11, Some(8)).unwrap()],
+        limits(),
+    )
+    .unwrap();
+    assert_eq!(
+        owner.restart(2, 10, &baseline(10, 10)),
+        Err(Error::InvalidConfiguration(
+            "MBO baseline required for restart"
+        ))
+    );
+    owner.invalidate();
+    let mut recovered_order = CmeMdpMboBook::<128>::new(7);
+    recovered_order
+        .apply(of_adapters::CmeMdpMboUpdate {
+            security_id: 7,
+            order_id: 456,
+            priority: Some(1),
+            display_quantity: Some(3),
+            side: of_adapters::CmeMdpMbpSide::Bid,
+            price: 99,
+            action: of_adapters::CmeMdpMboUpdateAction::New,
+        })
+        .unwrap();
+    let recovered = [recovered_order, CmeMdpMboBook::new(9)];
+
+    owner
+        .restart_with_mbo_baseline(2, 11, &baseline(11, 11), &recovered)
+        .unwrap();
+
+    assert_eq!(owner.generation(), 2);
+    assert_eq!(
+        owner.published_mbo_books().unwrap()[0].get_by_order_id(456),
+        recovered[0].get_by_order_id(456)
+    );
+    assert!(owner.is_ready());
 }
 
 #[test]

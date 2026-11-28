@@ -9,7 +9,7 @@ pub use contracts::*;
 pub use decoder::decode_cme_channel_310_template_46;
 
 use crate::{
-    CmeMdpFeed, CmeMdpMbpRecoverySession, CmeMdpUdpPacket, SbeMessage,
+    CmeMdpFeed, CmeMdpMboBook, CmeMdpMbpRecoverySession, CmeMdpUdpPacket, SbeMessage,
     CME_MDP_CHANNEL_310_SCHEMA_VERSION, CME_MDP_CORE_SCHEMA_ID,
 };
 use std::fmt;
@@ -56,6 +56,23 @@ fn validate_baseline<const CAPACITY: usize>(
     Ok(())
 }
 
+fn validate_mbo_baseline<const CAPACITY: usize>(
+    books: &[CmeMdpMboBook<128>],
+    sessions: &[CmeMdpMbpRecoverySession<CAPACITY>],
+) -> Result<(), CmeMdpMatchEventError> {
+    if books.len() != sessions.len()
+        || books
+            .iter()
+            .zip(sessions)
+            .any(|(book, session)| book.security_id() != session.security_id())
+    {
+        return Err(CmeMdpMatchEventError::InvalidConfiguration(
+            "MBO baseline instrument set/order",
+        ));
+    }
+    Ok(())
+}
+
 /// Bounded multi-instrument publication at CME MatchEventIndicator bit-7 boundaries.
 ///
 /// This owner fixes channel 310's schema identity/version (1/13), validates
@@ -86,6 +103,10 @@ pub struct CmeMdpMatchEventPublisher<const CAPACITY: usize> {
     pending: Vec<CmeMdpMbpRecoverySession<CAPACITY>>,
     working: Vec<CmeMdpMbpRecoverySession<CAPACITY>>,
     event_books: Vec<CmeMdpMbpRecoverySession<CAPACITY>>,
+    published_mbo: Option<Vec<CmeMdpMboBook<128>>>,
+    pending_mbo: Option<Vec<CmeMdpMboBook<128>>>,
+    working_mbo: Option<Vec<CmeMdpMboBook<128>>>,
+    event_mbo_books: Option<Vec<CmeMdpMboBook<128>>>,
     reports: Vec<CmeMdpMatchEventEvidence>,
     open: Option<CmeMdpMatchEventEvidence>,
     last_sequence: u32,
@@ -101,6 +122,7 @@ impl<const CAPACITY: usize> fmt::Debug for CmeMdpMatchEventPublisher<CAPACITY> {
             .field("generation", &self.generation)
             .field("last_sequence", &self.last_sequence)
             .field("open", &self.open)
+            .field("mbo_enabled", &self.published_mbo.is_some())
             .field("failed", &self.failed)
             .finish_non_exhaustive()
     }
@@ -158,6 +180,10 @@ impl<const CAPACITY: usize> CmeMdpMatchEventPublisher<CAPACITY> {
             pending,
             working,
             event_books: reserve(snapshots)?,
+            published_mbo: None,
+            pending_mbo: None,
+            working_mbo: None,
+            event_mbo_books: None,
             reports: reserve(limits.packet_events)?,
             open: None,
             last_sequence: through_packet,
@@ -167,6 +193,43 @@ impl<const CAPACITY: usize> CmeMdpMatchEventPublisher<CAPACITY> {
             last_now: None,
             failed: false,
         })
+    }
+
+    /// Constructs an event publisher with an MBO baseline for every instrument.
+    ///
+    /// MBO state is opt-in because the existing constructor accepts only MBP
+    /// snapshots. Each order book must use the same SecurityID ordering as the
+    /// MBP baseline. MBO books retain up to 128 orders each.
+    ///
+    /// # Errors
+    /// Returns the same errors as [`Self::new`], or rejects an MBO baseline whose
+    /// instrument set or ordering differs from the MBP baseline.
+    pub fn new_with_mbo_baseline(
+        generation: u64,
+        through_packet: u32,
+        initial: &[CmeMdpMbpRecoverySession<CAPACITY>],
+        initial_mbo: &[CmeMdpMboBook<128>],
+        templates: &[CmeMdpMatchEventTemplate],
+        limits: CmeMdpMatchEventLimits,
+    ) -> Result<Self, CmeMdpMatchEventError> {
+        let mut publisher = Self::new(generation, through_packet, initial, templates, limits)?;
+        validate_mbo_baseline(initial_mbo, &publisher.published)?;
+        let mut published_mbo = reserve(initial_mbo.len())?;
+        published_mbo.extend_from_slice(initial_mbo);
+        let mut pending_mbo = reserve(initial_mbo.len())?;
+        pending_mbo.extend_from_slice(initial_mbo);
+        let mut working_mbo = reserve(initial_mbo.len())?;
+        working_mbo.extend_from_slice(initial_mbo);
+        let snapshot_count = publisher
+            .limits
+            .packet_events
+            .checked_mul(initial_mbo.len())
+            .ok_or(CmeMdpMatchEventError::AllocationFailed)?;
+        publisher.published_mbo = Some(published_mbo);
+        publisher.pending_mbo = Some(pending_mbo);
+        publisher.working_mbo = Some(working_mbo);
+        publisher.event_mbo_books = Some(reserve(snapshot_count)?);
+        Ok(publisher)
     }
 
     /// Returns the nonzero baseline/recovery generation.
@@ -194,6 +257,35 @@ impl<const CAPACITY: usize> CmeMdpMatchEventPublisher<CAPACITY> {
     /// Use readiness or completed-event evidence to authorize consumer publication.
     pub fn published_sessions(&self) -> &[CmeMdpMbpRecoverySession<CAPACITY>] {
         &self.published
+    }
+
+    /// Reports whether this publisher has an order-level MBO baseline.
+    pub const fn has_mbo_baseline(&self) -> bool {
+        self.published_mbo.is_some()
+    }
+
+    /// Returns the last published order books when an MBO baseline is enabled.
+    pub fn published_mbo_books(&self) -> Option<&[CmeMdpMboBook<128>]> {
+        self.published_mbo.as_deref()
+    }
+
+    /// Returns one completed event's order books in registered instrument order.
+    ///
+    /// Output follows the same lifetime as [`Self::completed_event`]. It is
+    /// unavailable when the publisher was constructed without an MBO baseline.
+    pub fn completed_event_mbo(
+        &self,
+        index: usize,
+    ) -> Option<(&CmeMdpMatchEventEvidence, &[CmeMdpMboBook<128>])> {
+        if self.failed {
+            return None;
+        }
+        let reports = &self.reports;
+        let report = reports.get(index)?;
+        let books = self.event_mbo_books.as_deref()?;
+        let per_event = self.published.len();
+        let start = index.checked_mul(per_event)?;
+        Some((report, books.get(start..start.checked_add(per_event)?)?))
     }
 
     /// Borrows one accepted complete event and its book snapshots in event order.
@@ -241,6 +333,9 @@ impl<const CAPACITY: usize> CmeMdpMatchEventPublisher<CAPACITY> {
     pub fn check_deadline(&mut self, now_ns: u64) -> Result<(), CmeMdpMatchEventError> {
         self.reports.clear();
         self.event_books.clear();
+        if let Some(books) = &mut self.event_mbo_books {
+            books.clear();
+        }
         if self.failed {
             return Err(CmeMdpMatchEventError::Failed);
         }
@@ -258,6 +353,9 @@ impl<const CAPACITY: usize> CmeMdpMatchEventPublisher<CAPACITY> {
         self.failed = true;
         self.reports.clear();
         self.event_books.clear();
+        if let Some(books) = &mut self.event_mbo_books {
+            books.clear();
+        }
     }
 
     /// Accepts one canonical datagram using a statically dispatched full decoder.
@@ -293,12 +391,18 @@ impl<const CAPACITY: usize> CmeMdpMatchEventPublisher<CAPACITY> {
         self.failed = true; // Unwinding cannot accidentally leave publication enabled.
         self.reports.clear();
         self.event_books.clear();
+        if let Some(books) = &mut self.event_mbo_books {
+            books.clear();
+        }
         let result = self.ingest(source, bytes, now_ns, &mut decode);
         if result.is_ok() {
             self.failed = false;
         } else {
             self.reports.clear();
             self.event_books.clear();
+            if let Some(books) = &mut self.event_mbo_books {
+                books.clear();
+            }
         }
         result
     }
@@ -318,6 +422,39 @@ impl<const CAPACITY: usize> CmeMdpMatchEventPublisher<CAPACITY> {
         through_packet: u32,
         initial: &[CmeMdpMbpRecoverySession<CAPACITY>],
     ) -> Result<(), CmeMdpMatchEventError> {
+        self.restart_inner(generation, through_packet, initial, None)
+    }
+
+    /// Restarts an MBO-enabled publisher from matching MBP and MBO snapshots.
+    ///
+    /// The MBO baseline must use the registered SecurityID order and preserve
+    /// the same instrument set as the MBP baseline.
+    ///
+    /// # Errors
+    /// Returns the same boundary errors as [`Self::restart`] and rejects an MBO
+    /// baseline with a different instrument set or ordering.
+    pub fn restart_with_mbo_baseline(
+        &mut self,
+        generation: u64,
+        through_packet: u32,
+        initial: &[CmeMdpMbpRecoverySession<CAPACITY>],
+        initial_mbo: &[CmeMdpMboBook<128>],
+    ) -> Result<(), CmeMdpMatchEventError> {
+        self.restart_inner(generation, through_packet, initial, Some(initial_mbo))
+    }
+
+    fn restart_inner(
+        &mut self,
+        generation: u64,
+        through_packet: u32,
+        initial: &[CmeMdpMbpRecoverySession<CAPACITY>],
+        initial_mbo: Option<&[CmeMdpMboBook<128>]>,
+    ) -> Result<(), CmeMdpMatchEventError> {
+        if self.published_mbo.is_some() != initial_mbo.is_some() {
+            return Err(CmeMdpMatchEventError::InvalidConfiguration(
+                "MBO baseline required for restart",
+            ));
+        }
         if generation <= self.generation
             || through_packet < self.highest_seen
             || (self.open.is_some() && through_packet == self.last_sequence)
@@ -341,6 +478,23 @@ impl<const CAPACITY: usize> CmeMdpMatchEventPublisher<CAPACITY> {
                 "changed instrument/depth",
             ));
         }
+        if let Some(initial_mbo) = initial_mbo {
+            validate_mbo_baseline(initial_mbo, &self.working)?;
+        }
+        if let Some(initial_mbo) = initial_mbo {
+            self.working_mbo
+                .as_deref_mut()
+                .expect("MBO baseline mode was checked")
+                .clone_from_slice(initial_mbo);
+            self.published_mbo
+                .as_deref_mut()
+                .expect("MBO baseline mode was checked")
+                .clone_from_slice(initial_mbo);
+            self.pending_mbo
+                .as_deref_mut()
+                .expect("MBO baseline mode was checked")
+                .clone_from_slice(initial_mbo);
+        }
         self.published.copy_from_slice(&self.working);
         self.pending.copy_from_slice(&self.working);
         self.generation = generation;
@@ -352,6 +506,9 @@ impl<const CAPACITY: usize> CmeMdpMatchEventPublisher<CAPACITY> {
         self.last_packet.clear();
         self.reports.clear();
         self.event_books.clear();
+        if let Some(books) = &mut self.event_mbo_books {
+            books.clear();
+        }
         Ok(())
     }
 }

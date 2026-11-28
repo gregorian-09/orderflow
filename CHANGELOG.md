@@ -17,6 +17,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
   and requires a newer complete per-instrument baseline beyond the reset packet
   before reopening. Hosts still own provider connectivity and recovery data.
 
+- Connected schema-13 template-46 MBO rows to ReferenceID-linked MBP rows and
+  added opt-in event-aligned MBO snapshots to the CME match-event publisher.
+  Failed packets preserve the prior published MBP/MBO pair; MBO tracking retains
+  at most 128 orders per instrument. Broader channel-310 semantics and independent
+  wire evidence remain open.
+
 - Added a bounded CME channel-310 schema-13 template-54 futures definition
   decoder. It validates the SBE identity, parses add/modify/delete actions, and
   takes positive market depth only from the GBX feed entry. A symbol-bearing

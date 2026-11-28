@@ -621,6 +621,16 @@ transaction even if the callback swallows the error. Unknown templates and live
 recovery/reserved indicator bits fail closed. Control/reset messages must be
 rejected until their own recovery workflow is supported.
 
+Hosts that already hold an order-level baseline can opt into MBO tracking with
+`new_with_mbo_baseline`. The schema-13 decoder resolves each non-null
+`ReferenceID` to that message's MBP row, then applies its instrument, side and
+price to the bounded order book. MBO snapshots are available through
+`completed_event_mbo` and `published_mbo_books`; each instrument retains up to
+128 orders in this publisher. MBO state uses the same packet/event transaction
+as MBP state, so a malformed suffix revokes the packet's completed-event output
+without changing either published baseline. Restarting an MBO-enabled publisher
+requires a matching `restart_with_mbo_baseline`.
+
 Bit 2 ends quote messages, not the whole event. Only bit 7 completes an event.
 Across packets, candidate books remain private. Within a packet, every complete
 event snapshot is retained in order, but none is visible before the entire
@@ -638,8 +648,8 @@ including malformed-message packets. The anchor packet must end between events;
 a mid-packet event would lose its later suffix. A known open anchor cannot be
 reused. Supplying a packet anchor alone cannot establish an event boundary.
 Recovery-service orchestration, authentic schema binding and normalized runtime
-events remain M09/M11/M14 responsibilities; M12 still needs deployment-schema
-decoder/fixture evidence beyond this tested host-decoder workflow.
+events remain M09/M11/M14 responsibilities. M12 still needs broader channel-310
+outright/implied semantics and independent deployment-schema wire evidence.
 
 The additive [`CmeMdpChannel310BookProfile`] binds the first CME profile to
 the current official channel-310 contract: CME MDP Premium, CME Globex

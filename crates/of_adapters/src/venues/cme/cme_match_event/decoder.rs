@@ -2,22 +2,41 @@
 
 use super::{CmeMdpMatchEventApplication, CmeMdpMatchEventError};
 use crate::{
-    BinaryByteOrder, ByteCursor, CmeMdpBufferedError, CmeMdpChannel310BookProfile,
-    CmeMdpMbpEntryLayout, CmeMdpMbpIncremental, CmeMdpMbpIncrementalLayout, CmeMdpMbpNullValues,
-    SbeDecodeError, SbeGroupCountWidth, SbeGroupLimits, SbeMessage,
+    BinaryByteOrder, ByteCursor, CmeMdpBufferedError, CmeMdpChannel310BookProfile, CmeMdpMboUpdate,
+    CmeMdpMboUpdateAction, CmeMdpMbpEntryLayout, CmeMdpMbpIncremental, CmeMdpMbpIncrementalLayout,
+    CmeMdpMbpNullValues, CmeMdpMbpSide, SbeDecodeError, SbeGroupCountWidth, SbeGroupLimits,
+    SbeMessage,
 };
 
 const ROOT_BLOCK_LENGTH: u16 = 11;
 const MBO_ENTRY_BLOCK_LENGTH: u16 = 24;
 const MBO_DIMENSION_LENGTH: usize = 8;
+const MBO_REFERENCE_CAPACITY: usize = u8::MAX as usize;
+
+#[derive(Clone, Copy)]
+struct MboReference {
+    security_id: i32,
+    side: CmeMdpMbpSide,
+    price: Option<i64>,
+}
+
+#[derive(Clone, Copy)]
+struct MboRow {
+    order_id: u64,
+    priority: Option<u64>,
+    display_quantity: Option<i32>,
+    reference_id: Option<u8>,
+    action: CmeMdpMboUpdateAction,
+}
 
 /// Decodes a CME channel-310 schema-13 template-46 message into private event staging.
 ///
 /// The profile and offsets are pinned to CME's production template 46 in
 /// `templates_FixBinary.xml` schema version 13. MBP bid/offer updates are
 /// applied to the event candidate. The following aligned MBO group is bounded
-/// and its supported fields are validated, but its order-level state is not
-/// represented by the MBP recovery sessions. Unsupported MBP entry types,
+/// and its supported fields are validated and applied when the owner has an
+/// MBO baseline. Without one, updates are counted but order state is not retained.
+/// Unsupported MBP entry types,
 /// MBO actions, truncated fields, and trailing bytes fail closed. This decoder
 /// does not authenticate the schema artifact or prove deployment provenance.
 ///
@@ -53,18 +72,27 @@ fn decode_template_46<const CAPACITY: usize>(
     )
     .map_err(CmeMdpBufferedError::from)?;
 
+    let mut references = [None; MBO_REFERENCE_CAPACITY];
     for entry in refresh.entries() {
         let entry = entry.map_err(CmeMdpBufferedError::from)?;
+        if entry.index < references.len() {
+            references[entry.index] = Some(MboReference {
+                security_id: entry.security_id,
+                side: entry.side,
+                price: entry.price,
+            });
+        }
         application.observe_entry(entry, refresh.transact_time_ns())?;
     }
 
-    validate_mbo_group(refresh.trailing_bytes(), limits, application)
+    validate_mbo_group(refresh.trailing_bytes(), limits, application, &references)
 }
 
 fn validate_mbo_group<const CAPACITY: usize>(
     bytes: &[u8],
     limits: SbeGroupLimits,
     application: &mut CmeMdpMatchEventApplication<'_, CAPACITY>,
+    references: &[Option<MboReference>; MBO_REFERENCE_CAPACITY],
 ) -> Result<(), CmeMdpMatchEventError> {
     let mut cursor = ByteCursor::new(bytes);
     let block_length = usize::from(
@@ -118,23 +146,89 @@ fn validate_mbo_group<const CAPACITY: usize>(
         .into());
     }
     for bytes in entries.chunks_exact(block_length) {
-        validate_mbo_entry(bytes)?;
-        application.observe_mbo_update()?;
+        let row = decode_mbo_entry(bytes)?;
+        if application.has_mbo_state() {
+            let existing = application.find_mbo_order(row.order_id);
+            let reference = match row.reference_id {
+                Some(index) => references
+                    .get(usize::from(index))
+                    .copied()
+                    .flatten()
+                    .ok_or_else(|| {
+                        CmeMdpMatchEventError::from(CmeMdpBufferedError::ProtocolRejected(
+                            "MBO reference ID does not identify an MBP row",
+                        ))
+                    })?,
+                None => {
+                    let existing = existing.ok_or_else(|| {
+                        CmeMdpMatchEventError::from(CmeMdpBufferedError::ProtocolRejected(
+                            "MBO row without a reference has no retained order",
+                        ))
+                    })?;
+                    MboReference {
+                        security_id: existing.security_id,
+                        side: existing.side,
+                        price: Some(existing.price),
+                    }
+                }
+            };
+            let price = reference
+                .price
+                .or_else(|| {
+                    existing
+                        .filter(|order| order.security_id == reference.security_id)
+                        .map(|order| order.price)
+                })
+                .ok_or_else(|| {
+                    CmeMdpMatchEventError::from(CmeMdpBufferedError::ProtocolRejected(
+                        "MBO row has no usable referenced or retained price",
+                    ))
+                })?;
+            application.observe_mbo_order_update(CmeMdpMboUpdate {
+                security_id: reference.security_id,
+                order_id: row.order_id,
+                priority: row.priority,
+                display_quantity: row.display_quantity,
+                side: reference.side,
+                price,
+                action: row.action,
+            })?;
+        } else {
+            if let Some(index) = row.reference_id {
+                if references
+                    .get(usize::from(index))
+                    .is_none_or(Option::is_none)
+                {
+                    return Err(CmeMdpMatchEventError::from(
+                        CmeMdpBufferedError::ProtocolRejected(
+                            "MBO reference ID does not identify an MBP row",
+                        ),
+                    ));
+                }
+            }
+            application.observe_mbo_update()?;
+        }
     }
     Ok(())
 }
 
-fn validate_mbo_entry(bytes: &[u8]) -> Result<(), CmeMdpMatchEventError> {
+fn decode_mbo_entry(bytes: &[u8]) -> Result<MboRow, CmeMdpMatchEventError> {
     let order = BinaryByteOrder::LittleEndian;
     let mut cursor = ByteCursor::new(bytes);
     // Reading these fields checks every schema-defined entry boundary. Nulls
     // are legal for the nullable fields and need no state conversion here.
-    let _order_id = cursor.read_u64(order).map_err(SbeDecodeError::from)?;
-    let _priority = cursor.read_u64(order).map_err(SbeDecodeError::from)?;
-    let _display_quantity = cursor.read_i32(order).map_err(SbeDecodeError::from)?;
-    let _reference_id = cursor.read_u8().map_err(SbeDecodeError::from)?;
-    match cursor.read_u8().map_err(SbeDecodeError::from)? {
-        0..=2 => Ok(()),
-        action => Err(CmeMdpMatchEventError::UnsupportedMboAction(action)),
-    }
+    let order_id = cursor.read_u64(order).map_err(SbeDecodeError::from)?;
+    let priority = cursor.read_u64(order).map_err(SbeDecodeError::from)?;
+    let display_quantity = cursor.read_i32(order).map_err(SbeDecodeError::from)?;
+    let reference_id = cursor.read_u8().map_err(SbeDecodeError::from)?;
+    let action = cursor.read_u8().map_err(SbeDecodeError::from)?;
+    let action = CmeMdpMboUpdateAction::from_wire(action)
+        .ok_or(CmeMdpMatchEventError::UnsupportedMboAction(action))?;
+    Ok(MboRow {
+        order_id,
+        priority: (priority != u64::MAX).then_some(priority),
+        display_quantity: (display_quantity != i32::MIN).then_some(display_quantity),
+        reference_id: (reference_id != u8::MAX).then_some(reference_id),
+        action,
+    })
 }
