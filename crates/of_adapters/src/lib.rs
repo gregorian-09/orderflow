@@ -46,6 +46,8 @@ mod cme_recovery_session;
 mod cme_recovery_snapshot;
 #[path = "venues/cme/cme_runtime.rs"]
 mod cme_runtime;
+#[path = "venues/cme/cme_runtime_adapter.rs"]
+mod cme_runtime_adapter;
 #[path = "venues/cme/cme_wire.rs"]
 mod cme_wire;
 #[path = "contracts/adapter_config.rs"]
@@ -199,6 +201,7 @@ pub use cme_recovery::*;
 pub use cme_recovery_session::*;
 pub use cme_recovery_snapshot::*;
 pub use cme_runtime::*;
+pub use cme_runtime_adapter::*;
 pub use cme_wire::*;
 pub use config::*;
 pub use contract::*;

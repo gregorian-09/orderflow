@@ -42,6 +42,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
   by side and level, emits only changed upserts/deletes, and stages the full
   result before appending so conversion failures preserve caller output.
 
+- Added a host-driven CME channel-310 `MarketDataAdapter` bridge. It joins
+  schema-13 futures definitions and trusted recovery baselines to template-46
+  event publication, exact Decimal9 normalization, bounded subscription output,
+  and fail-closed recovery/restart handling.
+
 ### Changed
 
 - Split CME Security Definition contracts, pricing, schema decoding, and state

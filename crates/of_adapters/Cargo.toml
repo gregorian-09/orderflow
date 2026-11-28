@@ -67,6 +67,10 @@ name = "cme_runtime_normalization"
 path = "tests/venues/cme/cme_runtime_normalization.rs"
 
 [[test]]
+name = "cme_runtime_adapter"
+path = "tests/venues/cme/cme_runtime_adapter.rs"
+
+[[test]]
 name = "cme_instrument_definition"
 path = "tests/venues/cme/cme_instrument_definition.rs"
 

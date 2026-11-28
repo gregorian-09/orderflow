@@ -1,5 +1,6 @@
 use of_adapters::{
-    append_cme_mdp_futures_book_snapshot_delta, normalize_cme_mdp_futures_book_entry,
+    append_cme_mdp_futures_book_snapshot_delta,
+    append_cme_mdp_futures_book_snapshot_delta_through_depth, normalize_cme_mdp_futures_book_entry,
     CmeMdpDecimalPriceScale, CmeMdpDecodedFuturesDefinitionWithPriceDisplay,
     CmeMdpDecodedInstrumentDefinition, CmeMdpDecodedInstrumentDefinitionWithPriceDisplay,
     CmeMdpDecodedInstrumentDefinitionWithSymbol, CmeMdpInstrumentDefinition,
@@ -277,6 +278,53 @@ fn snapshot_delta_uses_upserts_and_deletes_at_the_changed_depth() {
     assert_eq!(book.price, 120);
     assert_eq!(book.size, 0);
     assert_eq!(book.sequence, 12);
+}
+
+#[test]
+fn subscribed_depth_omits_changes_beyond_the_requested_level() {
+    let previous = live_session();
+    let mut current = previous;
+    observe_bid(
+        &mut current,
+        2,
+        11,
+        1,
+        CmeMdpMbpUpdateAction::New,
+        120_000_000_000,
+        5,
+    );
+    observe_bid(
+        &mut current,
+        3,
+        12,
+        2,
+        CmeMdpMbpUpdateAction::New,
+        119_000_000_000,
+        4,
+    );
+
+    let mut out = Vec::new();
+    assert_eq!(
+        append_cme_mdp_futures_book_snapshot_delta_through_depth(
+            &previous,
+            &current,
+            identity(),
+            definition(7, CmeMdpPriceDisplayFormat::NonFractional),
+            CmeMdpDecimalPriceScale::new(2).unwrap(),
+            CmeMdpRuntimeTimestamps {
+                exchange_time_ns: 20_000,
+                receive_time_ns: 20_100,
+            },
+            1,
+            &mut out,
+        ),
+        Ok(1)
+    );
+    let [RawEvent::Book(book)] = out.as_slice() else {
+        panic!("only the subscribed top-of-book level should be emitted");
+    };
+    assert_eq!(book.level, 1);
+    assert_eq!(book.price, 120);
 }
 
 #[test]

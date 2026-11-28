@@ -126,11 +126,50 @@ pub fn append_cme_mdp_futures_book_snapshot_delta<
     timestamps: CmeMdpRuntimeTimestamps,
     out: &mut Vec<RawEvent>,
 ) -> Result<usize, CmeMdpRuntimeEventError> {
+    append_cme_mdp_futures_book_snapshot_delta_through_depth(
+        previous,
+        current,
+        identity,
+        definition,
+        scale,
+        timestamps,
+        current.depth(),
+        out,
+    )
+}
+
+/// Appends changed CME futures levels up to the requested subscribed depth.
+///
+/// This has the same snapshot, identity, timestamp, and failure-atomicity
+/// contract as [`append_cme_mdp_futures_book_snapshot_delta`], while allowing
+/// an adapter to publish a shallower view of its retained book.
+///
+/// # Errors
+/// Also rejects a zero requested depth or a depth beyond the retained sessions.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "depth is an explicit per-call subscription policy"
+)]
+pub fn append_cme_mdp_futures_book_snapshot_delta_through_depth<
+    const SYMBOL_CAPACITY: usize,
+    const CAPACITY: usize,
+>(
+    previous: &crate::CmeMdpMbpRecoverySession<CAPACITY>,
+    current: &crate::CmeMdpMbpRecoverySession<CAPACITY>,
+    identity: CmeMdpInstrumentDirectoryEntry<SYMBOL_CAPACITY>,
+    definition: CmeMdpDecodedFuturesDefinitionWithPriceDisplay<'_>,
+    scale: CmeMdpDecimalPriceScale,
+    timestamps: CmeMdpRuntimeTimestamps,
+    depth: usize,
+    out: &mut Vec<RawEvent>,
+) -> Result<usize, CmeMdpRuntimeEventError> {
     validate_snapshot_pair(previous, current, identity, definition)?;
+    if depth == 0 || depth > current.depth() {
+        return Err(CmeMdpRuntimeEventError::IncompatibleSnapshots);
+    }
 
     let mut staged = Vec::new();
-    let maximum = current
-        .depth()
+    let maximum = depth
         .checked_mul(2)
         .ok_or(CmeMdpRuntimeEventError::AllocationFailed)?;
     staged
@@ -156,7 +195,7 @@ pub fn append_cme_mdp_futures_book_snapshot_delta<
         for (index, (previous_level, current_level)) in previous_levels
             .iter()
             .zip(current_levels)
-            .take(current.depth())
+            .take(depth)
             .enumerate()
         {
             if previous_level == current_level {
