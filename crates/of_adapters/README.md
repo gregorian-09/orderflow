@@ -36,6 +36,16 @@ evidence, independently of trade-history recovery and metadata permission.
 `of_adapters` defines the provider boundary between venue-specific feeds and the normalized Orderflow runtime.
 It standardizes lifecycle, subscription, polling, and health reporting while keeping provider protocol details isolated.
 
+## CME Security Definition decoding
+
+The schema-13 option definition decoder can expose tag-309 underlying
+`SecurityID` values and their fixed-width tag-311 symbols as a borrowed,
+allocation-free view. The decoder validates the complete option definition and
+the ordered repeating groups before returning the view. Callers that need only
+the scalar definition can keep using the existing decoder. This does not yet
+model spread legs or repo relationships, and it does not infer option display
+format or VTT eligibility.
+
 ## Nasdaq canonical runtime bridge
 
 `ItchMarketDataAdapter<C>` owns the Nasdaq recovery service and implements the

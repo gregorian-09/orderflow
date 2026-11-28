@@ -308,6 +308,51 @@ pub struct CmeMdpDecodedInstrumentDefinitionWithPriceDisplay<'a> {
     pub display_format: CmeMdpPriceDisplayFormat,
 }
 
+/// One option underlying from the schema-13 `NoUnderlyings` group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpOptionUnderlying<'a> {
+    /// Underlying CME `SecurityID` from tag 309.
+    pub security_id: i32,
+    /// Borrowed fixed-width underlying symbol from tag 311, including padding.
+    pub symbol: &'a [u8],
+}
+
+/// Allocation-free view of an option definition's underlying instruments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpOptionUnderlyings<'a> {
+    entries: SbeRepeatingGroup<'a>,
+}
+
+impl<'a> CmeMdpOptionUnderlyings<'a> {
+    /// Returns the number of underlying rows.
+    pub const fn len(self) -> usize {
+        self.entries.len()
+    }
+
+    /// Returns whether this option has no underlying rows.
+    pub const fn is_empty(self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Returns one borrowed underlying row without allocating.
+    pub fn get(self, index: usize) -> Option<CmeMdpOptionUnderlying<'a>> {
+        let bytes = self.entries.entries().nth(index)?.bytes();
+        Some(CmeMdpOptionUnderlying {
+            security_id: i32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
+            symbol: &bytes[4..24],
+        })
+    }
+}
+
+/// An option definition with its borrowed, typed underlying rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpDecodedOptionDefinitionWithUnderlyings<'a> {
+    /// Scalar definition, lifecycle action, and borrowed option symbol.
+    pub definition: CmeMdpDecodedInstrumentDefinitionWithSymbol<'a>,
+    /// Borrowed underlying IDs and symbols from the schema-13 repeating group.
+    pub underlyings: CmeMdpOptionUnderlyings<'a>,
+}
+
 /// One borrowed FX trading-session row from a schema-13 template-63 definition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CmeMdpFxTradingSession<'a> {
@@ -530,6 +575,36 @@ pub fn decode_cme_mdp_option_definition_with_symbol(
         5,
         &[24, 24],
     )
+}
+
+/// Decodes template 55 and preserves its typed, borrowed underlying rows.
+///
+/// Tag 305 `UnderlyingSecurityIDSource` is the schema constant 8, so each
+/// repeating-group row stores the four-byte tag 309 ID followed by the
+/// fixed-width tag 311 symbol. The existing scalar and symbol entry points
+/// remain available when the caller does not need these relationships.
+///
+/// # Errors
+/// Returns the same profile and definition errors as
+/// [`decode_cme_mdp_option_definition`], including malformed underlying or
+/// related-instrument group dimensions.
+pub fn decode_cme_mdp_option_definition_with_underlyings(
+    message: SbeMessage<'_>,
+) -> Result<CmeMdpDecodedOptionDefinitionWithUnderlyings<'_>, CmeMdpInstrumentDefinitionDecodeError>
+{
+    let definition = decode_cme_mdp_option_definition_with_symbol(message)?;
+    let mut groups = ByteCursor::new(message.extension_body()?);
+    skip_definition_group(&mut groups, 9)?; // NoEvents
+    skip_definition_group(&mut groups, 4)?; // NoMDFeedTypes
+    skip_definition_group(&mut groups, 4)?; // NoInstAttrib
+    skip_definition_group(&mut groups, 5)?; // NoLotTypeRules
+    let underlyings = decode_definition_group(&mut groups, 24)?; // NoUnderlyings
+    Ok(CmeMdpDecodedOptionDefinitionWithUnderlyings {
+        definition,
+        underlyings: CmeMdpOptionUnderlyings {
+            entries: underlyings,
+        },
+    })
 }
 
 /// Decodes one exact schema-13 CME spread Security Definition.
@@ -1470,6 +1545,17 @@ mod tests {
         wire
     }
 
+    fn option_definition_with_underlying() -> Vec<u8> {
+        let mut wire = definition_message(55, 221, b'A', b"GBX\x0a", &[24, 24]);
+        let underlyings_offset = 8 + 221 + 3 + 7 + 3 + 3;
+        wire[underlyings_offset + 2] = 1;
+        let mut entry = Vec::with_capacity(24);
+        entry.extend_from_slice(&901_i32.to_le_bytes());
+        entry.extend_from_slice(b"ESH7                ");
+        wire.splice(underlyings_offset + 3..underlyings_offset + 3, entry);
+        wire
+    }
+
     fn futures_definition(action: u8, feed: &[u8]) -> Vec<u8> {
         definition_message(54, FUTURES_DEFINITION_BLOCK_LEN, action, feed, &[])
     }
@@ -1689,6 +1775,53 @@ mod tests {
             Ok(CmeMdpInstrumentDirectoryApply::Updated { .. })
         ));
         assert_eq!(directory.get(42).unwrap().symbol(), b"ESM6");
+    }
+
+    #[test]
+    fn option_decoder_preserves_borrowed_underlying_id_and_symbol() {
+        let wire = option_definition_with_underlying();
+        let decoded = decode_cme_mdp_option_definition_with_underlyings(
+            SbeMessage::decode(&wire, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(decoded.definition.decoded.definition.security_id, 42);
+        assert_eq!(decoded.underlyings.len(), 1);
+        let underlying = decoded.underlyings.get(0).unwrap();
+        assert_eq!(underlying.security_id, 901);
+        assert_eq!(underlying.symbol, b"ESH7                ");
+        assert!(decoded.underlyings.get(1).is_none());
+
+        let empty = definition_message(55, 221, b'A', b"GBX\x0a", &[24, 24]);
+        assert!(decode_cme_mdp_option_definition_with_underlyings(
+            SbeMessage::decode(&empty, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap()
+        .underlyings
+        .is_empty());
+    }
+
+    #[test]
+    fn option_underlying_decoder_rejects_short_or_truncated_rows() {
+        let mut short_group = definition_message(55, 221, b'A', b"GBX\x0a", &[24, 24]);
+        let underlyings_offset = 8 + 221 + 3 + 7 + 3 + 3;
+        short_group[underlyings_offset..underlyings_offset + 2]
+            .copy_from_slice(&23_u16.to_le_bytes());
+        assert!(matches!(
+            decode_cme_mdp_option_definition_with_underlyings(
+                SbeMessage::decode(&short_group, CME_MDP_BYTE_ORDER).unwrap(),
+            ),
+            Err(CmeMdpInstrumentDefinitionDecodeError::GroupBlockTooShort {
+                declared: 23,
+                minimum: 24,
+            })
+        ));
+
+        let mut truncated = option_definition_with_underlying();
+        truncated.truncate(truncated.len() - 10);
+        assert!(decode_cme_mdp_option_definition_with_underlyings(
+            SbeMessage::decode(&truncated, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .is_err());
     }
 
     #[test]
