@@ -235,6 +235,23 @@ added, and one additive runtime feature; no factory provider was repurposed.
 
 ### Open CME integration
 
+#### Independent fixture blocker disposition (2026-11-28)
+
+The local source search is closed: CME's public byte-level SBE example is
+schema 9/template 50, so it cannot verify the schema-13 template-46 M12 decoder
+or the schema-13 M11 definition templates. CME's PCAP dataset documentation
+says sample captures require an S3 account and a request to CME Data Sales.
+No equivalent public schema-13 wire capture was found. This is now classified
+as an **external evidence gate**, rather than an unresolved local research or
+implementation blocker. M11 and M12 remain Partial; do not substitute synthetic
+schema-built messages for independent capture evidence or count these packages
+complete. To clear the gate, an authorized owner must supply a provenance-recorded
+schema-13 PCAP covering template 46 and the supported definition templates, then
+add the authorized, checksum-pinned cases to the offline test fixtures. M12's
+trusted implied-book baseline acquisition remains a separate host-owned item.
+
+Sources: CME [SBE decoding example](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457638169/MDP+3.0+-+SBE+Decoding+Example) and [PCAP dataset access](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457323061/Packet+Capture+Dataset).
+
 | ID | Capability | Status | Source / test evidence | Completion boundary or missing acceptance |
 | --- | --- | --- | --- | --- |
 | M11 | CME Security Definition wire ingestion | Partial | [version-13 definition decoders and tests](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_instrument_definition.rs), [reference-data state](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_identity.rs), [CME production template directory](https://www.cmegroup.com/ftp/SBEFix/Production/Templates/) | Futures 54, options 55, spreads 56, fixed-income 57, repo 58 and FX 63 validate schema/template identity, decode A/M/D, obtain positive depth only from the GBX feed entry, validate schema-ordered repeating-group bounds, and apply the borrowed symbol/action through the existing identity directory. A separate additive decoder exposes exact tag-969 MinPriceIncrement and tag-9787 DisplayFactor mantissas at exponent -9 for all six templates. FX 63 exposes its per-date settlement/maturity schedule and borrowed ISIN rows. Option 55 exposes tag-309 underlying SecurityIDs and fixed-width tag-311 symbols; spread 56 exposes tag-602 leg IDs, tag-624 sides, tag-623 ratios, and optional price/delta mantissas; repo 58 exposes collateral tags 311/309/458/459/2720/310/592/306/37717/37718/37519/542, related tag-1650 IDs/symbols/GUIDs, and broken-date GUID/ID/date rows through allocation-free typed views. Schema source mirror SHA-256: `f45ebadf65ccb1a2d416f00ee755480072ecff030970cc170a78540541d78d60` (schema id 1, version 13, description 20230411). Partial: independent CME wire fixtures remain open; CME makes sample PCAP access an entitled external data service. |

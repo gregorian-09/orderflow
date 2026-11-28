@@ -42,6 +42,13 @@ and this project follows [Semantic Versioning](https://semver.org/).
   by side and level, emits only changed upserts/deletes, and stages the full
   result before appending so conversion failures preserve caller output.
 
+### Changed
+
+- Split CME Security Definition contracts, pricing, schema decoding, and state
+  into internal modules while preserving crate-root exports. Moved its large
+  tests out of source and grouped integration coverage by decoding, pricing,
+  state, and shared fixtures.
+
 - Added an additive schema-13 option definition decoder for tag 6350. It
   distinguishes null (not VTT-eligible), standard tick, and variable-table codes
   while preserving unknown future codes. Added exact Decimal9 tick lookup for
