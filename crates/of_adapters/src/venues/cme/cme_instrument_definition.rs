@@ -344,6 +344,63 @@ impl<'a> CmeMdpOptionUnderlyings<'a> {
     }
 }
 
+/// One spread leg from the schema-13 `NoLegs` group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpSpreadLeg {
+    /// Leg CME `SecurityID` from tag 602.
+    pub security_id: i32,
+    /// Raw tag-624 side: 1 means buy and 2 means sell.
+    pub side: u8,
+    /// Optional tag-623 quantity ratio; 255 is the schema null sentinel.
+    pub ratio_quantity: Option<u8>,
+    /// Optional tag-566 Decimal9 price mantissa; `i64::MIN` is null.
+    pub price_mantissa: Option<i64>,
+    /// Optional tag-1017 Decimal32 delta mantissa; `i32::MIN` is null.
+    pub option_delta_mantissa: Option<i32>,
+}
+
+/// Allocation-free view of a spread definition's legs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpSpreadLegs<'a> {
+    entries: SbeRepeatingGroup<'a>,
+}
+
+impl CmeMdpSpreadLegs<'_> {
+    /// Returns the number of spread leg rows.
+    pub const fn len(self) -> usize {
+        self.entries.len()
+    }
+
+    /// Returns whether the spread has no leg rows.
+    pub const fn is_empty(self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Returns one decoded leg without allocating.
+    pub fn get(self, index: usize) -> Option<CmeMdpSpreadLeg> {
+        let bytes = self.entries.entries().nth(index)?.bytes();
+        let price_mantissa = i64::from_le_bytes(bytes[6..14].try_into().ok()?);
+        let option_delta_mantissa = i32::from_le_bytes(bytes[14..18].try_into().ok()?);
+        Some(CmeMdpSpreadLeg {
+            security_id: i32::from_le_bytes(bytes[0..4].try_into().ok()?),
+            side: bytes[4],
+            ratio_quantity: (bytes[5] != u8::MAX).then_some(bytes[5]),
+            price_mantissa: (price_mantissa != i64::MIN).then_some(price_mantissa),
+            option_delta_mantissa: (option_delta_mantissa != i32::MIN)
+                .then_some(option_delta_mantissa),
+        })
+    }
+}
+
+/// A spread definition with its borrowed, typed leg rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpDecodedSpreadDefinitionWithLegs<'a> {
+    /// Scalar definition, lifecycle action, and borrowed spread symbol.
+    pub definition: CmeMdpDecodedInstrumentDefinitionWithSymbol<'a>,
+    /// Borrowed leg values from the schema-13 repeating group.
+    pub legs: CmeMdpSpreadLegs<'a>,
+}
+
 /// An option definition with its borrowed, typed underlying rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CmeMdpDecodedOptionDefinitionWithUnderlyings<'a> {
@@ -604,6 +661,31 @@ pub fn decode_cme_mdp_option_definition_with_underlyings(
         underlyings: CmeMdpOptionUnderlyings {
             entries: underlyings,
         },
+    })
+}
+
+/// Decodes template 56 and preserves its typed spread legs.
+///
+/// The schema encodes tag 603 `LegSecurityIDSource` as constant 8, so each
+/// 18-byte leg row contains the ID, side, ratio, optional Decimal9 price, and
+/// optional Decimal32 option delta. Null numeric values remain `None`.
+///
+/// # Errors
+/// Returns the same profile and definition errors as
+/// [`decode_cme_mdp_spread_definition`], including malformed leg dimensions.
+pub fn decode_cme_mdp_spread_definition_with_legs(
+    message: SbeMessage<'_>,
+) -> Result<CmeMdpDecodedSpreadDefinitionWithLegs<'_>, CmeMdpInstrumentDefinitionDecodeError> {
+    let definition = decode_cme_mdp_spread_definition_with_symbol(message)?;
+    let mut groups = ByteCursor::new(message.extension_body()?);
+    skip_definition_group(&mut groups, 9)?; // NoEvents
+    skip_definition_group(&mut groups, 4)?; // NoMDFeedTypes
+    skip_definition_group(&mut groups, 4)?; // NoInstAttrib
+    skip_definition_group(&mut groups, 5)?; // NoLotTypeRules
+    let legs = decode_definition_group(&mut groups, 18)?; // NoLegs
+    Ok(CmeMdpDecodedSpreadDefinitionWithLegs {
+        definition,
+        legs: CmeMdpSpreadLegs { entries: legs },
     })
 }
 
@@ -1556,6 +1638,19 @@ mod tests {
         wire
     }
 
+    fn spread_definition_with_leg() -> Vec<u8> {
+        let mut wire = definition_message(56, 255, b'A', b"GBX\x0a", &[18]);
+        let legs_offset = 8 + 255 + 3 + 7 + 3 + 3;
+        wire[legs_offset + 2] = 1;
+        let mut entry = Vec::with_capacity(18);
+        entry.extend_from_slice(&902_i32.to_le_bytes());
+        entry.extend_from_slice(&[2, 3]); // sell three leg contracts
+        entry.extend_from_slice(&(-125_i64).to_le_bytes());
+        entry.extend_from_slice(&1500_i32.to_le_bytes());
+        wire.splice(legs_offset + 3..legs_offset + 3, entry);
+        wire
+    }
+
     fn futures_definition(action: u8, feed: &[u8]) -> Vec<u8> {
         definition_message(54, FUTURES_DEFINITION_BLOCK_LEN, action, feed, &[])
     }
@@ -1819,6 +1914,73 @@ mod tests {
         let mut truncated = option_definition_with_underlying();
         truncated.truncate(truncated.len() - 10);
         assert!(decode_cme_mdp_option_definition_with_underlyings(
+            SbeMessage::decode(&truncated, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn spread_decoder_preserves_leg_values_and_null_sentinels() {
+        let wire = spread_definition_with_leg();
+        let decoded = decode_cme_mdp_spread_definition_with_legs(
+            SbeMessage::decode(&wire, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(decoded.definition.decoded.definition.security_id, 42);
+        assert_eq!(decoded.legs.len(), 1);
+        assert_eq!(
+            decoded.legs.get(0),
+            Some(CmeMdpSpreadLeg {
+                security_id: 902,
+                side: 2,
+                ratio_quantity: Some(3),
+                price_mantissa: Some(-125),
+                option_delta_mantissa: Some(1500),
+            })
+        );
+        assert!(decoded.legs.get(1).is_none());
+
+        let mut null_leg = spread_definition_with_leg();
+        let legs_offset = 8 + 255 + 3 + 7 + 3 + 3;
+        let entry_offset = legs_offset + 3;
+        null_leg[entry_offset + 5] = u8::MAX;
+        null_leg[entry_offset + 6..entry_offset + 14].copy_from_slice(&i64::MIN.to_le_bytes());
+        null_leg[entry_offset + 14..entry_offset + 18].copy_from_slice(&i32::MIN.to_le_bytes());
+        assert_eq!(
+            decode_cme_mdp_spread_definition_with_legs(
+                SbeMessage::decode(&null_leg, CME_MDP_BYTE_ORDER).unwrap(),
+            )
+            .unwrap()
+            .legs
+            .get(0),
+            Some(CmeMdpSpreadLeg {
+                security_id: 902,
+                side: 2,
+                ratio_quantity: None,
+                price_mantissa: None,
+                option_delta_mantissa: None,
+            })
+        );
+    }
+
+    #[test]
+    fn spread_leg_decoder_rejects_short_or_truncated_rows() {
+        let mut short_group = definition_message(56, 255, b'A', b"GBX\x0a", &[18]);
+        let legs_offset = 8 + 255 + 3 + 7 + 3 + 3;
+        short_group[legs_offset..legs_offset + 2].copy_from_slice(&17_u16.to_le_bytes());
+        assert!(matches!(
+            decode_cme_mdp_spread_definition_with_legs(
+                SbeMessage::decode(&short_group, CME_MDP_BYTE_ORDER).unwrap(),
+            ),
+            Err(CmeMdpInstrumentDefinitionDecodeError::GroupBlockTooShort {
+                declared: 17,
+                minimum: 18,
+            })
+        ));
+
+        let mut truncated = spread_definition_with_leg();
+        truncated.truncate(truncated.len() - 8);
+        assert!(decode_cme_mdp_spread_definition_with_legs(
             SbeMessage::decode(&truncated, CME_MDP_BYTE_ORDER).unwrap(),
         )
         .is_err());

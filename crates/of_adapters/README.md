@@ -38,13 +38,14 @@ It standardizes lifecycle, subscription, polling, and health reporting while kee
 
 ## CME Security Definition decoding
 
-The schema-13 option definition decoder can expose tag-309 underlying
-`SecurityID` values and their fixed-width tag-311 symbols as a borrowed,
-allocation-free view. The decoder validates the complete option definition and
-the ordered repeating groups before returning the view. Callers that need only
-the scalar definition can keep using the existing decoder. This does not yet
-model spread legs or repo relationships, and it does not infer option display
-format or VTT eligibility.
+The schema-13 option definition decoder exposes tag-309 underlying
+`SecurityID` values and fixed-width tag-311 symbols. The spread decoder exposes
+tag-602 leg IDs, tag-624 side, tag-623 ratio, and optional price/delta mantissas.
+Both are borrowed allocation-free views, returned only after the full
+definition and ordered repeating groups validate. Callers that need only the
+scalar definition can keep using the existing decoders. Repo relationship
+fields are not yet retained, and these views do not infer option display format
+or VTT eligibility.
 
 ## Nasdaq canonical runtime bridge
 
