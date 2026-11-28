@@ -23,6 +23,10 @@ pub const CME_MDP_FUTURES_DEFINITION_TEMPLATE_ID: u16 = 54;
 pub const CME_MDP_OPTION_DEFINITION_TEMPLATE_ID: u16 = 55;
 /// CME spread Security Definition template in schema version 13.
 pub const CME_MDP_SPREAD_DEFINITION_TEMPLATE_ID: u16 = 56;
+/// CME fixed-income Security Definition template in schema version 13.
+pub const CME_MDP_FIXED_INCOME_DEFINITION_TEMPLATE_ID: u16 = 57;
+/// CME repo Security Definition template in schema version 13.
+pub const CME_MDP_REPO_DEFINITION_TEMPLATE_ID: u16 = 58;
 
 const FUTURES_DEFINITION_BLOCK_LEN: usize = 224;
 const MAX_DEFINITION_GROUP_ENTRIES: usize = 4096;
@@ -271,6 +275,72 @@ pub fn decode_cme_mdp_spread_definition_with_symbol(
 ) -> Result<CmeMdpDecodedInstrumentDefinitionWithSymbol<'_>, CmeMdpInstrumentDefinitionDecodeError>
 {
     decode_definition_with_symbol(message, CME_MDP_SPREAD_DEFINITION_TEMPLATE_ID, 255, &[18])
+}
+
+/// Decodes one exact schema-13 CME fixed-income Security Definition.
+///
+/// The scalar runtime fields and borrowed symbol follow the existing
+/// `CmeMdpInstrumentDefinition` contract. The template's event, feed,
+/// instrument-attribute and lot-rule groups are bounds-checked; fields outside
+/// that scalar contract are not retained.
+///
+/// # Errors
+/// Rejects a different schema/template, truncated or oversized groups,
+/// unsupported actions, absent GBX depth, and invalid runtime fields.
+pub fn decode_cme_mdp_fixed_income_definition(
+    message: SbeMessage<'_>,
+) -> Result<CmeMdpDecodedInstrumentDefinition, CmeMdpInstrumentDefinitionDecodeError> {
+    decode_cme_mdp_fixed_income_definition_with_symbol(message).map(|decoded| decoded.decoded)
+}
+
+/// Decodes template 57 and preserves its tag 55 symbol as a borrowed slice.
+///
+/// # Errors
+/// Returns the same profile, structure, action, depth, or field errors as
+/// [`decode_cme_mdp_fixed_income_definition`].
+pub fn decode_cme_mdp_fixed_income_definition_with_symbol(
+    message: SbeMessage<'_>,
+) -> Result<CmeMdpDecodedInstrumentDefinitionWithSymbol<'_>, CmeMdpInstrumentDefinitionDecodeError>
+{
+    decode_definition_with_symbol(
+        message,
+        CME_MDP_FIXED_INCOME_DEFINITION_TEMPLATE_ID,
+        338,
+        &[],
+    )
+}
+
+/// Decodes one exact schema-13 CME repo Security Definition.
+///
+/// The scalar runtime fields and borrowed symbol follow the existing
+/// `CmeMdpInstrumentDefinition` contract. Underlying, related-instrument and
+/// broken-date groups are bounds-checked but their richer relationships are
+/// not retained by that scalar contract.
+///
+/// # Errors
+/// Rejects a different schema/template, truncated or oversized groups,
+/// unsupported actions, absent GBX depth, and invalid runtime fields.
+pub fn decode_cme_mdp_repo_definition(
+    message: SbeMessage<'_>,
+) -> Result<CmeMdpDecodedInstrumentDefinition, CmeMdpInstrumentDefinitionDecodeError> {
+    decode_cme_mdp_repo_definition_with_symbol(message).map(|decoded| decoded.decoded)
+}
+
+/// Decodes template 58 and preserves its tag 55 symbol as a borrowed slice.
+///
+/// # Errors
+/// Returns the same profile, structure, action, depth, or field errors as
+/// [`decode_cme_mdp_repo_definition`].
+pub fn decode_cme_mdp_repo_definition_with_symbol(
+    message: SbeMessage<'_>,
+) -> Result<CmeMdpDecodedInstrumentDefinitionWithSymbol<'_>, CmeMdpInstrumentDefinitionDecodeError>
+{
+    decode_definition_with_symbol(
+        message,
+        CME_MDP_REPO_DEFINITION_TEMPLATE_ID,
+        276,
+        &[118, 32, 16],
+    )
 }
 
 fn decode_definition_with_symbol<'a>(
@@ -926,6 +996,34 @@ mod tests {
             decode_cme_mdp_spread_definition(
                 SbeMessage::decode(&spread, CME_MDP_BYTE_ORDER).unwrap()
             ),
+            Err(CmeMdpInstrumentDefinitionDecodeError::Sbe(_))
+        ));
+    }
+
+    #[test]
+    fn decodes_fixed_income_and_repo_templates_with_v13_group_tails() {
+        let fixed_income = definition_message(57, 338, b'A', b"GBX\x0a", &[]);
+        let fixed_income = decode_cme_mdp_fixed_income_definition(
+            SbeMessage::decode(&fixed_income, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(fixed_income.definition.security_id, 42);
+        assert_eq!(fixed_income.definition.market_depth, 10);
+
+        let repo_wire = definition_message(58, 276, b'A', b"GBX\x0c", &[118, 32, 16]);
+        let repo = decode_cme_mdp_repo_definition_with_symbol(
+            SbeMessage::decode(&repo_wire, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(repo.symbol, &repo_wire[8 + 35..8 + 55]);
+        assert_eq!(repo.decoded.definition.market_depth, 12);
+    }
+
+    #[test]
+    fn repo_decoder_rejects_missing_broken_date_group() {
+        let repo = definition_message(58, 276, b'A', b"GBX\x0c", &[118, 32]);
+        assert!(matches!(
+            decode_cme_mdp_repo_definition(SbeMessage::decode(&repo, CME_MDP_BYTE_ORDER).unwrap()),
             Err(CmeMdpInstrumentDefinitionDecodeError::Sbe(_))
         ));
     }
