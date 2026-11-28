@@ -30,6 +30,8 @@ mod cme_instrument_definition;
 mod cme_instrument_sequence;
 #[path = "venues/cme/cme_match_event/mod.rs"]
 mod cme_match_event;
+#[path = "venues/cme/cme_mbo.rs"]
+mod cme_mbo;
 #[path = "venues/cme/cme_mbp.rs"]
 mod cme_mbp;
 #[path = "venues/cme/cme_mdp.rs"]
@@ -187,6 +189,7 @@ pub use cme_incremental::*;
 pub use cme_instrument_definition::*;
 pub use cme_instrument_sequence::*;
 pub use cme_match_event::*;
+pub use cme_mbo::*;
 pub use cme_mbp::*;
 pub use cme_mdp::*;
 pub use cme_mdp_profile::*;
