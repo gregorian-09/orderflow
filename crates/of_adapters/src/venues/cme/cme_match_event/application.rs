@@ -56,6 +56,21 @@ impl<const CAPACITY: usize> CmeMdpMatchEventApplication<'_, CAPACITY> {
         result
     }
 
+    pub(super) fn observe_implied_entry(
+        &mut self,
+        entry: CmeMdpMbpEntry,
+        transact_time_ns: u64,
+    ) -> Result<(), CmeMdpMatchEventError> {
+        if let Some(error) = self.error {
+            return Err(error);
+        }
+        let result = self.apply_implied_entry(entry, transact_time_ns);
+        if let Err(error) = result {
+            self.reject(error);
+        }
+        result
+    }
+
     pub(super) fn observe_mbo_update(&mut self) -> Result<(), CmeMdpMatchEventError> {
         if let Some(error) = self.error {
             return Err(error);
@@ -169,6 +184,39 @@ impl<const CAPACITY: usize> CmeMdpMatchEventApplication<'_, CAPACITY> {
         let update = entry.into_update().map_err(CmeMdpBufferedError::from)?;
         let decision = session
             .observe_incremental(self.sequence, entry.rpt_seq, time, update)
+            .map_err(CmeMdpBufferedError::from)?;
+        if !decision.is_applied() {
+            return Err(CmeMdpBufferedError::ApplicationNotAccepted.into());
+        }
+        *self.updates += 1;
+        Ok(())
+    }
+
+    fn apply_implied_entry(
+        &mut self,
+        entry: CmeMdpMbpEntry,
+        time: u64,
+    ) -> Result<(), CmeMdpMatchEventError> {
+        if !self.permits_rows {
+            return Err(CmeMdpBufferedError::ProtocolRejected(
+                "non-event template cannot apply implied rows",
+            )
+            .into());
+        }
+        if self
+            .updates
+            .checked_add(*self.mbo_updates)
+            .is_none_or(|updates| updates >= self.maximum)
+        {
+            return Err(CmeMdpMatchEventError::BudgetExceeded("event updates"));
+        }
+        let index = self
+            .sessions
+            .binary_search_by_key(&entry.security_id, |session| session.security_id())
+            .map_err(|_| CmeMdpBufferedError::UnknownInstrument(entry.security_id))?;
+        let update = entry.into_update().map_err(CmeMdpBufferedError::from)?;
+        let decision = self.sessions[index]
+            .observe_implied_incremental(self.sequence, entry.rpt_seq, time, update)
             .map_err(CmeMdpBufferedError::from)?;
         if !decision.is_applied() {
             return Err(CmeMdpBufferedError::ApplicationNotAccepted.into());

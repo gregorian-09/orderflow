@@ -421,6 +421,25 @@ pub struct CmeMdpMbpEntry {
     pub order_count: Option<i32>,
 }
 
+/// Identifies the aggregate book updated by an MDP incremental row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CmeMdpMbpBookKind {
+    /// Customer outright bid/offer book.
+    Outright,
+    /// Separate implied bid/offer book.
+    Implied,
+}
+
+/// One decoded MBP row together with its outright/implied book classification.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpMbpBookEntry {
+    /// Decoded row fields and instrument sequence.
+    pub entry: CmeMdpMbpEntry,
+    /// Whether the row updates the outright or implied book.
+    pub book_kind: CmeMdpMbpBookKind,
+}
+
 impl CmeMdpMbpEntry {
     /// Converts a decoded entry into the atomic MBP state-update contract.
     ///
@@ -576,6 +595,20 @@ impl<'a> CmeMdpMbpIncremental<'a> {
         }
     }
 
+    /// Iterates outright and implied bid/offer rows without allocating.
+    ///
+    /// CME wire types `0`/`1` update the outright book and `E`/`F` update the
+    /// separate implied book. The returned entry's `side` is bid or offer in
+    /// either case. [`Self::entries`] retains its original outright-only
+    /// behavior for compatibility.
+    pub fn entries_with_book_kind(self) -> CmeMdpMbpBookEntryIter<'a> {
+        CmeMdpMbpBookEntryIter {
+            inner: self.entries.entries(),
+            layout: self.layout,
+            order: self.order,
+        }
+    }
+
     /// Combines tag 60 with packet and host timestamps for latency attribution.
     ///
     /// `gateway_time_ns` normally comes from
@@ -625,6 +658,34 @@ impl Iterator for CmeMdpMbpEntryIter<'_> {
 }
 
 impl ExactSizeIterator for CmeMdpMbpEntryIter<'_> {}
+
+/// Allocation-free iterator over outright and implied CME MBP rows.
+#[derive(Debug, Clone, Copy)]
+pub struct CmeMdpMbpBookEntryIter<'a> {
+    inner: SbeRepeatingGroupIter<'a>,
+    layout: CmeMdpMbpEntryLayout,
+    order: BinaryByteOrder,
+}
+
+impl Iterator for CmeMdpMbpBookEntryIter<'_> {
+    type Item = Result<CmeMdpMbpBookEntry, CmeMdpMbpEntryError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let entry = self.inner.next()?;
+        Some(decode_entry_with_book_kind(
+            entry.index(),
+            entry.bytes(),
+            self.layout,
+            self.order,
+        ))
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.inner.size_hint()
+    }
+}
+
+impl ExactSizeIterator for CmeMdpMbpBookEntryIter<'_> {}
 
 fn validate_field(
     field: &'static str,
@@ -694,6 +755,21 @@ fn decode_entry(
     layout: CmeMdpMbpEntryLayout,
     order: BinaryByteOrder,
 ) -> Result<CmeMdpMbpEntry, CmeMdpMbpEntryError> {
+    let decoded = decode_entry_with_book_kind(index, bytes, layout, order)?;
+    if decoded.book_kind != CmeMdpMbpBookKind::Outright {
+        return Err(CmeMdpMbpEntryError::UnsupportedEntryType {
+            value: read_u8(bytes, usize::from(layout.entry_type_offset))?,
+        });
+    }
+    Ok(decoded.entry)
+}
+
+fn decode_entry_with_book_kind(
+    index: usize,
+    bytes: &[u8],
+    layout: CmeMdpMbpEntryLayout,
+    order: BinaryByteOrder,
+) -> Result<CmeMdpMbpBookEntry, CmeMdpMbpEntryError> {
     let nulls = layout.null_values;
     let raw_price = read_i64(bytes, usize::from(layout.price_offset), order)?;
     let raw_quantity = read_i32(bytes, usize::from(layout.size_offset), order)?;
@@ -711,14 +787,16 @@ fn decode_entry(
         },
     )?;
     let entry_type = read_u8(bytes, usize::from(layout.entry_type_offset))?;
-    let side = match entry_type {
-        b'0' => CmeMdpMbpSide::Bid,
-        b'1' => CmeMdpMbpSide::Offer,
+    let (side, book_kind) = match entry_type {
+        b'0' => (CmeMdpMbpSide::Bid, CmeMdpMbpBookKind::Outright),
+        b'1' => (CmeMdpMbpSide::Offer, CmeMdpMbpBookKind::Outright),
+        b'E' => (CmeMdpMbpSide::Bid, CmeMdpMbpBookKind::Implied),
+        b'F' => (CmeMdpMbpSide::Offer, CmeMdpMbpBookKind::Implied),
         value => {
             return Err(CmeMdpMbpEntryError::UnsupportedEntryType { value });
         }
     };
-    Ok(CmeMdpMbpEntry {
+    let entry = CmeMdpMbpEntry {
         index,
         security_id: raw_security_id,
         rpt_seq,
@@ -728,7 +806,8 @@ fn decode_entry(
         price: (raw_price != nulls.price).then_some(raw_price),
         quantity: (raw_quantity != nulls.signed_quantity).then_some(raw_quantity),
         order_count: (raw_order_count != nulls.signed_quantity).then_some(raw_order_count),
-    })
+    };
+    Ok(CmeMdpMbpBookEntry { entry, book_kind })
 }
 
 #[cfg(test)]
@@ -804,6 +883,38 @@ mod tests {
         assert_eq!(entries[0].into_update().unwrap().value.quantity, 7);
         assert_eq!(refresh.trailing_bytes(), &[0xaa, 0xbb]);
         assert_eq!(message.body().as_ptr(), bytes[8..].as_ptr());
+    }
+
+    #[test]
+    fn separate_iterator_classifies_implied_rows_without_changing_legacy_iterator() {
+        let implied = entry(5_000, 7, 42, 11, 2, 1, 0, b'E');
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&16_u16.to_le_bytes());
+        bytes.extend_from_slice(&46_u16.to_le_bytes());
+        bytes.extend_from_slice(&1_u16.to_le_bytes());
+        bytes.extend_from_slice(&13_u16.to_le_bytes());
+        bytes.extend_from_slice(&123_u64.to_le_bytes());
+        bytes.push(0b0001_0000);
+        bytes.extend_from_slice(&[0; 7]);
+        bytes.extend_from_slice(&32_u16.to_le_bytes());
+        bytes.extend_from_slice(&1_u16.to_le_bytes());
+        bytes.extend_from_slice(&implied);
+        let message = SbeMessage::decode(&bytes, BinaryByteOrder::LittleEndian).unwrap();
+        let refresh = CmeMdpMbpIncremental::decode(
+            message,
+            CmeMdpChannel310BookProfile::new(),
+            layout(),
+            SbeGroupLimits::new(4, 128).unwrap(),
+        )
+        .unwrap();
+
+        let decoded = refresh.entries_with_book_kind().next().unwrap().unwrap();
+        assert_eq!(decoded.book_kind, CmeMdpMbpBookKind::Implied);
+        assert_eq!(decoded.entry.side, CmeMdpMbpSide::Bid);
+        assert!(matches!(
+            refresh.entries().next().unwrap(),
+            Err(CmeMdpMbpEntryError::UnsupportedEntryType { value: b'E' })
+        ));
     }
 
     #[test]

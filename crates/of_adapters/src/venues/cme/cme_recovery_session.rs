@@ -1,10 +1,9 @@
 //! Atomic CME MBP recovery and book-readiness composition.
 //!
 //! [`CmeMdpMbpRecoveryCoordinator`] deliberately owns only scalar boundaries.
-//! This module adds the optional state owner that many adapters need: one
-//! fixed-capacity MBP book composed with that coordinator. It validates a
-//! candidate book copy before advancing recovery state, then commits both
-//! only when the corresponding boundary is accepted.
+//! This module adds fixed-capacity outright MBP state and an optional, separately
+//! baselined two-level implied book. Candidate updates validate before the
+//! shared recovery boundary advances, then commit with the accepted sequence.
 
 use std::error::Error;
 use std::fmt;
@@ -23,6 +22,10 @@ pub enum CmeMdpMbpRecoverySessionError {
     Book(CmeMdpMbpBookError),
     /// The recovery boundary is invalid for the current session state.
     Recovery(CmeMdpMbpRecoveryError),
+    /// An implied-book incremental arrived before an implied baseline was installed.
+    ImpliedBookUninitialized,
+    /// A trusted implied baseline cannot replace the current live book.
+    ImpliedBookAlreadyLive,
 }
 
 impl fmt::Display for CmeMdpMbpRecoverySessionError {
@@ -31,6 +34,12 @@ impl fmt::Display for CmeMdpMbpRecoverySessionError {
             Self::Book(error) => write!(formatter, "CME MBP recovery book failed: {error}"),
             Self::Recovery(error) => {
                 write!(formatter, "CME MBP recovery boundary failed: {error}")
+            }
+            Self::ImpliedBookUninitialized => {
+                formatter.write_str("CME implied book has no trusted baseline")
+            }
+            Self::ImpliedBookAlreadyLive => {
+                formatter.write_str("cannot replace a live CME implied-book baseline")
             }
         }
     }
@@ -101,10 +110,11 @@ impl CmeMdpMbpRecoverySessionDecision {
     }
 }
 
-/// Fixed-capacity MBP book and recovery state for one CME instrument.
+/// Fixed-capacity CME book state and recovery boundary for one instrument.
 ///
 /// The session is the convenient composition boundary for a profile that
-/// wants the library to own book readiness. It does not own packet buffers,
+/// wants the library to own outright and optional implied book readiness. It
+/// does not own packet buffers,
 /// retained incrementals, SBE messages, or transport connections. A live
 /// update is first applied to a copied book candidate; only after that
 /// validation succeeds does the coordinator advance. Snapshot installation
@@ -113,6 +123,8 @@ impl CmeMdpMbpRecoverySessionDecision {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CmeMdpMbpRecoverySession<const CAPACITY: usize> {
     book: CmeMdpMbpBook<CAPACITY>,
+    implied_book: Option<CmeMdpMbpBook<2>>,
+    implied_expected: bool,
     recovery: CmeMdpMbpRecoveryCoordinator,
 }
 
@@ -121,6 +133,8 @@ impl<const CAPACITY: usize> CmeMdpMbpRecoverySession<CAPACITY> {
     pub fn new(security_id: i32, depth: usize) -> Result<Self, CmeMdpMbpRecoverySessionError> {
         Ok(Self {
             book: CmeMdpMbpBook::new(security_id, depth)?,
+            implied_book: None,
+            implied_expected: false,
             recovery: CmeMdpMbpRecoveryCoordinator::new(security_id),
         })
     }
@@ -152,6 +166,32 @@ impl<const CAPACITY: usize> CmeMdpMbpRecoverySession<CAPACITY> {
     /// Returns the current immutable book view.
     pub const fn book(&self) -> &CmeMdpMbpBook<CAPACITY> {
         &self.book
+    }
+
+    /// Returns the implied book only when a trusted two-level baseline exists.
+    pub const fn implied_book(&self) -> Option<&CmeMdpMbpBook<2>> {
+        self.implied_book.as_ref()
+    }
+
+    /// Installs a complete, validated two-level implied-book baseline.
+    ///
+    /// Call this when the host's trusted snapshot includes CME implied depth,
+    /// before `mark_live` or before completing recovery. The instrument's
+    /// eligibility is determined from its Security Definition; non-eligible
+    /// instruments can leave the implied book uninitialized.
+    pub fn install_implied_snapshot(
+        &mut self,
+        bids: &[CmeMdpMbpLevel],
+        offers: &[CmeMdpMbpLevel],
+    ) -> Result<(), CmeMdpMbpRecoverySessionError> {
+        if self.is_ready() {
+            return Err(CmeMdpMbpRecoverySessionError::ImpliedBookAlreadyLive);
+        }
+        let mut candidate = CmeMdpMbpBook::new(self.security_id(), 2)?;
+        candidate.install_snapshot(bids, offers)?;
+        self.implied_book = Some(candidate);
+        self.implied_expected = true;
+        Ok(())
     }
 
     /// Returns the current recovery boundary view.
@@ -187,6 +227,7 @@ impl<const CAPACITY: usize> CmeMdpMbpRecoverySession<CAPACITY> {
         let mut candidate = *self;
         candidate.mark_recovery_required()?;
         candidate.book.reset();
+        candidate.implied_book = None;
         *self = candidate;
         Ok(())
     }
@@ -249,6 +290,51 @@ impl<const CAPACITY: usize> CmeMdpMbpRecoverySession<CAPACITY> {
         }
     }
 
+    /// Observes one implied-book update against this instrument's `RptSeq`.
+    ///
+    /// The outright book is unchanged. A live update is applied to a copied
+    /// two-level candidate before the shared recovery coordinator advances.
+    ///
+    /// # Errors
+    /// Rejects updates before a trusted implied baseline, invalid rows, and
+    /// sequence errors without mutating either book or the recovery boundary.
+    pub fn observe_implied_incremental(
+        &mut self,
+        packet_sequence: u32,
+        rpt_seq: u32,
+        transact_time_ns: u64,
+        update: CmeMdpMbpUpdate,
+    ) -> Result<CmeMdpMbpRecoverySessionDecision, CmeMdpMbpRecoverySessionError> {
+        self.ensure_update_identity(update)?;
+        if !self.is_ready() {
+            return Ok(CmeMdpMbpRecoverySessionDecision::Boundary(
+                self.recovery
+                    .observe_incremental(packet_sequence, rpt_seq, transact_time_ns)?,
+            ));
+        }
+        let mut candidate = self
+            .implied_book
+            .ok_or(CmeMdpMbpRecoverySessionError::ImpliedBookUninitialized)?;
+        let book = candidate.apply(update)?;
+        let decision =
+            self.recovery
+                .observe_incremental(packet_sequence, rpt_seq, transact_time_ns)?;
+        match decision {
+            CmeMdpMbpRecoveryDecision::Applied {
+                packet_sequence,
+                rpt_seq,
+            } => {
+                self.implied_book = Some(candidate);
+                Ok(CmeMdpMbpRecoverySessionDecision::Applied {
+                    packet_sequence,
+                    rpt_seq,
+                    book,
+                })
+            }
+            decision => Ok(CmeMdpMbpRecoverySessionDecision::Boundary(decision)),
+        }
+    }
+
     /// Classifies or applies one caller-retained incremental during replay.
     ///
     /// Only a `Ready` session may apply replay data. The candidate book is
@@ -298,7 +384,9 @@ impl<const CAPACITY: usize> CmeMdpMbpRecoverySession<CAPACITY> {
     /// The levels are validated against a copied book before the snapshot
     /// boundary is offered to the coordinator. A pending or rejected boundary
     /// leaves the current book untouched. An accepted boundary commits the
-    /// candidate book, but the session remains not-ready until
+    /// candidate outright book and invalidates any prior implied baseline; the
+    /// host must restore required implied depth before completing recovery. The
+    /// session remains not-ready until
     /// [`Self::complete_snapshot_installation`] and replay complete.
     pub fn observe_snapshot(
         &mut self,
@@ -311,6 +399,7 @@ impl<const CAPACITY: usize> CmeMdpMbpRecoverySession<CAPACITY> {
         let decision = self.recovery.observe_snapshot(snapshot)?;
         if matches!(decision, CmeMdpMbpRecoveryDecision::SnapshotAccepted { .. }) {
             self.book = candidate;
+            self.implied_book = None;
         }
         Ok(CmeMdpMbpRecoverySessionDecision::Boundary(decision))
     }
@@ -329,6 +418,9 @@ impl<const CAPACITY: usize> CmeMdpMbpRecoverySession<CAPACITY> {
         rpt_seq: u32,
         transact_time_ns: u64,
     ) -> Result<(), CmeMdpMbpRecoverySessionError> {
+        if self.implied_expected && self.implied_book.is_none() {
+            return Err(CmeMdpMbpRecoverySessionError::ImpliedBookUninitialized);
+        }
         self.recovery
             .complete_recovery(replayed_through_packet, rpt_seq, transact_time_ns)
             .map_err(Into::into)
@@ -337,6 +429,8 @@ impl<const CAPACITY: usize> CmeMdpMbpRecoverySession<CAPACITY> {
     /// Clears book and recovery state for a new instrument lifecycle.
     pub const fn reset(&mut self) {
         self.book.reset();
+        self.implied_book = None;
+        self.implied_expected = false;
         self.recovery.reset();
     }
 
@@ -388,6 +482,81 @@ mod tests {
         ));
         assert_eq!(session.book().best_bid().unwrap().price, 100);
         assert_eq!(session.recovery().last_packet_sequence(), Some(11));
+    }
+
+    #[test]
+    fn implied_updates_share_rptseq_without_mutating_the_outright_book() {
+        let mut session = CmeMdpMbpRecoverySession::<4>::new(7, 2).unwrap();
+        session
+            .install_implied_snapshot(&[CmeMdpMbpLevel::new(100, 5, 1)], &[])
+            .unwrap();
+        session.mark_live(10, 20, 1_000).unwrap();
+        let update = CmeMdpMbpUpdate::new(
+            7,
+            crate::CmeMdpMbpSide::Bid,
+            crate::CmeMdpMbpUpdateAction::Change,
+            1,
+            CmeMdpMbpLevel::new(100, 8, 2),
+        );
+
+        assert!(session
+            .observe_implied_incremental(11, 21, 1_001, update)
+            .unwrap()
+            .is_applied());
+        assert_eq!(session.recovery().last_rpt_seq(), Some(21));
+        assert_eq!(session.book().bid(1).unwrap(), None);
+        assert_eq!(
+            session
+                .implied_book()
+                .unwrap()
+                .bid(1)
+                .unwrap()
+                .unwrap()
+                .quantity,
+            8
+        );
+    }
+
+    #[test]
+    fn implied_update_without_a_baseline_preserves_sequence_and_book_state() {
+        let mut session = CmeMdpMbpRecoverySession::<4>::new(7, 2).unwrap();
+        session.mark_live(10, 20, 1_000).unwrap();
+        let update = CmeMdpMbpUpdate::new(
+            7,
+            crate::CmeMdpMbpSide::Bid,
+            crate::CmeMdpMbpUpdateAction::New,
+            1,
+            CmeMdpMbpLevel::new(100, 8, 2),
+        );
+
+        assert_eq!(
+            session.observe_implied_incremental(11, 21, 1_001, update),
+            Err(CmeMdpMbpRecoverySessionError::ImpliedBookUninitialized)
+        );
+        assert_eq!(session.recovery().last_rpt_seq(), Some(20));
+        assert!(session.implied_book().is_none());
+        assert_eq!(session.book().bid(1).unwrap(), None);
+    }
+
+    #[test]
+    fn implied_recovery_requires_a_new_baseline_before_reopening() {
+        let mut session = CmeMdpMbpRecoverySession::<4>::new(7, 2).unwrap();
+        session.install_implied_snapshot(&[], &[]).unwrap();
+        session.mark_live(100, 20, 1_000).unwrap();
+        session.mark_recovery_required().unwrap();
+        session
+            .observe_snapshot(snapshot(100, 20, 1_000), &[], &[])
+            .unwrap();
+        session.complete_snapshot_installation().unwrap();
+
+        assert_eq!(
+            session.complete_recovery(100, 20, 1_000),
+            Err(CmeMdpMbpRecoverySessionError::ImpliedBookUninitialized)
+        );
+        assert!(!session.is_ready());
+        session.install_implied_snapshot(&[], &[]).unwrap();
+        session.complete_recovery(100, 20, 1_000).unwrap();
+        assert!(session.is_ready());
     }
 
     #[test]

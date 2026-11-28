@@ -23,6 +23,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
   at most 128 orders per instrument. Broader channel-310 semantics and independent
   wire evidence remain open.
 
+- Added an additive CME MBP iterator that classifies `E`/`F` implied rows and
+  applies them to a separate two-level recovery-session book. Implied rows share
+  the instrument `RptSeq` and match-event transaction; they fail closed until a
+  trusted implied baseline is installed. Existing outright-only iteration stays
+  unchanged.
+
 - Added a bounded CME channel-310 schema-13 template-54 futures definition
   decoder. It validates the SBE identity, parses add/modify/delete actions, and
   takes positive market depth only from the GBX feed entry. A symbol-bearing

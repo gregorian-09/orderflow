@@ -3,9 +3,9 @@
 use super::{CmeMdpMatchEventApplication, CmeMdpMatchEventError};
 use crate::{
     BinaryByteOrder, ByteCursor, CmeMdpBufferedError, CmeMdpChannel310BookProfile, CmeMdpMboUpdate,
-    CmeMdpMboUpdateAction, CmeMdpMbpEntryLayout, CmeMdpMbpIncremental, CmeMdpMbpIncrementalLayout,
-    CmeMdpMbpNullValues, CmeMdpMbpSide, SbeDecodeError, SbeGroupCountWidth, SbeGroupLimits,
-    SbeMessage,
+    CmeMdpMboUpdateAction, CmeMdpMbpBookKind, CmeMdpMbpEntryLayout, CmeMdpMbpIncremental,
+    CmeMdpMbpIncrementalLayout, CmeMdpMbpNullValues, CmeMdpMbpSide, SbeDecodeError,
+    SbeGroupCountWidth, SbeGroupLimits, SbeMessage,
 };
 
 const ROOT_BLOCK_LENGTH: u16 = 11;
@@ -36,7 +36,8 @@ struct MboRow {
 /// applied to the event candidate. The following aligned MBO group is bounded
 /// and its supported fields are validated and applied when the owner has an
 /// MBO baseline. Without one, updates are counted but order state is not retained.
-/// Unsupported MBP entry types,
+/// Implied `E`/`F` rows use the separate two-level implied book in each recovery
+/// session and require its trusted baseline. Unsupported MBP entry types,
 /// MBO actions, truncated fields, and trailing bytes fail closed. This decoder
 /// does not authenticate the schema artifact or prove deployment provenance.
 ///
@@ -73,16 +74,24 @@ fn decode_template_46<const CAPACITY: usize>(
     .map_err(CmeMdpBufferedError::from)?;
 
     let mut references = [None; MBO_REFERENCE_CAPACITY];
-    for entry in refresh.entries() {
-        let entry = entry.map_err(CmeMdpBufferedError::from)?;
-        if entry.index < references.len() {
+    for decoded in refresh.entries_with_book_kind() {
+        let decoded = decoded.map_err(CmeMdpBufferedError::from)?;
+        let entry = decoded.entry;
+        if decoded.book_kind == CmeMdpMbpBookKind::Outright && entry.index < references.len() {
             references[entry.index] = Some(MboReference {
                 security_id: entry.security_id,
                 side: entry.side,
                 price: entry.price,
             });
         }
-        application.observe_entry(entry, refresh.transact_time_ns())?;
+        match decoded.book_kind {
+            CmeMdpMbpBookKind::Outright => {
+                application.observe_entry(entry, refresh.transact_time_ns())?;
+            }
+            CmeMdpMbpBookKind::Implied => {
+                application.observe_implied_entry(entry, refresh.transact_time_ns())?;
+            }
+        }
     }
 
     validate_mbo_group(refresh.trailing_bytes(), limits, application, &references)

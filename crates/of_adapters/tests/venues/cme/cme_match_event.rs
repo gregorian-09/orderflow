@@ -21,6 +21,14 @@ fn baseline(packet: u32, rpt: u32) -> [Session<4>; 2] {
     second.mark_live(packet, rpt + 10, 1000).unwrap();
     [first, second]
 }
+fn baseline_with_implied(packet: u32, rpt: u32) -> [Session<4>; 2] {
+    let mut first = Session::new(7, 2).unwrap();
+    let mut second = Session::new(9, 2).unwrap();
+    first.install_implied_snapshot(&[], &[]).unwrap();
+    first.mark_live(packet, rpt, 1_000).unwrap();
+    second.mark_live(packet, rpt + 10, 1_000).unwrap();
+    [first, second]
+}
 fn limits() -> Limits {
     Limits::new(4096, 8192, 16, 8, 32, 4, 2, 100).unwrap()
 }
@@ -128,6 +136,10 @@ fn quantity(sessions: &[Session<4>], index: usize) -> Option<u64> {
 // Schema-derived version-13 field offsets. This byte builder is a synthetic
 // structural fixture, not a CME-captured wire message.
 fn schema_13_template_46(mbo_action: u8) -> Vec<u8> {
+    schema_13_template_46_with_type(mbo_action, b'0')
+}
+
+fn schema_13_template_46_with_type(mbo_action: u8, entry_type: u8) -> Vec<u8> {
     let mut body = 1300_u64.to_le_bytes().to_vec();
     body.extend_from_slice(&[0x80, 0, 0]);
     body.extend_from_slice(&[32, 0, 1]);
@@ -136,7 +148,7 @@ fn schema_13_template_46(mbo_action: u8) -> Vec<u8> {
     body.extend_from_slice(&7_i32.to_le_bytes());
     body.extend_from_slice(&11_u32.to_le_bytes());
     body.extend_from_slice(&1_i32.to_le_bytes());
-    body.extend_from_slice(&[1, 0, b'0', 0, 0, 0, 0, 0]);
+    body.extend_from_slice(&[1, 0, entry_type, 0, 0, 0, 0, 0]);
     body.extend_from_slice(&[24, 0, 0, 0, 0, 0, 0, 1]);
     body.extend_from_slice(&123_u64.to_le_bytes());
     body.extend_from_slice(&u64::MAX.to_le_bytes());
@@ -223,6 +235,83 @@ fn pinned_schema_decoder_publishes_reference_linked_mbo_state_atomically() {
     );
     assert!(books[1].is_empty());
     assert_eq!(owner.published_mbo_books(), Some(books));
+}
+
+#[test]
+fn pinned_schema_decoder_applies_implied_depth_separately_at_the_event_boundary() {
+    let mut message = schema_13_template_46_with_type(2, b'E');
+    let mbp_entry_offset = 10 + 11 + 8;
+    message[mbp_entry_offset + 25] = 0; // New implied bid at level one.
+    let mut owner = Owner::new(
+        1,
+        10,
+        &baseline_with_implied(10, 10),
+        &[Template::new(46, 11, Some(8)).unwrap()],
+        limits(),
+    )
+    .unwrap();
+
+    owner
+        .on_packet_with(Feed::A, &packet(11, &[message]), 1, decode_schema_13)
+        .unwrap();
+
+    let (_, sessions) = owner.completed_event(0).unwrap();
+    assert_eq!(sessions[0].book().bid(1).unwrap(), None);
+    assert_eq!(
+        sessions[0].implied_book().unwrap().bid(1).unwrap().unwrap(),
+        of_adapters::CmeMdpMbpLevel::new(100, 5, 1)
+    );
+}
+
+#[test]
+fn implied_wire_rows_fail_closed_when_the_instrument_has_no_implied_baseline() {
+    let mut message = schema_13_template_46_with_type(2, b'F');
+    let mbp_entry_offset = 10 + 11 + 8;
+    message[mbp_entry_offset + 25] = 0;
+    let mut owner = Owner::new(
+        1,
+        10,
+        &baseline(10, 10),
+        &[Template::new(46, 11, Some(8)).unwrap()],
+        limits(),
+    )
+    .unwrap();
+
+    assert_eq!(
+        owner.on_packet_with(Feed::A, &packet(11, &[message]), 1, decode_schema_13),
+        Err(Error::Application(BufferedError::Session(
+            of_adapters::CmeMdpMbpRecoverySessionError::ImpliedBookUninitialized
+        )))
+    );
+    assert_eq!(owner.published_sessions()[0].book().bid(1).unwrap(), None);
+    assert!(owner.is_failed());
+}
+
+#[test]
+fn invalid_implied_quantity_preserves_the_published_two_level_book() {
+    let initial = baseline_with_implied(10, 10);
+    let before = *initial[0].implied_book().unwrap();
+    let mut message = schema_13_template_46_with_type(2, b'F');
+    let mbp_entry_offset = 10 + 11 + 8;
+    message[mbp_entry_offset + 25] = 0;
+    message[mbp_entry_offset + 8..mbp_entry_offset + 12].copy_from_slice(&(-1_i32).to_le_bytes());
+    let mut owner = Owner::new(
+        1,
+        10,
+        &initial,
+        &[Template::new(46, 11, Some(8)).unwrap()],
+        limits(),
+    )
+    .unwrap();
+
+    assert!(owner
+        .on_packet_with(Feed::A, &packet(11, &[message]), 1, decode_schema_13)
+        .is_err());
+    assert_eq!(
+        *owner.published_sessions()[0].implied_book().unwrap(),
+        before
+    );
+    assert!(owner.is_failed());
 }
 
 #[test]

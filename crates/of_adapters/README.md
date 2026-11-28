@@ -631,6 +631,13 @@ as MBP state, so a malformed suffix revokes the packet's completed-event output
 without changing either published baseline. Restarting an MBO-enabled publisher
 requires a matching `restart_with_mbo_baseline`.
 
+Template-46 `E`/`F` implied bid/offer rows use a separate two-level book inside
+each `CmeMdpMbpRecoverySession`. Install a trusted implied snapshot before
+marking the session live or completing recovery with `install_implied_snapshot`;
+implied eligibility comes from the instrument's Security Definition. These rows
+advance the same per-instrument `RptSeq` while leaving the outright book
+untouched. An implied update without its baseline fails the packet closed.
+
 Bit 2 ends quote messages, not the whole event. Only bit 7 completes an event.
 Across packets, candidate books remain private. Within a packet, every complete
 event snapshot is retained in order, but none is visible before the entire
