@@ -181,7 +181,32 @@ fn pinned_schema_decoder_accepts_aligned_mbo_group_and_publishes_mbp_event() {
         }
     );
     assert_eq!(quantity(owner.published_sessions(), 0), Some(5));
-    assert_eq!(owner.completed_event(0).unwrap().0.updates, 1);
+    let evidence = owner.completed_event(0).unwrap().0;
+    assert_eq!(evidence.updates, 1);
+    assert_eq!(evidence.mbo_updates, 1);
+}
+
+#[test]
+fn combined_mbp_and_mbo_rows_share_the_atomic_event_update_budget() {
+    let limits = Limits::new(4096, 8192, 16, 8, 1, 4, 2, 100).unwrap();
+    let mut owner = Owner::new(
+        1,
+        10,
+        &baseline(10, 10),
+        &[Template::new(46, 11, Some(8)).unwrap()],
+        limits,
+    )
+    .unwrap();
+    let published = owner.published_sessions().to_vec();
+    let packet = packet(11, &[schema_13_template_46(2)]);
+
+    assert!(matches!(
+        owner.on_packet_with(Feed::A, &packet, 1, decode_schema_13),
+        Err(Error::BudgetExceeded("event updates"))
+    ));
+    assert_eq!(owner.published_sessions(), published);
+    assert!(owner.completed_event(0).is_none());
+    assert!(!owner.is_ready());
 }
 
 #[test]

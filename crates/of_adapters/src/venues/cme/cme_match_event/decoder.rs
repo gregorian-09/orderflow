@@ -58,10 +58,14 @@ fn decode_template_46<const CAPACITY: usize>(
         application.observe_entry(entry, refresh.transact_time_ns())?;
     }
 
-    validate_mbo_group(refresh.trailing_bytes(), limits)
+    validate_mbo_group(refresh.trailing_bytes(), limits, application)
 }
 
-fn validate_mbo_group(bytes: &[u8], limits: SbeGroupLimits) -> Result<(), CmeMdpMatchEventError> {
+fn validate_mbo_group<const CAPACITY: usize>(
+    bytes: &[u8],
+    limits: SbeGroupLimits,
+    application: &mut CmeMdpMatchEventApplication<'_, CAPACITY>,
+) -> Result<(), CmeMdpMatchEventError> {
     let mut cursor = ByteCursor::new(bytes);
     let block_length = usize::from(
         cursor
@@ -115,6 +119,7 @@ fn validate_mbo_group(bytes: &[u8], limits: SbeGroupLimits) -> Result<(), CmeMdp
     }
     for bytes in entries.chunks_exact(block_length) {
         validate_mbo_entry(bytes)?;
+        application.observe_mbo_update()?;
     }
     Ok(())
 }

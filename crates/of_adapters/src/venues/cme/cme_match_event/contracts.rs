@@ -115,8 +115,10 @@ pub struct CmeMdpMatchEventEvidence {
     pub last_packet: u32,
     /// Event messages, including its final marker-bearing message.
     pub messages: usize,
-    /// Accepted book rows in this complete event.
+    /// Accepted MBP rows in this complete event.
     pub updates: usize,
+    /// Accepted MBO order rows in this complete event.
+    pub mbo_updates: usize,
     /// Event frame bytes, including size prefixes and SBE headers.
     pub bytes: usize,
     /// Distinct channel packets spanned by the event, including intervening heartbeats.

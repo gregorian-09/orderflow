@@ -86,6 +86,7 @@ impl<const CAPACITY: usize> CmeMdpMatchEventPublisher<CAPACITY> {
                     last_packet: sequence,
                     messages: 0,
                     updates: 0,
+                    mbo_updates: 0,
                     bytes: 0,
                     packets: 1,
                     sources: source_bit,
@@ -105,14 +106,18 @@ impl<const CAPACITY: usize> CmeMdpMatchEventPublisher<CAPACITY> {
                 )?;
             }
             let mut outside_updates = 0;
+            let mut outside_mbo_updates = 0;
+            let (updates, mbo_updates) = if indicator.is_some() {
+                let current = event.as_mut().unwrap();
+                (&mut current.updates, &mut current.mbo_updates)
+            } else {
+                (&mut outside_updates, &mut outside_mbo_updates)
+            };
             let mut app = CmeMdpMatchEventApplication {
                 sessions: &mut self.working,
                 sequence,
-                updates: if indicator.is_some() {
-                    &mut event.as_mut().unwrap().updates
-                } else {
-                    &mut outside_updates
-                },
+                updates,
+                mbo_updates,
                 maximum: self.limits.event_updates,
                 permits_rows: indicator.is_some(),
                 error: None,

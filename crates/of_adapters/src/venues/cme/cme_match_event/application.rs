@@ -14,6 +14,7 @@ pub struct CmeMdpMatchEventApplication<'a, const CAPACITY: usize> {
     pub(super) sessions: &'a mut [CmeMdpMbpRecoverySession<CAPACITY>],
     pub(super) sequence: u32,
     pub(super) updates: &'a mut usize,
+    pub(super) mbo_updates: &'a mut usize,
     pub(super) maximum: usize,
     pub(super) permits_rows: bool,
     pub(super) error: Option<CmeMdpMatchEventError>,
@@ -54,6 +55,31 @@ impl<const CAPACITY: usize> CmeMdpMatchEventApplication<'_, CAPACITY> {
         result
     }
 
+    pub(super) fn observe_mbo_update(&mut self) -> Result<(), CmeMdpMatchEventError> {
+        if let Some(error) = self.error {
+            return Err(error);
+        }
+        let result = if !self.permits_rows {
+            Err(
+                CmeMdpBufferedError::ProtocolRejected("non-event template cannot apply MBO rows")
+                    .into(),
+            )
+        } else if self
+            .updates
+            .checked_add(*self.mbo_updates)
+            .is_none_or(|updates| updates >= self.maximum)
+        {
+            Err(CmeMdpMatchEventError::BudgetExceeded("event updates"))
+        } else {
+            *self.mbo_updates += 1;
+            Ok(())
+        };
+        if let Err(error) = result {
+            self.reject(error);
+        }
+        result
+    }
+
     fn apply(&mut self, entry: CmeMdpMbpEntry, time: u64) -> Result<(), CmeMdpMatchEventError> {
         if !self.permits_rows {
             return Err(CmeMdpBufferedError::ProtocolRejected(
@@ -61,7 +87,11 @@ impl<const CAPACITY: usize> CmeMdpMatchEventApplication<'_, CAPACITY> {
             )
             .into());
         }
-        if *self.updates >= self.maximum {
+        if self
+            .updates
+            .checked_add(*self.mbo_updates)
+            .is_none_or(|updates| updates >= self.maximum)
+        {
             return Err(CmeMdpMatchEventError::BudgetExceeded("event updates"));
         }
         let index = self
