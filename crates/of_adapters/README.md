@@ -42,10 +42,11 @@ The schema-13 option definition decoder exposes tag-309 underlying
 `SecurityID` values and fixed-width tag-311 symbols. The spread decoder exposes
 tag-602 leg IDs, tag-624 side, tag-623 ratio, and optional price/delta mantissas.
 Both are borrowed allocation-free views, returned only after the full
-definition and ordered repeating groups validate. Callers that need only the
-scalar definition can keep using the existing decoders. Repo relationship
-fields are not yet retained, and these views do not infer option display format
-or VTT eligibility.
+definition and ordered repeating groups validate. Repo definitions can also
+expose related repo IDs, symbols, and optional GUIDs. Callers that need only
+the scalar definition can keep using the existing decoders. Repo collateral
+and broken-date details are not yet retained, and these views do not infer
+option display format or VTT eligibility.
 
 ## Nasdaq canonical runtime bridge
 

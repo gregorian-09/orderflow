@@ -401,6 +401,55 @@ pub struct CmeMdpDecodedSpreadDefinitionWithLegs<'a> {
     pub legs: CmeMdpSpreadLegs<'a>,
 }
 
+/// One related repo instrument from the schema-13 `NoRelatedInstruments` group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpRepoRelatedInstrument<'a> {
+    /// Related CME `SecurityID` from tag 1650.
+    pub security_id: i32,
+    /// Borrowed fixed-width tag-1649 related symbol, including padding.
+    pub symbol: &'a [u8],
+    /// Optional tag-37724 instrument GUID; `u64::MAX` is the null sentinel.
+    pub instrument_guid: Option<u64>,
+}
+
+/// Allocation-free view of a repo definition's related instruments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpRepoRelatedInstruments<'a> {
+    entries: SbeRepeatingGroup<'a>,
+}
+
+impl<'a> CmeMdpRepoRelatedInstruments<'a> {
+    /// Returns the number of related repo rows.
+    pub const fn len(self) -> usize {
+        self.entries.len()
+    }
+
+    /// Returns whether the repo has no related instrument rows.
+    pub const fn is_empty(self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Returns one related repo instrument without allocating.
+    pub fn get(self, index: usize) -> Option<CmeMdpRepoRelatedInstrument<'a>> {
+        let bytes = self.entries.entries().nth(index)?.bytes();
+        let instrument_guid = u64::from_le_bytes(bytes[24..32].try_into().ok()?);
+        Some(CmeMdpRepoRelatedInstrument {
+            security_id: i32::from_le_bytes(bytes[0..4].try_into().ok()?),
+            symbol: &bytes[4..24],
+            instrument_guid: (instrument_guid != u64::MAX).then_some(instrument_guid),
+        })
+    }
+}
+
+/// A repo definition with its borrowed related-instrument rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpDecodedRepoDefinitionWithRelatedInstruments<'a> {
+    /// Scalar definition, lifecycle action, and borrowed repo symbol.
+    pub definition: CmeMdpDecodedInstrumentDefinitionWithSymbol<'a>,
+    /// Borrowed related repo IDs, symbols, and optional GUIDs.
+    pub related_instruments: CmeMdpRepoRelatedInstruments<'a>,
+}
+
 /// An option definition with its borrowed, typed underlying rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CmeMdpDecodedOptionDefinitionWithUnderlyings<'a> {
@@ -686,6 +735,43 @@ pub fn decode_cme_mdp_spread_definition_with_legs(
     Ok(CmeMdpDecodedSpreadDefinitionWithLegs {
         definition,
         legs: CmeMdpSpreadLegs { entries: legs },
+    })
+}
+
+/// Decodes template 58 and preserves related repo instrument references.
+///
+/// The schema encodes tag 1651 `RelatedSecurityIDSource` as a constant, leaving
+/// a 32-byte row containing the related ID, fixed-width symbol, and optional
+/// GUID. The underlying and broken-date groups are still fully validated.
+///
+/// # Errors
+/// Returns the same profile and definition errors as
+/// [`decode_cme_mdp_repo_definition`], including malformed trailing groups.
+pub fn decode_cme_mdp_repo_definition_with_related_instruments(
+    message: SbeMessage<'_>,
+) -> Result<
+    CmeMdpDecodedRepoDefinitionWithRelatedInstruments<'_>,
+    CmeMdpInstrumentDefinitionDecodeError,
+> {
+    let definition = decode_cme_mdp_repo_definition_with_symbol(message)?;
+    let mut groups = ByteCursor::new(message.extension_body()?);
+    skip_definition_group(&mut groups, 9)?; // NoEvents
+    skip_definition_group(&mut groups, 4)?; // NoMDFeedTypes
+    skip_definition_group(&mut groups, 4)?; // NoInstAttrib
+    skip_definition_group(&mut groups, 5)?; // NoLotTypeRules
+    skip_definition_group(&mut groups, 118)?; // NoUnderlyings
+    let related_instruments = decode_definition_group(&mut groups, 32)?;
+    skip_definition_group(&mut groups, 16)?; // NoBrokenDates
+    if !groups.is_empty() {
+        return Err(CmeMdpInstrumentDefinitionDecodeError::TrailingBytes {
+            remaining: groups.remaining(),
+        });
+    }
+    Ok(CmeMdpDecodedRepoDefinitionWithRelatedInstruments {
+        definition,
+        related_instruments: CmeMdpRepoRelatedInstruments {
+            entries: related_instruments,
+        },
     })
 }
 
@@ -1651,6 +1737,18 @@ mod tests {
         wire
     }
 
+    fn repo_definition_with_related_instrument() -> Vec<u8> {
+        let mut wire = definition_message(58, 276, b'A', b"GBX\x0a", &[118, 32, 16]);
+        let related_offset = 8 + 276 + 3 + 7 + 3 + 3 + 3;
+        wire[related_offset + 2] = 1;
+        let mut entry = Vec::with_capacity(32);
+        entry.extend_from_slice(&903_i32.to_le_bytes());
+        entry.extend_from_slice(b"REPO-AON            ");
+        entry.extend_from_slice(&0x0102_0304_0506_0708_u64.to_le_bytes());
+        wire.splice(related_offset + 3..related_offset + 3, entry);
+        wire
+    }
+
     fn futures_definition(action: u8, feed: &[u8]) -> Vec<u8> {
         definition_message(54, FUTURES_DEFINITION_BLOCK_LEN, action, feed, &[])
     }
@@ -1981,6 +2079,73 @@ mod tests {
         let mut truncated = spread_definition_with_leg();
         truncated.truncate(truncated.len() - 8);
         assert!(decode_cme_mdp_spread_definition_with_legs(
+            SbeMessage::decode(&truncated, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn repo_decoder_preserves_related_instrument_id_symbol_and_guid() {
+        let wire = repo_definition_with_related_instrument();
+        let decoded = decode_cme_mdp_repo_definition_with_related_instruments(
+            SbeMessage::decode(&wire, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(decoded.definition.decoded.definition.security_id, 42);
+        assert_eq!(decoded.related_instruments.len(), 1);
+        assert_eq!(
+            decoded.related_instruments.get(0),
+            Some(CmeMdpRepoRelatedInstrument {
+                security_id: 903,
+                symbol: b"REPO-AON            ",
+                instrument_guid: Some(0x0102_0304_0506_0708),
+            })
+        );
+        assert!(decoded.related_instruments.get(1).is_none());
+
+        let mut null_guid = repo_definition_with_related_instrument();
+        let related_offset = 8 + 276 + 3 + 7 + 3 + 3 + 3;
+        null_guid[related_offset + 3 + 24..related_offset + 3 + 32]
+            .copy_from_slice(&u64::MAX.to_le_bytes());
+        assert_eq!(
+            decode_cme_mdp_repo_definition_with_related_instruments(
+                SbeMessage::decode(&null_guid, CME_MDP_BYTE_ORDER).unwrap(),
+            )
+            .unwrap()
+            .related_instruments
+            .get(0)
+            .unwrap()
+            .instrument_guid,
+            None
+        );
+
+        let empty = definition_message(58, 276, b'A', b"GBX\x0a", &[118, 32, 16]);
+        assert!(decode_cme_mdp_repo_definition_with_related_instruments(
+            SbeMessage::decode(&empty, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap()
+        .related_instruments
+        .is_empty());
+    }
+
+    #[test]
+    fn repo_related_instrument_decoder_rejects_short_or_truncated_rows() {
+        let mut short_group = definition_message(58, 276, b'A', b"GBX\x0a", &[118, 32, 16]);
+        let related_offset = 8 + 276 + 3 + 7 + 3 + 3 + 3;
+        short_group[related_offset..related_offset + 2].copy_from_slice(&31_u16.to_le_bytes());
+        assert!(matches!(
+            decode_cme_mdp_repo_definition_with_related_instruments(
+                SbeMessage::decode(&short_group, CME_MDP_BYTE_ORDER).unwrap(),
+            ),
+            Err(CmeMdpInstrumentDefinitionDecodeError::GroupBlockTooShort {
+                declared: 31,
+                minimum: 32,
+            })
+        ));
+
+        let mut truncated = repo_definition_with_related_instrument();
+        truncated.truncate(truncated.len() - 8);
+        assert!(decode_cme_mdp_repo_definition_with_related_instruments(
             SbeMessage::decode(&truncated, CME_MDP_BYTE_ORDER).unwrap(),
         )
         .is_err());
