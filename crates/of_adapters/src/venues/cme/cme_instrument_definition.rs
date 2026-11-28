@@ -450,6 +450,59 @@ pub struct CmeMdpDecodedRepoDefinitionWithRelatedInstruments<'a> {
     pub related_instruments: CmeMdpRepoRelatedInstruments<'a>,
 }
 
+/// One tailor-made repo broken-date contract from the schema-13 group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpRepoBrokenDate {
+    /// External broken-date contract identifier from tag 39031.
+    pub guid: u64,
+    /// CME instrument identifier from tag 39027.
+    pub security_id: i32,
+    /// Start date from tag 6748 as days since the Unix epoch.
+    pub start_date_days: u16,
+    /// End date from tag 6741 as days since the Unix epoch.
+    pub end_date_days: u16,
+}
+
+/// Allocation-free view of a repo definition's broken-date rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpRepoBrokenDates<'a> {
+    entries: SbeRepeatingGroup<'a>,
+}
+
+impl CmeMdpRepoBrokenDates<'_> {
+    /// Returns the number of broken-date rows.
+    pub const fn len(self) -> usize {
+        self.entries.len()
+    }
+
+    /// Returns whether the repo has no broken-date rows.
+    pub const fn is_empty(self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Returns one broken-date row without allocating.
+    pub fn get(self, index: usize) -> Option<CmeMdpRepoBrokenDate> {
+        let bytes = self.entries.entries().nth(index)?.bytes();
+        Some(CmeMdpRepoBrokenDate {
+            guid: u64::from_le_bytes(bytes[0..8].try_into().ok()?),
+            security_id: i32::from_le_bytes(bytes[8..12].try_into().ok()?),
+            start_date_days: u16::from_le_bytes(bytes[12..14].try_into().ok()?),
+            end_date_days: u16::from_le_bytes(bytes[14..16].try_into().ok()?),
+        })
+    }
+}
+
+/// A repo definition with its related instruments and broken-date rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpDecodedRepoDefinitionWithRelationships<'a> {
+    /// Scalar definition, lifecycle action, and borrowed repo symbol.
+    pub definition: CmeMdpDecodedInstrumentDefinitionWithSymbol<'a>,
+    /// Borrowed related repo IDs, symbols, and optional GUIDs.
+    pub related_instruments: CmeMdpRepoRelatedInstruments<'a>,
+    /// Borrowed broken-date contract identifiers and date ranges.
+    pub broken_dates: CmeMdpRepoBrokenDates<'a>,
+}
+
 /// An option definition with its borrowed, typed underlying rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CmeMdpDecodedOptionDefinitionWithUnderlyings<'a> {
@@ -754,6 +807,44 @@ pub fn decode_cme_mdp_repo_definition_with_related_instruments(
     CmeMdpInstrumentDefinitionDecodeError,
 > {
     let definition = decode_cme_mdp_repo_definition_with_symbol(message)?;
+    let (related_instruments, _) = decode_repo_relationship_groups(message)?;
+    Ok(CmeMdpDecodedRepoDefinitionWithRelatedInstruments {
+        definition,
+        related_instruments: CmeMdpRepoRelatedInstruments {
+            entries: related_instruments,
+        },
+    })
+}
+
+/// Decodes template 58 and preserves related repo instruments and broken dates.
+///
+/// The underlying, related-instrument, and broken-date groups are all validated
+/// before either borrowed view is returned. Broken dates retain the wire date
+/// values as days since the Unix epoch.
+///
+/// # Errors
+/// Returns the same profile and definition errors as
+/// [`decode_cme_mdp_repo_definition`], including malformed trailing groups.
+pub fn decode_cme_mdp_repo_definition_with_relationships(
+    message: SbeMessage<'_>,
+) -> Result<CmeMdpDecodedRepoDefinitionWithRelationships<'_>, CmeMdpInstrumentDefinitionDecodeError>
+{
+    let definition = decode_cme_mdp_repo_definition_with_symbol(message)?;
+    let (related_instruments, broken_dates) = decode_repo_relationship_groups(message)?;
+    Ok(CmeMdpDecodedRepoDefinitionWithRelationships {
+        definition,
+        related_instruments: CmeMdpRepoRelatedInstruments {
+            entries: related_instruments,
+        },
+        broken_dates: CmeMdpRepoBrokenDates {
+            entries: broken_dates,
+        },
+    })
+}
+
+fn decode_repo_relationship_groups(
+    message: SbeMessage<'_>,
+) -> Result<(SbeRepeatingGroup<'_>, SbeRepeatingGroup<'_>), CmeMdpInstrumentDefinitionDecodeError> {
     let mut groups = ByteCursor::new(message.extension_body()?);
     skip_definition_group(&mut groups, 9)?; // NoEvents
     skip_definition_group(&mut groups, 4)?; // NoMDFeedTypes
@@ -761,18 +852,13 @@ pub fn decode_cme_mdp_repo_definition_with_related_instruments(
     skip_definition_group(&mut groups, 5)?; // NoLotTypeRules
     skip_definition_group(&mut groups, 118)?; // NoUnderlyings
     let related_instruments = decode_definition_group(&mut groups, 32)?;
-    skip_definition_group(&mut groups, 16)?; // NoBrokenDates
+    let broken_dates = decode_definition_group(&mut groups, 16)?;
     if !groups.is_empty() {
         return Err(CmeMdpInstrumentDefinitionDecodeError::TrailingBytes {
             remaining: groups.remaining(),
         });
     }
-    Ok(CmeMdpDecodedRepoDefinitionWithRelatedInstruments {
-        definition,
-        related_instruments: CmeMdpRepoRelatedInstruments {
-            entries: related_instruments,
-        },
-    })
+    Ok((related_instruments, broken_dates))
 }
 
 /// Decodes one exact schema-13 CME spread Security Definition.
@@ -1749,6 +1835,19 @@ mod tests {
         wire
     }
 
+    fn repo_definition_with_broken_date() -> Vec<u8> {
+        let mut wire = repo_definition_with_related_instrument();
+        let broken_dates_offset = 8 + 276 + 3 + 7 + 3 + 3 + 3 + 3 + 32;
+        wire[broken_dates_offset + 2] = 1;
+        let mut entry = Vec::with_capacity(16);
+        entry.extend_from_slice(&0x1112_1314_1516_1718_u64.to_le_bytes());
+        entry.extend_from_slice(&904_i32.to_le_bytes());
+        entry.extend_from_slice(&20_000_u16.to_le_bytes());
+        entry.extend_from_slice(&20_030_u16.to_le_bytes());
+        wire.splice(broken_dates_offset + 3..broken_dates_offset + 3, entry);
+        wire
+    }
+
     fn futures_definition(action: u8, feed: &[u8]) -> Vec<u8> {
         definition_message(54, FUTURES_DEFINITION_BLOCK_LEN, action, feed, &[])
     }
@@ -2146,6 +2245,59 @@ mod tests {
         let mut truncated = repo_definition_with_related_instrument();
         truncated.truncate(truncated.len() - 8);
         assert!(decode_cme_mdp_repo_definition_with_related_instruments(
+            SbeMessage::decode(&truncated, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn repo_definition_relationship_decoder_preserves_broken_dates() {
+        let wire = repo_definition_with_broken_date();
+        let decoded = decode_cme_mdp_repo_definition_with_relationships(
+            SbeMessage::decode(&wire, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(decoded.related_instruments.len(), 1);
+        assert_eq!(decoded.broken_dates.len(), 1);
+        assert_eq!(
+            decoded.broken_dates.get(0),
+            Some(CmeMdpRepoBrokenDate {
+                guid: 0x1112_1314_1516_1718,
+                security_id: 904,
+                start_date_days: 20_000,
+                end_date_days: 20_030,
+            })
+        );
+        assert!(decoded.broken_dates.get(1).is_none());
+
+        let empty = definition_message(58, 276, b'A', b"GBX\x0a", &[118, 32, 16]);
+        assert!(decode_cme_mdp_repo_definition_with_relationships(
+            SbeMessage::decode(&empty, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap()
+        .broken_dates
+        .is_empty());
+    }
+
+    #[test]
+    fn repo_broken_date_decoder_rejects_short_or_truncated_rows() {
+        let mut short_group = definition_message(58, 276, b'A', b"GBX\x0a", &[118, 32, 16]);
+        let broken_dates_offset = 8 + 276 + 3 + 7 + 3 + 3 + 3 + 3;
+        short_group[broken_dates_offset..broken_dates_offset + 2]
+            .copy_from_slice(&15_u16.to_le_bytes());
+        assert!(matches!(
+            decode_cme_mdp_repo_definition_with_relationships(
+                SbeMessage::decode(&short_group, CME_MDP_BYTE_ORDER).unwrap(),
+            ),
+            Err(CmeMdpInstrumentDefinitionDecodeError::GroupBlockTooShort {
+                declared: 15,
+                minimum: 16,
+            })
+        ));
+
+        let mut truncated = repo_definition_with_broken_date();
+        truncated.truncate(truncated.len() - 4);
+        assert!(decode_cme_mdp_repo_definition_with_relationships(
             SbeMessage::decode(&truncated, CME_MDP_BYTE_ORDER).unwrap(),
         )
         .is_err());
