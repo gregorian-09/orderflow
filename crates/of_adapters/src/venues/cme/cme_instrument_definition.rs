@@ -88,6 +88,25 @@ pub struct CmeMdpDecodedInstrumentDefinitionWithSymbol<'a> {
     pub symbol: &'a [u8],
 }
 
+/// Exact fixed-point price metadata retained by a schema-13 CME definition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpInstrumentPriceMetadata {
+    /// Tag 969 `MinPriceIncrement` mantissa at the schema's fixed exponent -9.
+    /// `None` represents the schema null sentinel used by optional templates.
+    pub min_price_increment_mantissa: Option<i64>,
+    /// Tag 9787 `DisplayFactor` mantissa at the schema's fixed exponent -9.
+    pub display_factor_mantissa: i64,
+}
+
+/// A decoded definition with its borrowed symbol and exact price metadata.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpDecodedInstrumentDefinitionWithPriceMetadata<'a> {
+    /// Common scalar definition, action, and borrowed symbol.
+    pub definition: CmeMdpDecodedInstrumentDefinitionWithSymbol<'a>,
+    /// Price conversion metadata from the template-specific root offsets.
+    pub price: CmeMdpInstrumentPriceMetadata,
+}
+
 /// One borrowed FX trading-session row from a schema-13 template-63 definition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CmeMdpFxTradingSession<'a> {
@@ -470,6 +489,74 @@ pub fn decode_cme_mdp_fx_definition_with_sessions(
             entries: trading_sessions,
         },
     })
+}
+
+/// Decodes a supported schema-13 definition and retains its fixed-point price metadata.
+///
+/// This dispatcher accepts futures 54, options 55, spreads 56, fixed-income
+/// 57, repo 58, and FX 63. Tag 969 `MinPriceIncrement` and tag 9787
+/// `DisplayFactor` are returned as their exact wire mantissas; both use the
+/// schema's fixed exponent -9. Optional min-price-increment nulls remain `None`.
+///
+/// # Errors
+/// Returns the selected template decoder's errors, rejects unsupported
+/// templates, and rejects malformed SBE fields or repeating groups.
+pub fn decode_cme_mdp_instrument_definition_with_price_metadata(
+    message: SbeMessage<'_>,
+) -> Result<
+    CmeMdpDecodedInstrumentDefinitionWithPriceMetadata<'_>,
+    CmeMdpInstrumentDefinitionDecodeError,
+> {
+    let template_id = message.header().template_id();
+    let definition = match template_id {
+        CME_MDP_FUTURES_DEFINITION_TEMPLATE_ID => {
+            decode_cme_mdp_futures_definition_with_symbol(message)?
+        }
+        CME_MDP_OPTION_DEFINITION_TEMPLATE_ID => {
+            decode_cme_mdp_option_definition_with_symbol(message)?
+        }
+        CME_MDP_SPREAD_DEFINITION_TEMPLATE_ID => {
+            decode_cme_mdp_spread_definition_with_symbol(message)?
+        }
+        CME_MDP_FIXED_INCOME_DEFINITION_TEMPLATE_ID => {
+            decode_cme_mdp_fixed_income_definition_with_symbol(message)?
+        }
+        CME_MDP_REPO_DEFINITION_TEMPLATE_ID => decode_cme_mdp_repo_definition_with_symbol(message)?,
+        CME_MDP_FX_DEFINITION_TEMPLATE_ID => decode_cme_mdp_fx_definition_with_symbol(message)?,
+        _ => return Err(CmeMdpInstrumentDefinitionDecodeError::WrongProfile),
+    };
+    let (increment_offset, display_factor_offset, increment_optional) = match template_id {
+        CME_MDP_FUTURES_DEFINITION_TEMPLATE_ID => (91, 99, false),
+        CME_MDP_OPTION_DEFINITION_TEMPLATE_ID => (111, 127, true),
+        CME_MDP_SPREAD_DEFINITION_TEMPLATE_ID => (94, 102, true),
+        CME_MDP_FIXED_INCOME_DEFINITION_TEMPLATE_ID => (86, 94, true),
+        CME_MDP_REPO_DEFINITION_TEMPLATE_ID => (86, 94, false),
+        CME_MDP_FX_DEFINITION_TEMPLATE_ID => (89, 97, false),
+        _ => return Err(CmeMdpInstrumentDefinitionDecodeError::WrongProfile),
+    };
+    let root = message.fixed_body()?;
+    let increment = read_definition_i64(root, increment_offset)?;
+    let min_price_increment_mantissa = if increment_optional && increment == i64::MAX {
+        None
+    } else {
+        Some(increment)
+    };
+    let display_factor_mantissa = read_definition_i64(root, display_factor_offset)?;
+    Ok(CmeMdpDecodedInstrumentDefinitionWithPriceMetadata {
+        definition,
+        price: CmeMdpInstrumentPriceMetadata {
+            min_price_increment_mantissa,
+            display_factor_mantissa,
+        },
+    })
+}
+
+fn read_definition_i64(
+    root: &[u8],
+    offset: usize,
+) -> Result<i64, CmeMdpInstrumentDefinitionDecodeError> {
+    let mut field = ByteCursor::new(&root[offset..]);
+    Ok(field.read_i64(CME_MDP_BYTE_ORDER)?)
 }
 
 fn decode_definition_with_symbol<'a>(
@@ -1067,6 +1154,86 @@ mod tests {
                 action: CmeMdpInstrumentDefinitionAction::Initial,
                 definition: CmeMdpInstrumentDefinition::new(42, 7, 2, 10, 1234, 17).unwrap(),
             })
+        );
+    }
+
+    #[test]
+    fn price_metadata_uses_the_template_specific_v13_root_offsets() {
+        let mut cases = [
+            (
+                definition_message(54, 224, b'A', b"GBX\x0a", &[]),
+                91,
+                99,
+                false,
+            ),
+            (
+                definition_message(55, 221, b'A', b"GBX\x0a", &[24, 24]),
+                111,
+                127,
+                true,
+            ),
+            (
+                definition_message(56, 255, b'A', b"GBX\x0a", &[18]),
+                94,
+                102,
+                true,
+            ),
+            (
+                definition_message(57, 338, b'A', b"GBX\x0a", &[]),
+                86,
+                94,
+                true,
+            ),
+            (
+                definition_message(58, 276, b'A', b"GBX\x0a", &[118, 32, 16]),
+                86,
+                94,
+                false,
+            ),
+            (
+                definition_message(63, 337, b'A', b"GBX\x0a", &[18]),
+                89,
+                97,
+                false,
+            ),
+        ];
+        for (index, (wire, increment_offset, factor_offset, optional)) in
+            cases.iter_mut().enumerate()
+        {
+            if wire[2..4] == 63_u16.to_le_bytes() {
+                let lot_rules_offset = 8 + 337 + 3 + 7 + 3;
+                wire[lot_rules_offset] = 9;
+            }
+            let root = &mut wire[8..];
+            let increment = 123_456_000_i64 + index as i64;
+            let factor = 1_000_000_000_i64 + index as i64;
+            root[*increment_offset..*increment_offset + 8]
+                .copy_from_slice(&increment.to_le_bytes());
+            root[*factor_offset..*factor_offset + 8].copy_from_slice(&factor.to_le_bytes());
+            let decoded = decode_cme_mdp_instrument_definition_with_price_metadata(
+                SbeMessage::decode(wire, CME_MDP_BYTE_ORDER).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(
+                decoded.price.min_price_increment_mantissa,
+                Some(increment),
+                "template {}",
+                wire[2]
+            );
+            assert_eq!(decoded.price.display_factor_mantissa, factor);
+            assert_eq!(*optional, matches!(wire[2], 55..=57));
+        }
+
+        let mut optional_null = definition_message(55, 221, b'A', b"GBX\x0a", &[24, 24]);
+        optional_null[8 + 111..8 + 119].copy_from_slice(&i64::MAX.to_le_bytes());
+        assert_eq!(
+            decode_cme_mdp_instrument_definition_with_price_metadata(
+                SbeMessage::decode(&optional_null, CME_MDP_BYTE_ORDER).unwrap(),
+            )
+            .unwrap()
+            .price
+            .min_price_increment_mantissa,
+            None
         );
     }
 
