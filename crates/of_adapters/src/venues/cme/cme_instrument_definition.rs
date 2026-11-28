@@ -27,6 +27,8 @@ pub const CME_MDP_SPREAD_DEFINITION_TEMPLATE_ID: u16 = 56;
 pub const CME_MDP_FIXED_INCOME_DEFINITION_TEMPLATE_ID: u16 = 57;
 /// CME repo Security Definition template in schema version 13.
 pub const CME_MDP_REPO_DEFINITION_TEMPLATE_ID: u16 = 58;
+/// CME FX Security Definition template in schema version 13.
+pub const CME_MDP_FX_DEFINITION_TEMPLATE_ID: u16 = 63;
 
 const FUTURES_DEFINITION_BLOCK_LEN: usize = 224;
 const MAX_DEFINITION_GROUP_ENTRIES: usize = 4096;
@@ -211,6 +213,7 @@ pub fn decode_cme_mdp_futures_definition_with_symbol(
         message,
         CME_MDP_FUTURES_DEFINITION_TEMPLATE_ID,
         FUTURES_DEFINITION_BLOCK_LEN,
+        5,
         &[],
     )
 }
@@ -245,6 +248,7 @@ pub fn decode_cme_mdp_option_definition_with_symbol(
         message,
         CME_MDP_OPTION_DEFINITION_TEMPLATE_ID,
         221,
+        5,
         &[24, 24],
     )
 }
@@ -274,7 +278,13 @@ pub fn decode_cme_mdp_spread_definition_with_symbol(
     message: SbeMessage<'_>,
 ) -> Result<CmeMdpDecodedInstrumentDefinitionWithSymbol<'_>, CmeMdpInstrumentDefinitionDecodeError>
 {
-    decode_definition_with_symbol(message, CME_MDP_SPREAD_DEFINITION_TEMPLATE_ID, 255, &[18])
+    decode_definition_with_symbol(
+        message,
+        CME_MDP_SPREAD_DEFINITION_TEMPLATE_ID,
+        255,
+        5,
+        &[18],
+    )
 }
 
 /// Decodes one exact schema-13 CME fixed-income Security Definition.
@@ -306,6 +316,7 @@ pub fn decode_cme_mdp_fixed_income_definition_with_symbol(
         message,
         CME_MDP_FIXED_INCOME_DEFINITION_TEMPLATE_ID,
         338,
+        5,
         &[],
     )
 }
@@ -339,14 +350,44 @@ pub fn decode_cme_mdp_repo_definition_with_symbol(
         message,
         CME_MDP_REPO_DEFINITION_TEMPLATE_ID,
         276,
+        5,
         &[118, 32, 16],
     )
+}
+
+/// Decodes one exact schema-13 CME FX Security Definition (template 63).
+///
+/// The scalar runtime fields and borrowed symbol follow the existing
+/// `CmeMdpInstrumentDefinition` contract. The trading-session group is
+/// bounds-checked but the session schedule is not retained by that scalar
+/// contract.
+///
+/// # Errors
+/// Rejects a different schema/template, truncated or oversized groups,
+/// unsupported actions, absent GBX depth, and invalid runtime fields.
+pub fn decode_cme_mdp_fx_definition(
+    message: SbeMessage<'_>,
+) -> Result<CmeMdpDecodedInstrumentDefinition, CmeMdpInstrumentDefinitionDecodeError> {
+    decode_cme_mdp_fx_definition_with_symbol(message).map(|decoded| decoded.decoded)
+}
+
+/// Decodes template 63 and preserves its tag 55 symbol as a borrowed slice.
+///
+/// # Errors
+/// Returns the same profile, structure, action, depth, or field errors as
+/// [`decode_cme_mdp_fx_definition`].
+pub fn decode_cme_mdp_fx_definition_with_symbol(
+    message: SbeMessage<'_>,
+) -> Result<CmeMdpDecodedInstrumentDefinitionWithSymbol<'_>, CmeMdpInstrumentDefinitionDecodeError>
+{
+    decode_definition_with_symbol(message, CME_MDP_FX_DEFINITION_TEMPLATE_ID, 337, 9, &[18])
 }
 
 fn decode_definition_with_symbol<'a>(
     message: SbeMessage<'a>,
     template_id: u16,
     root_block_length: usize,
+    lot_rules_block_length: usize,
     trailing_groups: &[usize],
 ) -> Result<CmeMdpDecodedInstrumentDefinitionWithSymbol<'a>, CmeMdpInstrumentDefinitionDecodeError>
 {
@@ -397,7 +438,7 @@ fn decode_definition_with_symbol<'a>(
     }
     let market_depth = gbx_depth.ok_or(CmeMdpInstrumentDefinitionDecodeError::MissingGbxDepth)?;
     skip_definition_group(&mut groups, 4)?; // NoInstAttrib
-    skip_definition_group(&mut groups, 5)?; // NoLotTypeRules
+    skip_definition_group(&mut groups, lot_rules_block_length)?; // NoLotTypeRules
     for minimum_block_length in trailing_groups {
         skip_definition_group(&mut groups, *minimum_block_length)?;
     }
@@ -1024,6 +1065,29 @@ mod tests {
         let repo = definition_message(58, 276, b'A', b"GBX\x0c", &[118, 32]);
         assert!(matches!(
             decode_cme_mdp_repo_definition(SbeMessage::decode(&repo, CME_MDP_BYTE_ORDER).unwrap()),
+            Err(CmeMdpInstrumentDefinitionDecodeError::Sbe(_))
+        ));
+    }
+
+    #[test]
+    fn decodes_fx_template_and_bounds_its_trading_sessions() {
+        let mut fx_wire = definition_message(63, 337, b'A', b"GBX\x0a", &[18]);
+        let lot_type_rules_block_length = 8 + 337 + 3 + 7 + 3;
+        fx_wire[lot_type_rules_block_length] = 9;
+        let decoded = decode_cme_mdp_fx_definition_with_symbol(
+            SbeMessage::decode(&fx_wire, CME_MDP_BYTE_ORDER).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(decoded.symbol, &fx_wire[8 + 35..8 + 55]);
+        assert_eq!(decoded.decoded.definition.appl_id, 7);
+
+        let mut malformed = definition_message(63, 337, b'A', b"GBX\x0a", &[18]);
+        malformed[lot_type_rules_block_length] = 9;
+        malformed.truncate(malformed.len() - 3);
+        assert!(matches!(
+            decode_cme_mdp_fx_definition(
+                SbeMessage::decode(&malformed, CME_MDP_BYTE_ORDER).unwrap()
+            ),
             Err(CmeMdpInstrumentDefinitionDecodeError::Sbe(_))
         ));
     }
