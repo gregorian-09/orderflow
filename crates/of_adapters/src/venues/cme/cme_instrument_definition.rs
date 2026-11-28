@@ -98,6 +98,143 @@ pub struct CmeMdpInstrumentPriceMetadata {
     pub display_factor_mantissa: i64,
 }
 
+/// Decimal output scale for non-fractional CME Globex prices.
+///
+/// Construct this only after the selected instrument profile establishes that
+/// the product uses decimal display with `DisplayFactor`. CME fractional-price
+/// products and variable-tick-table instruments need additional profile data
+/// and are outside this conversion boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CmeMdpDecimalPriceScale {
+    decimal_places: u8,
+}
+
+impl CmeMdpDecimalPriceScale {
+    /// Creates an exact decimal output scale with at most 18 decimal places.
+    ///
+    /// # Errors
+    /// Returns [`CmeMdpPriceNormalizationError::InvalidScale`] when the
+    /// requested scale exceeds 18 decimal places.
+    pub const fn new(decimal_places: u8) -> Result<Self, CmeMdpPriceNormalizationError> {
+        if decimal_places > 18 {
+            return Err(CmeMdpPriceNormalizationError::InvalidScale { decimal_places });
+        }
+        Ok(Self { decimal_places })
+    }
+
+    /// Returns the number of fractional decimal places in the integer output.
+    pub const fn decimal_places(self) -> u8 {
+        self.decimal_places
+    }
+
+    /// Applies CME's display factor to one Decimal9 Globex price mantissa.
+    ///
+    /// Both inputs use the schema-13 Decimal9 exponent of -9. The returned
+    /// integer is scaled by `10^decimal_places`. The conversion rejects
+    /// precision loss and overflow instead of rounding.
+    ///
+    /// # Errors
+    /// Returns an error for a non-positive display factor, an unrepresentable
+    /// result at this scale, or an output outside the `i64` range.
+    pub fn normalize_globex_price(
+        self,
+        price_mantissa: i64,
+        display_factor_mantissa: i64,
+    ) -> Result<i64, CmeMdpPriceNormalizationError> {
+        normalize_cme_decimal9(
+            price_mantissa,
+            display_factor_mantissa,
+            self.decimal_places,
+            false,
+        )
+    }
+
+    /// Applies CME's display factor to an optional Decimal9 Globex tick.
+    ///
+    /// A `None` tick is preserved because some definitions do not carry a
+    /// fixed minimum increment. No tick value is inferred in that case.
+    ///
+    /// # Errors
+    /// Returns an error for a non-positive display factor or tick, precision
+    /// loss, or an output outside the `i64` range.
+    pub fn normalize_globex_tick(
+        self,
+        tick_mantissa: Option<i64>,
+        display_factor_mantissa: i64,
+    ) -> Result<Option<i64>, CmeMdpPriceNormalizationError> {
+        let Some(tick_mantissa) = tick_mantissa else {
+            return Ok(None);
+        };
+        if tick_mantissa <= 0 {
+            return Err(CmeMdpPriceNormalizationError::InvalidTick);
+        }
+        normalize_cme_decimal9(
+            tick_mantissa,
+            display_factor_mantissa,
+            self.decimal_places,
+            true,
+        )
+        .map(Some)
+    }
+}
+
+/// Failure while converting a Decimal9 CME price to an integer decimal scale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CmeMdpPriceNormalizationError {
+    /// The requested output scale exceeds 18 decimal places.
+    InvalidScale {
+        /// Requested number of fractional decimal places.
+        decimal_places: u8,
+    },
+    /// CME `DisplayFactor` must be a positive Decimal9 value.
+    InvalidDisplayFactor,
+    /// A minimum price increment must be positive when present.
+    InvalidTick,
+    /// The exact result cannot be represented at the requested output scale.
+    PrecisionLoss,
+    /// The exact result is outside the `i64` range.
+    Overflow,
+}
+
+impl fmt::Display for CmeMdpPriceNormalizationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidScale { decimal_places } => write!(
+                f,
+                "CME decimal price scale {decimal_places} exceeds 18 places"
+            ),
+            Self::InvalidDisplayFactor => write!(f, "CME display factor must be positive"),
+            Self::InvalidTick => write!(f, "CME minimum price increment must be positive"),
+            Self::PrecisionLoss => write!(f, "CME price cannot be represented at this scale"),
+            Self::Overflow => write!(f, "normalized CME price exceeds i64"),
+        }
+    }
+}
+
+impl Error for CmeMdpPriceNormalizationError {}
+
+fn normalize_cme_decimal9(
+    value_mantissa: i64,
+    display_factor_mantissa: i64,
+    decimal_places: u8,
+    positive_value: bool,
+) -> Result<i64, CmeMdpPriceNormalizationError> {
+    if display_factor_mantissa <= 0 {
+        return Err(CmeMdpPriceNormalizationError::InvalidDisplayFactor);
+    }
+    if positive_value && value_mantissa <= 0 {
+        return Err(CmeMdpPriceNormalizationError::InvalidTick);
+    }
+
+    let denominator = 10_i128.pow(u32::from(18 - decimal_places));
+    let product = i128::from(value_mantissa) * i128::from(display_factor_mantissa);
+    if product % denominator != 0 {
+        return Err(CmeMdpPriceNormalizationError::PrecisionLoss);
+    }
+    i64::try_from(product / denominator).map_err(|_| CmeMdpPriceNormalizationError::Overflow)
+}
+
 /// A decoded definition with its borrowed symbol and exact price metadata.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CmeMdpDecodedInstrumentDefinitionWithPriceMetadata<'a> {
@@ -1080,6 +1217,66 @@ impl<const CAPACITY: usize> CmeMdpInstrumentDefinitionTable<CAPACITY> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decimal_price_scale_applies_display_factor_without_rounding() {
+        let cents = CmeMdpDecimalPriceScale::new(2).unwrap();
+        assert_eq!(
+            cents.normalize_globex_price(113_700 * 1_000_000_000, 10_000_000),
+            Ok(113_700)
+        );
+        assert_eq!(
+            cents.normalize_globex_tick(Some(25 * 1_000_000_000), 10_000_000),
+            Ok(Some(25))
+        );
+
+        let mills = CmeMdpDecimalPriceScale::new(3).unwrap();
+        assert_eq!(
+            mills.normalize_globex_price(9_886_500_000_000, 10_000_000),
+            Ok(98_865)
+        );
+        assert_eq!(
+            mills.normalize_globex_tick(Some(500_000_000), 10_000_000),
+            Ok(Some(5))
+        );
+    }
+
+    #[test]
+    fn decimal_price_scale_preserves_negative_prices_and_optional_ticks() {
+        let integer = CmeMdpDecimalPriceScale::new(0).unwrap();
+        assert_eq!(
+            integer.normalize_globex_price(-25_000_000_000, 1_000_000_000),
+            Ok(-25)
+        );
+        assert_eq!(integer.normalize_globex_tick(None, 1_000_000_000), Ok(None));
+    }
+
+    #[test]
+    fn decimal_price_scale_rejects_unsupported_or_inexact_values() {
+        assert_eq!(
+            CmeMdpDecimalPriceScale::new(19),
+            Err(CmeMdpPriceNormalizationError::InvalidScale { decimal_places: 19 })
+        );
+        let integer = CmeMdpDecimalPriceScale::new(0).unwrap();
+        assert_eq!(
+            integer.normalize_globex_price(1, 1_000_000_000),
+            Err(CmeMdpPriceNormalizationError::PrecisionLoss)
+        );
+        assert_eq!(
+            CmeMdpDecimalPriceScale::new(18)
+                .unwrap()
+                .normalize_globex_price(i64::MAX, i64::MAX),
+            Err(CmeMdpPriceNormalizationError::Overflow)
+        );
+        assert_eq!(
+            integer.normalize_globex_price(1, 0),
+            Err(CmeMdpPriceNormalizationError::InvalidDisplayFactor)
+        );
+        assert_eq!(
+            integer.normalize_globex_tick(Some(0), 1_000_000_000),
+            Err(CmeMdpPriceNormalizationError::InvalidTick)
+        );
+    }
 
     fn definition(security_id: i32, update_time_ns: u64) -> CmeMdpInstrumentDefinition {
         CmeMdpInstrumentDefinition::new(security_id, 7, 2, 10, update_time_ns, 17).unwrap()

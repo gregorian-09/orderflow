@@ -1494,6 +1494,40 @@ The table provides the reusable, bounded state primitive that lets those
 profiles make the book configuration explicit without adding a hash map or
 allocation to the feed path.
 
+### Exact Decimal9 display-price conversion
+
+The schema-13 definition decoder exposes the tag 969 minimum increment and
+tag 9787 display factor as exact Decimal9 mantissas. For instruments whose
+profile establishes non-fractional decimal display, use
+`CmeMdpDecimalPriceScale` to apply the display factor into the integer scale
+used by `BookUpdate`. It checks the full integer arithmetic, preserves negative
+prices, rejects precision loss instead of rounding, and preserves a missing
+minimum increment as `None`.
+
+```rust
+use of_adapters::CmeMdpDecimalPriceScale;
+
+let cents = CmeMdpDecimalPriceScale::new(2)?;
+let display_price = cents.normalize_globex_price(
+    113_700_000_000_000, // Globex price 113700 at exponent -9
+    10_000_000,           // DisplayFactor 0.01 at exponent -9
+)?;
+assert_eq!(display_price, 113_700); // 1137.00 in cents
+assert_eq!(
+    cents.normalize_globex_tick(Some(25_000_000_000), 10_000_000)?,
+    Some(25)
+);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+This helper deliberately does not decide which products may use the decimal
+display factor. CME documents that fractional products require tags 37702,
+37703 and 9800 and must not use tag 9787; suggested display formatting is also
+unavailable for variable-tick-table instruments. The caller must establish
+eligibility from the selected profile before choosing this scale. Option
+strike prices can also require the underlying future's display factor, which
+this helper does not infer. See [CME Globex pricing guidance](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457225869/MDP+3.0+-+CME+Globex+Pricing).
+
 ## CME Market by Price state
 
 CME aggregate Market by Price (MBP) represents each instrument as a bounded
