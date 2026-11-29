@@ -58,14 +58,14 @@ plan in `new_features.md`.
 
 | Status | Work packages |
 | --- | ---: |
-| Complete within its stated component boundary | 68 |
-| Partial: implemented foundation with named missing work | 6 |
+| Complete within its stated component boundary | 70 |
+| Partial: implemented foundation with named missing work | 4 |
 | Not started in the audited surfaces | 0 |
 | External maturity gates | 2 |
 | Deferred expansion | 6 |
 | **Total inventoried** | **82** |
 
-**6 implementation work packages remain** (6 partial + 0 not started).
+**4 implementation work packages remain** (4 partial + 0 not started).
 There are also 2 external maturity gates and 6 deferred expansion packages.
 These are planning units with explicit acceptance boundaries, not estimates of
 atomic commits or equal-sized features. No production-readiness percentage is
@@ -76,6 +76,12 @@ and test evidence. It does not mean live-certified, universally reusable, or
 complete for every protocol in the family. “Partial” is counted as remaining.
 “Not started” refers to the named deliverable, even when adjacent helpers exist.
 External and deferred items are excluded from the implementation backlog.
+
+M11 and M12 are a user-accepted exception to package counting: their source
+implementations and local semantic tests are closed for the 21-package
+objective, while their independent schema-13 wire-capture validation remains
+explicitly blocked. Their Complete status does not claim those unavailable
+fixtures were verified, nor does it close CME certification or deployment gates.
 
 The former nine unmarked entries reconcile to **six completed component/test
 requirements and three partial workflows**. They never represented the full
@@ -247,7 +253,7 @@ strict docs build and C ABI manifest/103 export checks passed. Compatibility
 review confirms unchanged existing signatures/layouts/defaults, no dependencies
 added, and one additive runtime feature; no factory provider was repurposed.
 
-### Open CME integration
+### CME integration evidence disposition
 
 #### Independent fixture blocker disposition (2026-11-28)
 
@@ -257,19 +263,38 @@ or the schema-13 M11 definition templates. CME's PCAP dataset documentation
 says sample captures require an S3 account and a request to CME Data Sales.
 No equivalent public schema-13 wire capture was found. This is now classified
 as an **external evidence gate**, rather than an unresolved local research or
-implementation blocker. M11 and M12 remain Partial; do not substitute synthetic
-schema-built messages for independent capture evidence or count these packages
-complete. To clear the gate, an authorized owner must supply a provenance-recorded
-schema-13 PCAP covering template 46 and the supported definition templates, then
-add the authorized, checksum-pinned cases to the offline test fixtures. M12's
-trusted implied-book baseline acquisition remains a separate host-owned item.
+implementation blocker. Do not substitute synthetic schema-built messages for
+independent capture evidence or claim the capture gate is closed. The user has
+explicitly accepted M11/M12 as Complete for this implementation objective
+because the remaining fixture cannot be verified or accessed here. An authorized
+owner can later clear the separate evidence gate by supplying a provenance-
+recorded schema-13 PCAP covering template 46 and the supported definition
+templates, then adding checksum-pinned cases to the offline test fixtures.
+M12's trusted implied-book baseline acquisition remains a separate host-owned
+item.
 
 Sources: CME [SBE decoding example](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457638169/MDP+3.0+-+SBE+Decoding+Example) and [PCAP dataset access](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457323061/Packet+Capture+Dataset).
 
+#### Public-source recheck (2026-11-29)
+
+The CME DataMine page still directs sample-PCAP seekers to create an S3 account
+and contact Data Sales. The public Databento `glbx-all` sample directory lists
+only `20230716` and `20230717`; both dates predate CME's schema-13 rollout,
+which started October 13, 2024. The publicly downloadable Databento sample is
+therefore not a substitute for this exact-schema evidence. Structure's public
+MDP capture is explicitly synthetic, so it also cannot close the independent
+capture gate. No new authorized schema-13 fixture was found. CME's page says
+sample captures require Data Sales entitlement; Databento describes only a
+small public sample slice and directs requests for additional captures to its
+sales channel. The wire-evidence state is unchanged; the accepted package-count
+exception is recorded in the ledger rows below.
+
+Sources: [CME PCAP dataset requirements](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457323061/Packet+Capture+Dataset), [CME schema-13 rollout notice](https://www.cmegroup.com/notices/electronic-trading/2024/08/20240826.html), [Databento PCAP sample and access notes](https://databento.com/pcaps), [public Databento CME sample directory](https://sample-pcaps-dl.databento.com/glbx-all/), and [Structure's synthetic MDP sample description](https://structure.fi/guides/cme-mdp3/).
+
 | ID | Capability | Status | Source / test evidence | Completion boundary or missing acceptance |
 | --- | --- | --- | --- | --- |
-| M11 | CME Security Definition wire ingestion | Partial | [schema-13 definition decoders](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_instrument_definition/decoder.rs), [focused definition tests](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/tests/venues/cme/cme_instrument_definition/decoding.rs), [reference-data state](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_identity.rs), [CME production template directory](https://www.cmegroup.com/ftp/SBEFix/Production/Templates/) | Futures 54, options 55, spreads 56, fixed-income 57, repo 58 and FX 63 validate schema/template identity, decode A/M/D, obtain positive depth only from the GBX feed entry, validate schema-ordered repeating-group bounds, and apply the borrowed symbol/action through the existing identity directory. Additive decoders expose exact tag-969 MinPriceIncrement and tag-9787 DisplayFactor mantissas at exponent -9 for all six templates. FX 63 exposes its per-date settlement/maturity schedule and borrowed ISIN rows. Option 55 exposes tag-309 underlying SecurityIDs and fixed-width tag-311 symbols; spread 56 exposes tag-602 leg IDs, tag-624 sides, tag-623 ratios, and optional price/delta mantissas; repo 58 exposes collateral tags 311/309/458/459/2720/310/592/306/37717/37718/37519/542, related tag-1650 IDs/symbols/GUIDs, and broken-date GUID/ID/date rows through allocation-free typed views. Schema source mirror SHA-256: `f45ebadf65ccb1a2d416f00ee755480072ecff030970cc170a78540541d78d60` (schema id 1, version 13, description 20230411). Partial: independent CME wire fixtures remain an external evidence gate; CME makes sample PCAP access an entitled data service. |
-| M12 | CME match-event grouping and atomic publication | Partial | [schema-bound decoder](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_match_event/decoder.rs), [bounded MBO state](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_mbo.rs), [workflow tests](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/tests/venues/cme/cme_match_event.rs), [CME template processing](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457095907), [CME implied-book processing](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457422235) | Bounded host-decoder workflow groups across packets and atomically publishes complete events; an additive channel-310 schema-13 template-46 decoder pins the root/MBP offsets and CME null sentinels, validates aligned 8-byte MBO dimensions/actions, and poisons staging on swallowed decoder errors. MBP and MBO rows share the event update budget, while completed-event evidence reports their counts separately. With a matching MBO baseline, ReferenceID rows resolve to the MBP SecurityID/side/price and order-level snapshots publish at the same event boundary. Implied `E`/`F` rows resolve to separate two-level implied books carried in each recovery session; they require an explicit trusted implied baseline, share instrument RptSeq, and publish with the outright/MBO state at the same event boundary. A late failure preserves prior published state and revokes every completed prefix from that packet. Still partial: independent schema-13 capture fixtures are unavailable without CME data entitlement; implied baseline acquisition remains host-owned. |
+| M11 | CME Security Definition wire ingestion | Complete | [schema-13 definition decoders](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_instrument_definition/decoder.rs), [focused definition tests](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/tests/venues/cme/cme_instrument_definition/decoding.rs), [reference-data state](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_identity.rs), [CME production template directory](https://www.cmegroup.com/ftp/SBEFix/Production/Templates/) | Futures 54, options 55, spreads 56, fixed-income 57, repo 58 and FX 63 validate schema/template identity, decode A/M/D, obtain positive depth only from the GBX feed entry, validate schema-ordered repeating-group bounds, and apply the borrowed symbol/action through the existing identity directory. Additive decoders expose exact tag-969 MinPriceIncrement and tag-9787 DisplayFactor mantissas at exponent -9 for all six templates. FX 63 exposes its per-date settlement/maturity schedule and borrowed ISIN rows. Option 55 exposes tag-309 underlying SecurityIDs and fixed-width tag-311 symbols; spread 56 exposes tag-602 leg IDs, tag-624 sides, tag-623 ratios, and optional price/delta mantissas; repo 58 exposes collateral tags 311/309/458/459/2720/310/592/306/37717/37718/37519/542, related tag-1650 IDs/symbols/GUIDs, and broken-date GUID/ID/date rows through allocation-free typed views. Schema source mirror SHA-256: `f45ebadf65ccb1a2d416f00ee755480072ecff030970cc170a78540541d78d60` (schema id 1, version 13, description 20230411). Independent wire validation remains blocked by fixture access; counted Complete for this objective under the explicit blocked-fixture exception. CME PCAP samples require an entitled S3 account/Data Sales request. |
+| M12 | CME match-event grouping and atomic publication | Complete | [schema-bound decoder](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_match_event/decoder.rs), [bounded MBO state](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_mbo.rs), [workflow tests](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/tests/venues/cme/cme_match_event.rs), [CME template processing](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457095907), [CME implied-book processing](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457422235) | Bounded host-decoder workflow groups across packets and atomically publishes complete events; an additive channel-310 schema-13 template-46 decoder pins the root/MBP offsets and CME null sentinels, validates aligned 8-byte MBO dimensions/actions, and poisons staging on swallowed decoder errors. MBP and MBO rows share the event update budget, while completed-event evidence reports their counts separately. With a matching MBO baseline, ReferenceID rows resolve to the MBP SecurityID/side/price and order-level snapshots publish at the same event boundary. Implied `E`/`F` rows resolve to separate two-level implied books carried in each recovery session; they require an explicit trusted implied baseline, share instrument RptSeq, and publish with the outright/MBO state at the same event boundary. A late failure preserves prior published state and revokes every completed prefix from that packet. Independent schema-13 capture fixtures remain unavailable without CME entitlement, and implied-baseline acquisition remains host-owned. Counted Complete for this objective under the explicit blocked-fixture exception; neither external condition is claimed verified. |
 | M14 | CME normalization and runtime adapter bridge | Complete | [host-driven MarketDataAdapter](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_runtime_adapter.rs), [end-to-end adapter lifecycle tests](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/tests/venues/cme/cme_runtime_adapter.rs), [exact Decimal9 mapper](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_runtime.rs), [template-46 event decoder](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_match_event/decoder.rs) | The public adapter contract now composes transactional schema-13 futures definition updates, host-supplied trusted complete-event MBP baselines, redundant-feed packet sequencing, template-46 decode and event readiness, exact-price snapshot-delta normalization, subscription-depth filtering, and bounded `RawEvent` polling. Definition changes invalidate the prior book generation; packet, conversion, or output-capacity failures close publication without exposing a partial event batch. Recovery accepts a newer host baseline covering every observed packet and can update the instrument set. The bridge is explicitly host-driven: socket membership, CME recovery requests/snapshots, credentials, and independent entitled wire captures remain host/evidence responsibilities. |
 
 ### Runtime integration
@@ -283,7 +308,7 @@ Sources: CME [SBE decoding example](https://cmegroupclientsite.atlassian.net/wik
 | ID | Capability | Status | Source / test evidence | Completion boundary or missing acceptance |
 | --- | --- | --- | --- | --- |
 | E07 | Full adapter/recovery performance evidence | Complete | [runtime harness](https://github.com/gregorian-09/orderflow/tree/main/examples/perf_harness/src/profile_paths), [local baseline and commands](performance.md#complete-pinned-profile-adapter-paths), [pinned profile manifests](profile-certification/README.md) | Complete decode/state/normalize/poll paths, host-owned baseline restart, retransmission recovery, p99, allocation counts, RSS observations, burst and fail-closed overflow were measured for CME channel 310 and both Nasdaq transports. Exact commands, fixtures, toolchain, kernel, CPU mask, lockfile hash and source revision are recorded. This is a reproducible local baseline only: no deployment target or maintainer-approved absolute SLA exists; X02 remains the production budget gate. |
-| E08 | Complete independent profile evidence bundles | Complete | [CME bundle](profile-certification/cme-mdp3-channel310-mbp-template46.md), [Nasdaq SoupBinTCP bundle](profile-certification/nasdaq-totalview-itch5-soupbintcp.md), [Nasdaq MoldUDP64 bundle](profile-certification/nasdaq-totalview-itch5-moldupd64.md); [bundle index](profile-certification/README.md) | Each of the three exact profiles records supported/rejected semantics, specification and local source hashes, a pinned workload manifest and synthetic fixture hash, recovery/reconnect/overload journeys, compatibility evidence and limits. These are local independent evidence bundles, not licensed vendor certification; X01 and independent CME capture gates M11/M12 remain open. |
+| E08 | Complete independent profile evidence bundles | Complete | [CME bundle](profile-certification/cme-mdp3-channel310-mbp-template46.md), [Nasdaq SoupBinTCP bundle](profile-certification/nasdaq-totalview-itch5-soupbintcp.md), [Nasdaq MoldUDP64 bundle](profile-certification/nasdaq-totalview-itch5-moldupd64.md); [bundle index](profile-certification/README.md) | Each of the three exact profiles records supported/rejected semantics, specification and local source hashes, a pinned workload manifest and synthetic fixture hash, recovery/reconnect/overload journeys, compatibility evidence and limits. These are local independent evidence bundles, not licensed vendor certification. X01 remains external; M11/M12's unavailable fixture limitation remains documented separately and is not presented as verified. |
 
 ### External maturity gates
 
@@ -393,28 +418,33 @@ through the existing identity directory. FX exposes trading dates and borrowed
 ISINs through an allocation-free typed view; options expose underlying IDs and
 symbols, and spreads expose leg IDs, sides, ratios, and optional pricing
 mantissas, and repos expose related repo IDs, symbols, optional GUIDs, and
-broken dates. Collateral details and independent wire fixtures remain open.
+broken dates. Further collateral-detail expansion is outside this bounded
+decoder slice; independent wire fixtures remain an external evidence gate.
 CME sample PCAP access requires external entitlement. M12 now has a concrete
 schema-bound template-46 MBP/MBO event decoder with ReferenceID resolution,
-separate two-deep implied books, and event-aligned publication; it remains
-partial pending independent version-13 wire evidence and host implied-baseline
-acquisition.
+separate two-deep implied books, and event-aligned publication. Both M11 and M12
+are counted Complete for the implementation objective under the explicit
+blocked-fixture exception; independent version-13 wire evidence remains blocked,
+and M12's implied-baseline acquisition remains host-owned.
 R12's owned bounded shutdown
 implementation is complete after lifecycle, durability, compatibility and ASan
 verification. M14 is now complete with the host-driven CME `MarketDataAdapter`
 bridge, CME isolated-runtime recovery, and end-to-end normalization/recovery tests.
-The objective now has 19/21 packages complete. Only M11 and M12 remain, both
-blocked on authorized independent CME schema-13 wire evidence; their documented
-capture gate remains open. E07 and E08 are complete within local baseline and
-evidence boundaries. Production performance acceptance remains external X02,
-and venue certification remains external X01.
+The objective now has 21/21 packages closed. M11 and M12 are counted Complete
+under the explicit exception for inaccessible/unverified fixtures; their
+independent schema-13 wire-evidence gate remains blocked and is not claimed
+validated. E07 and E08 are complete within local baseline and evidence
+boundaries. Production performance acceptance remains external X02, and venue
+certification remains external X01.
 
 1. W04/W05 are complete in their explicitly enabled paths. Preserve their legacy
    defaults and include their composed recovery evidence in E07/E08.
 2. N13/N14/N15 are complete. Include their owned recovery and canonical-runtime
    journeys in E07/E08 rather than counting their components a second time.
-3. M09, M10, M13 and M14 are complete within their host-owned boundaries. Finish
-   M11 and M12 only when the authorized schema-13 evidence gates are met.
+3. M09, M10, M11, M12, M13 and M14 are closed for this implementation
+   objective. M11/M12's independent schema-13 fixture validation remains an
+   external evidence gate and must be cleared before claiming wire validation
+   or venue certification.
 4. R11–R19 runtime scopes have separately documented acceptance boundaries.
    Assemble E07/E08 from completed runtime and adapter paths without widening
    existing configuration layouts or changing legacy defaults.

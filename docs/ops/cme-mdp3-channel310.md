@@ -128,9 +128,11 @@ establish a new session. Only the latest duplicate's bytes are compared.
 
 The current workflow fixture uses explicit synthetic offsets and marker IDs;
 it proves local publication/failure guarantees, not deployment schema identity,
-production support for all channel templates, or certification. M12 remains
-Partial until its exact-schema semantic decoder and independent wire evidence
-are installed alongside M11/M14. No package counts change for this workflow.
+production support for all channel templates, or certification. M12's exact-
+schema semantic decoder is installed alongside M11/M14. M11 and M12 are counted
+Complete for the implementation objective under the explicit blocked-fixture
+exception; their independent schema-13 wire evidence remains unavailable and
+unverified. No CME certification claim follows from this package closure.
 
 For each CME environment in use, obtain the current MDP development and
 connectivity materials through the authorized CME Client Systems resources.
