@@ -128,6 +128,10 @@ mod enabled {
         }
     }
 
+    #[allow(
+        deprecated,
+        reason = "AtomicU64::try_update is above the workspace Rust 1.88 MSRV"
+    )]
     fn add(counter: &AtomicU64, value: u64) {
         let _ = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
             Some(current.saturating_add(value))

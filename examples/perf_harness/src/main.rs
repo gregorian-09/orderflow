@@ -4,6 +4,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 mod allocation_metrics;
+mod profile_paths;
 
 use allocation_metrics::AllocationCounts;
 use of_adapters::itch::{ItchMessage, NasdaqItch5Codec};
@@ -882,6 +883,16 @@ fn main() {
             bundle_path.as_deref(),
             measure_allocations,
         ),
+        "cme-runtime" => profile_paths::run_cme(
+            parse_arg_usize("events", 200_000),
+            bundle_path.as_deref(),
+            measure_allocations,
+        ),
+        "nasdaq-runtime" => profile_paths::run_nasdaq(
+            parse_arg_usize("events", 20_000),
+            bundle_path.as_deref(),
+            measure_allocations,
+        ),
         "soak" => run_soak(
             parse_arg_u64("duration", 30),
             parse_arg_usize("batch", 2000),
@@ -893,6 +904,8 @@ fn main() {
             eprintln!("  perf_harness benchmark --events=200000");
             eprintln!("  perf_harness cme-profile --events=200000");
             eprintln!("  perf_harness nasdaq-itch --events=200000");
+            eprintln!("  perf_harness cme-runtime --events=200000");
+            eprintln!("  perf_harness nasdaq-runtime --events=20000");
             eprintln!("  perf_harness soak --duration=30 --batch=2000");
             eprintln!("  append --bundle=/path/to/result.json to any mode");
             eprintln!("  build with --features allocation-metrics to use --allocations");
