@@ -189,3 +189,79 @@ state and failure contracts and must be benchmarked with their own exact
 fixtures. Nasdaq's [TotalView-ITCH 5.0 specification](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHSpecification.pdf)
 is the authority for the wire layouts; a local throughput result is not Nasdaq
 certification or a production latency guarantee.
+
+## Complete pinned-profile adapter paths
+
+The `cme-runtime` and `nasdaq-runtime` modes exercise the public adapter
+boundaries instead of stopping at the codec. They remain deterministic local
+measurements. They do not authenticate venue behavior or estimate physical
+network latency.
+
+```bash
+cargo run --release --offline -p perf_harness -- \
+  cme-runtime --events=200000 --bundle=/tmp/cme-runtime.json
+cargo run --release --offline -p perf_harness -- \
+  nasdaq-runtime --events=20000 --bundle=/tmp/nasdaq-runtime.json
+cargo run --release --offline -p perf_harness --features allocation-metrics -- \
+  cme-runtime --events=200000 --allocations --bundle=/tmp/cme-runtime-alloc.json
+cargo run --release --offline -p perf_harness --features allocation-metrics -- \
+  nasdaq-runtime --events=20000 --allocations --bundle=/tmp/nasdaq-runtime-alloc.json
+```
+
+`cme-runtime` runs channel sequencing, template-46 decoding, MBP state
+publication, Decimal9 normalization, and `RawEvent` polling for each packet.
+It also exercises four queued packets, a fail-closed output overflow, and a
+new-generation host baseline restart. That restart timing excludes CME snapshot
+acquisition, which remains host-owned.
+
+`nasdaq-runtime` uses the adapter's bounded local test transport: SoupBinTCP
+GLIMPSE installs an eight-message snapshot, MoldUDP64 carries live two-message
+add/delete packets, and the same adapter decodes ITCH, mutates its order book,
+normalizes canonical events, and polls them. It measures a missing-sequence
+request and retransmission replay, then drains an eight-packet burst. This is a
+loopback TCP/UDP benchmark with the host test fixture, not a venue multicast or
+TLS deployment result. The mode reuses the canonical test fixture support so
+wire construction and the service endpoint stay consistent with recovery
+tests.
+
+The harness workload limits are explicit: CME retains up to four pending
+canonical events and admits a four-packet burst; Nasdaq uses a 16-order table,
+32 retained service messages, 4,096 retained payload bytes, 16 canonical events
+per batch, and depth two. These are benchmark configuration limits, not global
+production defaults. The overflow probe proves rejection and closed readiness;
+broader transport-overflow and recovery scenarios remain covered by the native
+adapter service journeys linked in the [status ledger](adapter-platform-status.md).
+
+### Local E07 baseline (2026-11-29)
+
+One release run was captured in each mode on Linux x86_64, Rust 1.99.1,
+kernel 7.0.0-44-generic, allowed CPUs `0-3`, with no warmup. CPU model reporting
+was unavailable. The default binary used `of_adapters/nasdaq_itch`; allocator
+runs used the separate `allocation-metrics` build. `Cargo.lock` SHA-256 was
+`4e43bce6b1fa6eaf3a426753f74eb1b5cccbf221a0e23344d8c154b98fb5382e`.
+
+| Profile/path | Work | Throughput | p99 | Recovery | Allocator evidence | RSS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| CME channel-310 template 46 adapter | 200,000 packets / 200,000 events | 1.469 M packets/s | 1.454 µs/packet | 0.007 ms host-baseline restart | 3 calls, 215 requested bytes/packet | 3,500 KiB |
+| Nasdaq SoupBinTCP snapshot + MoldUDP64 adapter | 20,000 packets / 40,000 events | 66,894 packets/s | 47.947 µs/loopback packet | 0.604 ms snapshot setup; 0.038 ms retransmission recovery | 4 calls, 20 requested bytes/packet | 3,800 KiB |
+
+The CME overflow probe rejected the over-capacity packet and closed readiness;
+its four-packet burst drained four canonical events. Nasdaq's eight-packet burst
+drained 16 canonical events in 0.076 ms. The SoupBinTCP snapshot contained eight
+ITCH Add Order payloads and produced one aggregate canonical snapshot event.
+Allocation passes had zero observed
+allocation failures or reallocations (CME 600,000 calls/43,000,000 bytes total;
+Nasdaq 80,000 calls/400,000 bytes total). They use the process-wide `System`
+allocator wrapper and include requests from the local service threads; those
+counts are toolchain/workload observations rather than fixed API guarantees.
+RSS is whole-process resident memory at one observation point, not a per-adapter
+or peak-memory bound. The release run source revision was `e621488`; all four
+JSON bundles reported that exact revision. Fixture hashes and complete
+host/toolchain details are in those local bundles.
+
+There is no deployment hardware target or maintainer-approved absolute p99 or
+throughput SLA in the repository. These measurements establish a reproducible
+local baseline, not a pass/fail production budget. Compare like-for-like local
+runs and define absolute deployment targets under external gate X02 before
+using the results for production approval. Do not infer venue certification;
+that remains external gate X01.

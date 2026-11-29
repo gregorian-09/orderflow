@@ -8,6 +8,12 @@ committed in `3354181`. Existing default Binance parsing is retained for
 compatibility; its reconciled path must be explicitly configured. The audit
 baseline above remains historical.
 
+E07's full local CME/Nasdaq adapter-path harness is committed in `e621488`.
+The release baseline, allocation counts, bounded burst/overflow outcomes,
+recovery timings, host environment and exact source revision are recorded in
+[performance.md](performance.md). No production SLA was supplied; X02 remains
+the deployment acceptance gate.
+
 T03 now provides bounded versioned datagram, stream and decoded WebSocket
 message/session capture files with injected elapsed-time replay. Session-event
 replay is committed in `cb24512`; session capture adds finite-container loading,
@@ -44,14 +50,14 @@ plan in `new_features.md`.
 
 | Status | Work packages |
 | --- | ---: |
-| Complete within its stated component boundary | 66 |
-| Partial: implemented foundation with named missing work | 8 |
+| Complete within its stated component boundary | 67 |
+| Partial: implemented foundation with named missing work | 7 |
 | Not started in the audited surfaces | 0 |
 | External maturity gates | 2 |
 | Deferred expansion | 6 |
 | **Total inventoried** | **82** |
 
-**8 implementation work packages remain** (8 partial + 0 not started).
+**7 implementation work packages remain** (7 partial + 0 not started).
 There are also 2 external maturity gates and 6 deferred expansion packages.
 These are planning units with explicit acceptance boundaries, not estimates of
 atomic commits or equal-sized features. No production-readiness percentage is
@@ -268,8 +274,8 @@ Sources: CME [SBE decoding example](https://cmegroupclientsite.atlassian.net/wik
 
 | ID | Capability | Status | Source / test evidence | Completion boundary or missing acceptance |
 | --- | --- | --- | --- | --- |
-| E07 | Full adapter/recovery performance evidence | Partial | [main.rs](https://github.com/gregorian-09/orderflow/blob/main/examples/perf_harness/src/main.rs), [performance.md](../ops/performance.md) | Measure complete decode/state/normalize/replay paths, recovery time, tail latency, allocation/memory bounds and burst/overflow behavior for each exact profile; record environment and agreed budgets. Existing codec/header microbenchmarks do not cover this. |
-| E08 | Complete independent profile certification bundles | Partial | [wire_profile_conformance.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/profiles/wire_profile_conformance.rs), [profile_conformance_matrix.rs](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/profiles/profile_conformance_matrix.rs); [provider_certification.md](../ops/provider_certification.md) | Assemble per-profile supported/unsupported semantics, schema/config/fixture hashes, service recovery/reconnect/overload scenarios, compatibility evidence and known limits. Local component tests and generated benchmark bundles are prerequisites, not external certification. |
+| E07 | Full adapter/recovery performance evidence | Complete | [runtime harness](https://github.com/gregorian-09/orderflow/tree/main/examples/perf_harness/src/profile_paths), [local baseline and commands](performance.md#complete-pinned-profile-adapter-paths), [pinned profile manifests](profile-certification/README.md) | Complete decode/state/normalize/poll paths, host-owned baseline restart, retransmission recovery, p99, allocation counts, RSS observations, burst and fail-closed overflow were measured for CME channel 310 and both Nasdaq transports. Exact commands, fixtures, toolchain, kernel, CPU mask, lockfile hash and source revision are recorded. This is a reproducible local baseline only: no deployment target or maintainer-approved absolute SLA exists; X02 remains the production budget gate. |
+| E08 | Complete independent profile evidence bundles | Partial | [wire profile conformance](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/profiles/wire_profile_conformance.rs), [profile conformance matrix](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/profiles/profile_conformance_matrix.rs); [provider certification runbook](provider_certification.md) | Assemble independent per-profile evidence with supported/rejected semantics, specification/config/fixture hashes, recovery/reconnect/overload scenarios, compatibility evidence and limits. This remains local conformance evidence, not licensed vendor certification (X01). |
 
 ### External maturity gates
 
@@ -389,9 +395,11 @@ R12's owned bounded shutdown
 implementation is complete after lifecycle, durability, compatibility and ASan
 verification. M14 is now complete with the host-driven CME `MarketDataAdapter`
 bridge, CME isolated-runtime recovery, and end-to-end normalization/recovery tests.
-The objective now has 17/21 packages complete and four remaining: M11, M12, E07
-and E08. M11 and M12 still need authorized independent schema-13 wire evidence;
-E07/E08 remain the next locally actionable work.
+The objective now has 18/21 packages complete. M11 and M12 remain blocked on
+authorized independent CME schema-13 wire evidence; E08 is the remaining local
+evidence package. E07 is complete as a reproducible local baseline. Production
+performance acceptance remains external X02, and venue certification remains
+external X01.
 
 1. W04/W05 are complete in their explicitly enabled paths. Preserve their legacy
    defaults and include their composed recovery evidence in E07/E08.
