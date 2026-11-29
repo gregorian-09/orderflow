@@ -12,7 +12,15 @@ E07's full local CME/Nasdaq adapter-path harness is committed in `e621488`.
 The release baseline, allocation counts, bounded burst/overflow outcomes,
 recovery timings, host environment and exact source revision are recorded in
 [performance.md](performance.md). No production SLA was supplied; X02 remains
-the deployment acceptance gate.
+the deployment acceptance gate. Harness tests, strict Clippy, formatting and
+offline build checks pass; the test binary also passes AddressSanitizer with
+LeakSanitizer disabled because this container blocks its ptrace-based scan.
+
+E08's three exact-profile evidence bundles now pin the CME channel-310 MBP
+template-46 path and both Nasdaq ITCH 5.0 transports. Each bundle records its
+specification/source/manifest/fixture hashes, service journeys, compatibility
+boundary and maturity limits. These local bundles do not close X01 or M11/M12's
+independent CME capture requirement.
 
 T03 now provides bounded versioned datagram, stream and decoded WebSocket
 message/session capture files with injected elapsed-time replay. Session-event
@@ -50,14 +58,14 @@ plan in `new_features.md`.
 
 | Status | Work packages |
 | --- | ---: |
-| Complete within its stated component boundary | 67 |
-| Partial: implemented foundation with named missing work | 7 |
+| Complete within its stated component boundary | 68 |
+| Partial: implemented foundation with named missing work | 6 |
 | Not started in the audited surfaces | 0 |
 | External maturity gates | 2 |
 | Deferred expansion | 6 |
 | **Total inventoried** | **82** |
 
-**7 implementation work packages remain** (7 partial + 0 not started).
+**6 implementation work packages remain** (6 partial + 0 not started).
 There are also 2 external maturity gates and 6 deferred expansion packages.
 These are planning units with explicit acceptance boundaries, not estimates of
 atomic commits or equal-sized features. No production-readiness percentage is
@@ -275,7 +283,7 @@ Sources: CME [SBE decoding example](https://cmegroupclientsite.atlassian.net/wik
 | ID | Capability | Status | Source / test evidence | Completion boundary or missing acceptance |
 | --- | --- | --- | --- | --- |
 | E07 | Full adapter/recovery performance evidence | Complete | [runtime harness](https://github.com/gregorian-09/orderflow/tree/main/examples/perf_harness/src/profile_paths), [local baseline and commands](performance.md#complete-pinned-profile-adapter-paths), [pinned profile manifests](profile-certification/README.md) | Complete decode/state/normalize/poll paths, host-owned baseline restart, retransmission recovery, p99, allocation counts, RSS observations, burst and fail-closed overflow were measured for CME channel 310 and both Nasdaq transports. Exact commands, fixtures, toolchain, kernel, CPU mask, lockfile hash and source revision are recorded. This is a reproducible local baseline only: no deployment target or maintainer-approved absolute SLA exists; X02 remains the production budget gate. |
-| E08 | Complete independent profile evidence bundles | Partial | [wire profile conformance](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/profiles/wire_profile_conformance.rs), [profile conformance matrix](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/profiles/profile_conformance_matrix.rs); [provider certification runbook](provider_certification.md) | Assemble independent per-profile evidence with supported/rejected semantics, specification/config/fixture hashes, recovery/reconnect/overload scenarios, compatibility evidence and limits. This remains local conformance evidence, not licensed vendor certification (X01). |
+| E08 | Complete independent profile evidence bundles | Complete | [CME bundle](profile-certification/cme-mdp3-channel310-mbp-template46.md), [Nasdaq SoupBinTCP bundle](profile-certification/nasdaq-totalview-itch5-soupbintcp.md), [Nasdaq MoldUDP64 bundle](profile-certification/nasdaq-totalview-itch5-moldupd64.md); [bundle index](profile-certification/README.md) | Each of the three exact profiles records supported/rejected semantics, specification and local source hashes, a pinned workload manifest and synthetic fixture hash, recovery/reconnect/overload journeys, compatibility evidence and limits. These are local independent evidence bundles, not licensed vendor certification; X01 and independent CME capture gates M11/M12 remain open. |
 
 ### External maturity gates
 
@@ -395,11 +403,11 @@ R12's owned bounded shutdown
 implementation is complete after lifecycle, durability, compatibility and ASan
 verification. M14 is now complete with the host-driven CME `MarketDataAdapter`
 bridge, CME isolated-runtime recovery, and end-to-end normalization/recovery tests.
-The objective now has 18/21 packages complete. M11 and M12 remain blocked on
-authorized independent CME schema-13 wire evidence; E08 is the remaining local
-evidence package. E07 is complete as a reproducible local baseline. Production
-performance acceptance remains external X02, and venue certification remains
-external X01.
+The objective now has 19/21 packages complete. Only M11 and M12 remain, both
+blocked on authorized independent CME schema-13 wire evidence; their documented
+capture gate remains open. E07 and E08 are complete within local baseline and
+evidence boundaries. Production performance acceptance remains external X02,
+and venue certification remains external X01.
 
 1. W04/W05 are complete in their explicitly enabled paths. Preserve their legacy
    defaults and include their composed recovery evidence in E07/E08.
