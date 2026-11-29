@@ -1,4 +1,10 @@
 //! Atomic native-model restoration, independent of runtime readiness and WAL state.
+//!
+//! Key declarations and helpers are `independent`, `wire`, `BuiltinCheckpointError`, `capture`,
+//! `unsupported_marker`, plus related private support code. The file is grouped under
+//! `crates/of_signals/src/persistence/builtin_checkpoint` beside `independent`, `wire`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 mod independent;
 mod wire;

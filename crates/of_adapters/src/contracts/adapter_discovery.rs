@@ -1,3 +1,10 @@
+//! Describes provider identities and their declared conformance capabilities.
+//!
+//! The discovery model records provider kind, quality level, profile metadata, and structured
+//! conformance requirements/results for inspection by callers. It is descriptive metadata rather
+//! than a live adapter handle: construction remains the responsibility of `adapter_factory`, and a
+//! descriptor does not prove external certification or deployment readiness.
+
 /// Provider selection used by adapter factory configuration.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ProviderKind {

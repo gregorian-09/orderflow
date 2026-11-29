@@ -1,3 +1,9 @@
+//! Tests fixed-deadline semantics for bounded recovery workflows.
+//!
+//! The cases pin exact expiry boundaries, ensure checks do not slide the deadline, and cover clocks
+//! before the start instant and maximum-duration budgets. They protect the reusable recovery
+//! deadline contract consumed by venue replay and runtime recovery orchestration.
+
 use std::time::{Duration, Instant};
 
 use of_adapters::{RecoveryDeadline, RecoveryDeadlineError};

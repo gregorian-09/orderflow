@@ -1,3 +1,15 @@
+//! Validates execution-versus-displayed-liquidity observations for pattern analysis.
+//!
+//! [`PatternRiskLiquidity`] holds executed quantity and available depth after checking their domain
+//! constraints. Pattern consumers use this value as contextual risk evidence; it does not infer
+//! hidden liquidity or make an execution decision.
+//!
+//! Key declarations and helpers are `PatternRiskLiquidity`, `PatternRiskInput`,
+//! `PatternRiskConfig`, `PatternRiskSnapshot`, `PatternRiskClassifier`, plus related private
+//! support code. The file is grouped under `crates/of_analytics/src/context` beside `cross_asset`,
+//! `derivatives`; the enclosing directory separates this responsibility from adjacent module
+//! concerns.
+
 use super::*;
 
 /// Pattern-risk liquidity summary.

@@ -1,3 +1,13 @@
+//! Defines core signal and data-quality state carried with analytics snapshots.
+//!
+//! The flags and snapshot values let the accumulator report whether observations are usable and how
+//! signal state evolved. Adapters provide source events, but quality policy and downstream signal
+//! interpretation remain outside this representation module.
+//!
+//! Key declarations and helpers are `SignalState`, `SignalSnapshot`, `DataQualityFlags`. The file
+//! is grouped under `crates/of_core/src/analytics` beside `accumulator`, `patterns`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Output state emitted by signal modules.

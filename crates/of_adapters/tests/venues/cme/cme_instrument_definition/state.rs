@@ -1,4 +1,10 @@
 //! State integration tests for CME definitions.
+//!
+//! Test cases include `maps_wire_actions_and_rejects_zero_depth`,
+//! `applies_initial_modify_and_delete_updates`, `stale_and_unknown_updates_fail_without_mutation`,
+//! `fixed_capacity_and_rehash_preserve_definitions`. The file is grouped under
+//! `crates/of_adapters/tests/venues/cme/cme_instrument_definition` beside `decoding`, `fixtures`;
+//! the enclosing directory separates this responsibility from adjacent module concerns.
 
 use super::fixtures::*;
 use super::*;

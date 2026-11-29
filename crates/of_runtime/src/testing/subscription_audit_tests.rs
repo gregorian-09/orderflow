@@ -1,4 +1,10 @@
 //! Native audit admission and post-action failure journeys.
+//!
+//! Test cases include `admission_failure_preserves_engine_state_and_unsubmitted_plans`,
+//! `post_action_audit_failure_reports_applied_commands_for_both_policies`,
+//! `reload_invalidates_plans_and_legacy_audit_preserves_escaped_symbols`. The file is grouped under
+//! `crates/of_runtime/src/testing` beside `tests`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
 
 use super::*;
 use crate::engine::AuditLog;

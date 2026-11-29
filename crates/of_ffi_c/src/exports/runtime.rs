@@ -1,3 +1,13 @@
+//! C ABI exports for runtime configuration, polling, and operational state.
+//!
+//! These functions bridge C input/output buffers to the Rust runtime lifecycle and event APIs. They
+//! reuse common conversion and error mapping helpers so caller-visible capacity, status, and handle
+//! semantics remain consistent across exported surfaces.
+//!
+//! It contains the implementation helpers for this module responsibility. The file is grouped under
+//! `crates/of_ffi_c/src/exports` beside `analytics`, `execution`; the enclosing directory separates
+//! this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Creates a runtime engine and stores it in `out_engine`.

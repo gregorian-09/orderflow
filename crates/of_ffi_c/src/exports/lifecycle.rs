@@ -1,3 +1,13 @@
+//! C ABI exports for engine construction, destruction, and version metadata.
+//!
+//! The lifecycle functions create and release opaque engine handles and expose ABI/build identity
+//! for foreign callers. Ownership transfers and null-handle behavior are part of the public C
+//! contract and must stay aligned with `include/orderflow.h`.
+//!
+//! It contains the implementation helpers for this module responsibility. The file is grouped under
+//! `crates/of_ffi_c/src/exports` beside `analytics`, `execution`; the enclosing directory separates
+//! this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Frees a C string returned by this library.

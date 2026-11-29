@@ -1,4 +1,9 @@
 //! Bounded borrowed batches of datagrams for packet-oriented feed profiles.
+//!
+//! Key declarations and helpers are `DatagramBatchLimits`, `DatagramBatchConfigError`,
+//! `DatagramBatchError`, `DatagramBatch`. The file is grouped under
+//! `crates/of_adapters/src/protocols` beside `binary`, `framing`; the enclosing directory separates
+//! this responsibility from adjacent module concerns.
 
 use std::error::Error;
 use std::fmt;

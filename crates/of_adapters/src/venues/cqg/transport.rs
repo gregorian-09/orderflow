@@ -1,3 +1,10 @@
+//! CQG WebSocket transport abstraction and bounded worker-backed implementation.
+//!
+//! [`CqgTransport`] separates session logic from the socket implementation, and the included mock
+//! transport supports deterministic tests. The production transport moves protobuf frames between
+//! the adapter and a worker while bounding queued messages; CQG login, subscription, and
+//! market-data meaning remain owned by the session and mapper modules.
+
 use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::thread::{self, JoinHandle};

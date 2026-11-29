@@ -1,3 +1,14 @@
+//! Shared arithmetic and validation helpers for execution strategies.
+//!
+//! The private utilities centralize bounded quantity, price, and input checks used by multiple
+//! strategy modules. Keeping these rules shared avoids divergent edge-case behavior across
+//! algorithm implementations.
+//!
+//! Key declarations and helpers are `div_ceil_u64`, `div_ceil_i128`, `participation_qty`,
+//! `vwap_target_qty`, `elapsed_bps`, plus related private support code. The file is grouped under
+//! `crates/of_execution_algos/src/support`; the enclosing directory separates this responsibility
+//! from adjacent module concerns.
+
 use super::*;
 
 pub(crate) fn div_ceil_u64(lhs: u64, rhs: u64) -> u64 {

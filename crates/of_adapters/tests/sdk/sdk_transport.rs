@@ -1,4 +1,12 @@
 //! Custom venue composition over actual reusable stream and datagram backends.
+//!
+//! Test cases include
+//! `custom_tcp_codec_framing_and_late_unsubscribe_input_share_reusable_transport`,
+//! `custom_udp_preserves_source_and_rejects_late_sequence_gap_atomically`,
+//! `custom_venue_reuses_verified_tls_without_a_separate_codec_path`. The file is grouped under
+//! `crates/of_adapters/tests/sdk`; the enclosing directory separates this responsibility from
+//! adjacent module concerns.
+
 #[path = "../support/sdk_venue.rs"]
 mod venue;
 use of_adapters::{

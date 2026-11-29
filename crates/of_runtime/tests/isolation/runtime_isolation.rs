@@ -1,4 +1,13 @@
 //! Public hierarchical resource, fair processing and consumer-recovery journeys.
+//!
+//! Test cases include `validated_source_rows_preserve_packet_sequences_and_sparse_scope_replay`,
+//! `static_reservations_and_foreign_handles_fail_without_affecting_existing_scopes`,
+//! `one_event_turns_and_parent_work_quotas_prevent_borrowing_and_starvation`,
+//! `one_symbol_flood_closes_only_its_queue_and_full_replay_requires_fresh_signal_admission`, among
+//! related boundary cases. The file is grouped under `crates/of_runtime/tests/isolation` beside
+//! `snapshot_reset`; the enclosing directory separates this responsibility from adjacent module
+//! concerns.
+
 use of_adapters::RawEvent;
 use of_core::{BookAction, BookUpdate, DataQualityFlags, Side, SymbolId, TradePrint};
 use of_persist::{

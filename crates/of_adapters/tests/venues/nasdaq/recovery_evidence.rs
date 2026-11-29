@@ -1,4 +1,13 @@
 //! Accepted source evidence separates baseline quotes, replay and metadata payloads.
+//!
+//! Test cases include `baseline_and_replay_payloads_share_an_atomic_owner_bound_publication`,
+//! `evidence_overflow_cannot_publish_a_trade_or_metadata_prefix`,
+//! `subscription_reprojection_and_close_obsolete_prior_images`,
+//! `identical_session_sequences_and_books_cannot_substitute_another_source_owner`, among related
+//! boundary cases. The file is grouped under `crates/of_adapters/tests/venues/nasdaq` beside
+//! `itch_atomic_replay`, `itch_buffered_recovery`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
+
 use super::*;
 #[path = "../../support/metadata.rs"]
 #[allow(dead_code)] // Reuse canonical directory/trading bytes from the full metadata fixture.

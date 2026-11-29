@@ -1,4 +1,9 @@
 //! Transactional static topology registration and parent reservations.
+//!
+//! Key declarations and helpers are `valid_id`, `group`. The file is grouped under
+//! `crates/of_runtime/src/isolation` beside `contracts`, `handles`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 fn valid_id(id: &str) -> bool {

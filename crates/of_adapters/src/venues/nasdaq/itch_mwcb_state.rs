@@ -1,4 +1,10 @@
 //! Fixed-size observations of ITCH market-wide circuit-breaker metadata.
+//!
+//! Key declarations and helpers are `ItchMwcbLevel`, `ItchMwcbLevelsObservation`,
+//! `ItchMwcbStatusObservation`, `ItchMwcbUpdate`, `ItchMwcbError`, plus related private support
+//! code. The file is grouped under `crates/of_adapters/src/venues/nasdaq` beside `itch`,
+//! `itch_directory`; the enclosing directory separates this responsibility from adjacent module
+//! concerns.
 
 use crate::itch::{decode_itch5, ItchDecodeError, ItchHeader, ItchMessage, ItchMessageType};
 use std::{error::Error, fmt};

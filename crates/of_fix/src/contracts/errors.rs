@@ -1,3 +1,14 @@
+//! Structured errors for FIX message parsing, encoding, and session operations.
+//!
+//! The error kinds preserve machine-readable causes such as malformed framing, invalid tags, or
+//! insufficient buffers. Callers use these values to distinguish bad input from transport or
+//! session failures without depending on presentation text.
+//!
+//! Key declarations and helpers are `FixGroupError`, `FixParseError`, `FixEncodeError`,
+//! `FixProfileError`, `FixRejectParseError`, plus related private support code. The file is grouped
+//! under `crates/of_fix/src/contracts` beside `foundation`, `profile`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Errors returned while interpreting a flat FIX repeating group.

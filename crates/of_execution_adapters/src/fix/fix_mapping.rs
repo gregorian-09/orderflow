@@ -1,3 +1,11 @@
+//! Parses FIX execution reports into canonical OMS execution values.
+//!
+//! The mapper validates the message type and required FIX tags, converts status and side fields,
+//! and scales wire decimal values into Orderflow's integer-normalized price and quantity types
+//! according to [`FixReportParseConfig`]. It consumes borrowed message views from `of_fix` and
+//! returns the report model used by the execution adapter; it performs no session I/O or
+//! order-state mutation.
+
 use super::*;
 
 /// Parses a validated FIX `ExecutionReport(35=8)` into a normalized report.

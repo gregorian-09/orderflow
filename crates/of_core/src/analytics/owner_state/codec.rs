@@ -1,4 +1,9 @@
 //! Private schema-one field codecs; no serde contract is added to live owners.
+//!
+//! Key declarations and helpers are `Field`, `Encoder`, `Decoder`. The file is grouped under
+//! `crates/of_core/src/analytics/owner_state` beside `configuration`, `contracts`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 use std::{collections::HashMap, hash::Hash, mem::size_of};
 

@@ -1,3 +1,15 @@
+//! Computes bounded realized-volatility summaries from sampled prices.
+//!
+//! The estimator and snapshot types maintain a finite history and expose the derived volatility
+//! measure. Callers supply timestamped prices; feed quality, sampling policy, and downstream risk
+//! responses remain separate responsibilities.
+//!
+//! Key declarations and helpers are `VolatilitySnapshot`, `VolatilityTracker`,
+//! `OhlcVolatilityInput`, `OhlcVolatilitySnapshot`, `OhlcVolatilityEstimator`, plus related private
+//! support code. The file is grouped under `crates/of_analytics/src/market` beside
+//! `market_quality`, `toxicity`; the enclosing directory separates this responsibility from
+//! adjacent module concerns.
+
 use super::*;
 
 /// Rolling volatility/noise snapshot.

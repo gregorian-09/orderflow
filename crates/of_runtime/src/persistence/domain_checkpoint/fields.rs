@@ -1,4 +1,9 @@
 //! Frozen native field lists and concrete owner adapters for runtime schema one.
+//!
+//! Key declarations and helpers are `owner_error`, `accumulator_error`. The file is grouped under
+//! `crates/of_runtime/src/persistence/domain_checkpoint` beside `codec`, `contracts`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::{codec::*, contracts::*, *};
 use of_adapters::{AdapterConfig, CredentialsRef, ProviderKind, RawEvent};
 use of_core::*;

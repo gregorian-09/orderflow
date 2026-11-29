@@ -1,4 +1,10 @@
 //! Deterministic service state-machine coverage; no socket or HTTP worker starts here.
+//!
+//! Key declarations and helpers are `readiness`, `strict_trades`, `symbol`, `snapshot`, `delta`,
+//! plus related private support code. The file is grouped under
+//! `crates/of_adapters/src/venues/binance/snapshot_service` beside `capture`, `contracts`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 #[cfg(feature = "source-readiness")]
 #[path = "testing/readiness.rs"]

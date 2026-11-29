@@ -1,3 +1,14 @@
+//! Implements the crate's built-in deterministic signal models.
+//!
+//! Each model consumes analytics snapshots, evaluates its configured condition, and returns a typed
+//! state and reason. The implementations satisfy the shared `SignalModule` contract and can be
+//! registered or composed by the adjacent model registry and ensemble modules.
+//!
+//! Key declarations and helpers are `checkpoint_state`, `DeltaMomentumSignal`,
+//! `VolumeImbalanceSignal`, `CumulativeDeltaSignal`, `AbsorptionSignal`, plus related private
+//! support code. The file is grouped under `crates/of_signals/src/models` beside `ensemble`,
+//! `models`; the enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 #[path = "../persistence/builtin_checkpoint/mod.rs"]
 mod checkpoint_state;

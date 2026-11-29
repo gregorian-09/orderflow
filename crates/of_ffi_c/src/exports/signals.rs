@@ -1,3 +1,15 @@
+//! C ABI exports for signal configuration, snapshots, and signal events.
+//!
+//! The functions expose Rust signal-module results through fixed C types and caller-provided
+//! buffers. They preserve the ABI's ownership and error conventions; signal evaluation and
+//! persistence remain implemented by the Rust signal/runtime crates.
+//!
+//! Key declarations and helpers are `OwnedSignalConfigValue`, `OwnedSignalConfigParameter`,
+//! `signal_parameters_from_ffi`, `borrow_signal_parameters`, `ffi_slice`, plus related private
+//! support code. The file is grouped under `crates/of_ffi_c/src/exports` beside `analytics`,
+//! `execution`; the enclosing directory separates this responsibility from adjacent module
+//! concerns.
+
 use super::*;
 
 /// Writes current signal snapshot JSON into caller buffer.

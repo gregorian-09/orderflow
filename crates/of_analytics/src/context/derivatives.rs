@@ -1,3 +1,14 @@
+//! Defines option-flow observations and their contract-level categories.
+//!
+//! [`OptionFlowSample`] captures the typed inputs needed to describe option activity and its kind.
+//! It is a context value consumed by analytics and strategy layers, not a market-data decoder or
+//! implied-volatility model.
+//!
+//! Key declarations and helpers are `OptionKind`, `OptionFlowSample`, `OptionFlowSnapshot`,
+//! `OptionFlowTracker`, `FuturesBasisInput`, plus related private support code. The file is grouped
+//! under `crates/of_analytics/src/context` beside `cross_asset`, `patterns`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Option contract kind.

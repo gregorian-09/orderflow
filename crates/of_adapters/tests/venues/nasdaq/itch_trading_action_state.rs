@@ -1,3 +1,9 @@
+//! Tests stateful application of Nasdaq ITCH trading-action messages.
+//!
+//! The suite verifies accepted status transitions, stale/repeated message handling, and
+//! preservation of prior state after invalid updates. It complements `itch_trading_action`, which
+//! focuses on wire decoding rather than the state owner.
+
 #![cfg(feature = "nasdaq_itch")]
 
 use of_adapters::itch::{decode_itch5, ItchMessage, ItchMessageType};

@@ -1,3 +1,9 @@
+//! Tests the persistent container format for captured stream chunks.
+//!
+//! Golden wire bytes and owned round trips cover empty chunks, timed partial delivery, transport
+//! identity, version checks, and malformed input. The stream replay integration tests exercise how
+//! these loaded chunks are consumed by bounded readers.
+
 use std::{
     io::{self, Cursor, Write},
     time::Duration,

@@ -1,4 +1,8 @@
 //! Coordinated, generation-scoped ITCH directory and administrative controls.
+//!
+//! Key declarations and helpers are `admission`, `contracts`, `readiness`, `ItchMetadataState`. The
+//! file is grouped under `crates/of_adapters/src/venues/nasdaq` beside `itch`, `itch_directory`;
+//! the enclosing directory separates this responsibility from adjacent module concerns.
 
 use std::{fmt, sync::Arc};
 

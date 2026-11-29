@@ -1,3 +1,9 @@
+//! Tests replay of captured stream chunks through bounded receive buffers.
+//!
+//! The cases verify byte order, chunk boundaries, partial delivery, independent cloning/rewinding,
+//! and unchanged caller-buffer tails. They exercise the in-memory replay source used by stream
+//! fixture workflows rather than a live network socket.
+
 use of_adapters::{
     DatagramBatch, DatagramBatchLimits, StreamFixtureReplay, StreamReplayBufferError,
 };

@@ -1,3 +1,9 @@
+//! Tests WebSocket control-frame validation and handling.
+//!
+//! The cases cover control opcodes, payload constraints, close/ping/pong behavior, and
+//! malformed-frame rejection through the public WebSocket helpers. They validate protocol control
+//! semantics independently from any venue's application-message decoder.
+
 use std::{io::Cursor, time::Duration};
 
 use of_adapters::{

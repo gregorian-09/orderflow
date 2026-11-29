@@ -1,4 +1,9 @@
 //! Allocation-free execution metrics and service-level objective evaluation.
+//!
+//! Key declarations and helpers are `LATENCY_SUB_BUCKETS`, `LATENCY_BUCKET_COUNT`, `PPM_SCALE`,
+//! `ExecutionLatencyKind`, `ExecutionQueueKind`, plus related private support code. The file is
+//! grouped under `crates/of_execution/src/operations` beside `audit_bundle`, `certification_venue`;
+//! the enclosing directory separates this responsibility from adjacent module concerns.
 
 use std::error::Error;
 use std::fmt;

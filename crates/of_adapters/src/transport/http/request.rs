@@ -1,3 +1,10 @@
+//! Validated HTTP request construction and wire serialization.
+//!
+//! [`HttpRequest`] stores a method, endpoint, headers, and optional body, then encodes them into
+//! the bounded HTTP/1 request format consumed by `client`. Request-line and header syntax are
+//! checked before writing so malformed user input does not produce a partial request on the
+//! transport.
+
 use super::{
     allocation, invalid, limit, reserve, syntax, HttpEndpoint, HttpError, HttpHeader, HttpLimits,
     HttpMethod,

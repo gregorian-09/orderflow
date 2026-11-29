@@ -1,3 +1,10 @@
+//! Rolling JSONL storage for book and trade events.
+//!
+//! [`RollingStore`] appends normalized market events under a filesystem root, reads them back as
+//! typed records, and optionally applies size- and age-based retention. The storage policy is local
+//! to this append-only stream; the WAL and checkpoint modules provide separate recovery-oriented
+//! formats and guarantees.
+
 use super::*;
 
 /// Retention policy used by [`RollingStore`].

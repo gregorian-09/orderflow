@@ -1,3 +1,9 @@
+//! Tests the Nasdaq ITCH market-wide circuit-breaker state model.
+//!
+//! The cases verify threshold-level transitions, invalid/repeated updates, and retention of state
+//! for downstream market-status decisions. This metadata path is separate from ordinary order-level
+//! book updates.
+
 #![cfg(feature = "nasdaq_itch")]
 
 use of_adapters::itch::{decode_itch5, ItchMessage, ItchMessageType};

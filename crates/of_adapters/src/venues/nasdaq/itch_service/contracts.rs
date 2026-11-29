@@ -1,4 +1,10 @@
 //! Validated service configuration and redacted lifecycle contracts.
+//!
+//! Key declarations and helpers are `ItchServiceError`, `transport`, `ItchServiceLimits`,
+//! `ItchGlimpseEndpoint`, `ItchServiceConfig`, plus related private support code. The file is
+//! grouped under `crates/of_adapters/src/venues/nasdaq/itch_service` beside `controller`,
+//! `glimpse`; the enclosing directory separates this responsibility from adjacent module concerns.
+
 use crate::{soupbintcp::SoupBinTcpLoginRequest, transport::*};
 use std::{fmt, net::SocketAddr, time::Duration};
 

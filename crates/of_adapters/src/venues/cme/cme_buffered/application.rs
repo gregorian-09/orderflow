@@ -1,4 +1,8 @@
 //! Candidate-only decoded entry application; no live state is exposed to callbacks.
+//!
+//! Key declarations and helpers are `Progress`, `Mode`, `CmeMdpPacketApplication`. The file is
+//! grouped under `crates/of_adapters/src/venues/cme/cme_buffered` beside `contracts`, `replay`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
 
 use super::*;
 use crate::{CmeMdpMbpEntry, CmeMdpMbpRecoveryDecision};

@@ -1,3 +1,14 @@
+//! Maps Rust runtime and execution results to stable C error codes.
+//!
+//! The conversion helpers centralize status mapping for exported functions so equivalent Rust
+//! failures produce consistent C results. They do not dereference caller pointers or perform
+//! resource ownership operations; those checks belong to the boundary support functions.
+//!
+//! Key declarations and helpers are `map_runtime_error`, `map_execution_result`,
+//! `map_execution_error`, `map_concurrent_execution_error`, `route_configs_from_ffi`, plus related
+//! private support code. The file is grouped under `crates/of_ffi_c/src/support` beside `support`,
+//! `types`; the enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 pub(crate) fn map_runtime_error(err: &RuntimeError) -> i32 {

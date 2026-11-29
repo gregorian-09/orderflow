@@ -1,4 +1,12 @@
 //! Source-specific latency, recovery, loss and async delivery accounting.
+//!
+//! Test cases include
+//! `engine_measures_owned_queue_receive_and_processing_stages_without_changing_legacy_metrics`,
+//! `incompatible_missing_and_disabled_receive_times_never_create_zero_latency_samples`,
+//! `unsafe_adapter_prefix_and_overload_are_discarded_not_successfully_processed`,
+//! `processing_error_counts_the_attempt_separately_from_its_unprocessed_suffix`, among related
+//! boundary cases. The file is grouped under `crates/of_runtime/tests/observability`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
 
 use of_adapters::{
     AdapterError, AdapterHealth, AdapterOperationalStatus, AdapterResult, MarketDataAdapter,

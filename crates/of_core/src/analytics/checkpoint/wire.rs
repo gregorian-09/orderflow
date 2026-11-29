@@ -1,4 +1,10 @@
 //! Version-one little-endian state encoding with bounds checked before allocation.
+//!
+//! Key declarations and helpers are `MAGIC`, `MAX_REPLAY_WINDOWS`, `Reader`, `validate_tickbar`,
+//! `validate_tick_time`, plus related private support code. The file is grouped under
+//! `crates/of_core/src/analytics/checkpoint` beside `contracts`, `validation`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 const MAGIC: &[u8; 8] = b"OFACST\0\0";

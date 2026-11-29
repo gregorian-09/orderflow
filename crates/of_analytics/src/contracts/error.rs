@@ -1,3 +1,13 @@
+//! Error identities shared by analytics validation and computation.
+//!
+//! [`AnalyticsError`] distinguishes invalid domain inputs and unsupported analytical operations so
+//! callers can respond without parsing messages. It is used by feature, quality, liquidity, and
+//! market-analysis modules; it does not represent feed transport errors.
+//!
+//! Key declarations and helpers are `AnalyticsError`. The file is grouped under
+//! `crates/of_analytics/src/contracts` beside `features`, `quality`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Advanced analytics error.

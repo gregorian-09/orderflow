@@ -1,3 +1,9 @@
+//! Tests replay of captured WebSocket message payloads and kinds.
+//!
+//! The cases cover text, binary, empty messages, burst/late schedules, and validation of kind tags
+//! and timing metadata before publication. Session lifecycle-event replay is tested separately in
+//! `websocket_session_replay`.
+
 use std::{error::Error as _, time::Duration};
 
 use of_adapters::{

@@ -1,3 +1,15 @@
+//! Implements a liquidity-seeking child-order strategy.
+//!
+//! The strategy chooses bounded child actions from supplied depth and execution context. Its output
+//! is a recommendation for the execution layer to validate and route; it does not access venue
+//! queues or bypass OMS risk controls.
+//!
+//! Key declarations and helpers are `LiquiditySeekingAction`, `LiquiditySeekingCandidate`,
+//! `LiquiditySeekingConfig`, `LiquiditySeekingAllocation`, `LiquiditySeekingDecision`, plus related
+//! private support code. The file is grouped under `crates/of_execution_algos/src/strategies`
+//! beside `market_making`, `passive`; the enclosing directory separates this responsibility from
+//! adjacent module concerns.
+
 use super::*;
 
 /// Liquidity-seeking action selected for one route.

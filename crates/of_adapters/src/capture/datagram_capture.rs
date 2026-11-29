@@ -1,4 +1,9 @@
 //! Versioned, bounded datagram capture I/O for deterministic timed replay.
+//!
+//! Key declarations and helpers are `DATAGRAM_CAPTURE_MAGIC`, `DATAGRAM_CAPTURE_VERSION`,
+//! `DatagramCaptureError`, `DatagramCapture`, `write_datagram_capture`. The file is grouped under
+//! `crates/of_adapters/src/capture` beside `capture_container`, `datagram_replay`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
 
 use std::{
     collections::TryReserveError,

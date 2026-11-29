@@ -1,3 +1,10 @@
+//! Rithmic market-data adapter and its session/message handling.
+//!
+//! `RithmicAdapter` owns provider configuration, connection/session state, subscription requests,
+//! inbound message parsing, and conversion into core book/trade events. It implements the shared
+//! `MarketDataAdapter` boundary; endpoint credentials and deployment connectivity remain
+//! caller-provided, and the adapter does not claim a live exchange session in tests.
+
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 

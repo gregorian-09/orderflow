@@ -1,4 +1,10 @@
 //! Versioned binary codec for canonical normalized market-data events.
+//!
+//! Key declarations and helpers are `NORMALIZED_EVENT_MAGIC`, `NORMALIZED_EVENT_VERSION`,
+//! `NORMALIZED_EVENT_HEADER_LEN`, `BOOK_KIND`, `TRADE_KIND`, plus related private support code. The
+//! file is grouped under `crates/of_persist/src/market_data` beside `market_data_segmented`,
+//! `market_data_writer`; the enclosing directory separates this responsibility from adjacent module
+//! concerns.
 
 use super::{MarketDataWalRecord, MarketDataWalRecordKind};
 use of_core::{BookAction, BookUpdate, Side, SymbolId, TradePrint};

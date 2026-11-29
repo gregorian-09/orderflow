@@ -1,4 +1,12 @@
 //! Native-model identity/configuration binding and atomic restore under malformed state.
+//!
+//! Test cases include `all_six_native_models_restore_and_continue_through_the_public_trait`,
+//! `changed_threshold_and_auxiliary_configuration_cannot_be_imported`,
+//! `unsafe_native_arithmetic_is_rejected_without_querying_or_mutating_the_receiver`,
+//! `sweep_zero_threshold_short_circuiting_preserves_safe_extreme_inputs`, among related boundary
+//! cases. The file is grouped under `crates/of_signals/tests/persistence`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use of_core::{AnalyticsSnapshot, SignalSnapshot, SignalState};
 use of_signals::*;
 

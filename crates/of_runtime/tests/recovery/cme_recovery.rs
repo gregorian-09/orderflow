@@ -1,4 +1,10 @@
 //! CME baseline, scoped recovery, bounded replay and readiness handoff.
+//!
+//! Test cases include `cme_gap_closes_scope_and_trusted_restart_republishes_after_native_reset`.
+//! The file is grouped under `crates/of_runtime/tests/recovery` beside `binance_recovery`,
+//! `nasdaq_recovery`; the enclosing directory separates this responsibility from adjacent module
+//! concerns.
+
 use of_adapters::{
     CmeMdpDecimalPriceScale, CmeMdpFeed, CmeMdpMatchEventLimits, CmeMdpMbpRecoverySession,
     CmeMdpRuntimeAdapter, MarketDataAdapter, SubscribeReq,

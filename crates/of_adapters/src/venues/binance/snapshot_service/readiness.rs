@@ -1,4 +1,9 @@
 //! Immutable concrete scope bindings; loss paths call only atomic revocation.
+//!
+//! It contains the implementation helpers for this module responsibility. The file is grouped under
+//! `crates/of_adapters/src/venues/binance/snapshot_service` beside `capture`, `contracts`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 #[cfg(feature = "source-readiness")]
 use crate::{MarketDataAdapter, SymbolId};
 

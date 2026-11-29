@@ -1,4 +1,10 @@
 //! Exclusive source ownership, real metadata admission and native handoff.
+//!
+//! Key declarations and helpers are `contracts`, `metadata`, `polling`, `publication`, `snapshot`,
+//! plus related private support code. The file is grouped under
+//! `crates/of_runtime/src/isolation/nasdaq_recovery` beside `contracts`, `metadata`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 use of_adapters::{
     ItchMarketDataAdapter, ItchMetadataGeneration, ItchMetadataOrigin, ItchMetadataReadiness,

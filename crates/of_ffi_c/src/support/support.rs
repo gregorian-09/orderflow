@@ -1,3 +1,14 @@
+//! Validates and converts common C strings, symbols, and input arrays.
+//!
+//! These helpers define the FFI boundary rules for null pointers, UTF-8 strings, CSV values, and
+//! symbol conversion before data enters Rust domain APIs. Export modules use them to keep
+//! validation consistent and prevent malformed foreign input from reaching internal state.
+//!
+//! Key declarations and helpers are `cstr_to_string`, `non_empty_string`, `parse_csv`,
+//! `symbol_from_ffi`, `symbol_from_ffi_ref`, plus related private support code. The file is grouped
+//! under `crates/of_ffi_c/src/support` beside `helpers`, `types`; the enclosing directory separates
+//! this responsibility from adjacent module concerns.
+
 use std::ffi::{c_char, c_void, CStr};
 use std::ptr;
 use std::sync::atomic::Ordering;

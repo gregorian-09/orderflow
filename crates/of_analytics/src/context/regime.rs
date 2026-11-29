@@ -1,3 +1,14 @@
+//! Defines market-regime inputs used to classify prevailing trading conditions.
+//!
+//! [`RegimeInput`] carries spread and related market observations into regime analysis. It is the
+//! input contract between market measurements and consumers that adapt behavior; this module does
+//! not collect feeds or impose a trading policy.
+//!
+//! Key declarations and helpers are `RegimeKind`, `RegimeInput`, `RegimeSnapshot`,
+//! `RegimeClassifier`, `TrendRegimeKind`, plus related private support code. The file is grouped
+//! under `crates/of_analytics/src/context` beside `cross_asset`, `derivatives`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Market regime classification.

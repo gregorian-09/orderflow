@@ -1,3 +1,14 @@
+//! Describes configurable signal parameters and model registry metadata.
+//!
+//! The registry contracts capture parameter names, types, defaults, and output semantics so tools
+//! can inspect or configure models without knowing their implementation. Validation and model
+//! construction consume these descriptors through higher-level registration code.
+//!
+//! Key declarations and helpers are `SignalOutputSemantics`, `SignalParameterValue`,
+//! `SignalParameterKind`, `SignalParameterDescriptor`, `SignalDescriptor`, plus related private
+//! support code. The file is grouped under `crates/of_signals/src/models` beside `builtin`,
+//! `ensemble`; the enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Shape of output produced by a signal module.

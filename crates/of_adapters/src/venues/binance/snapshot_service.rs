@@ -1,4 +1,10 @@
 //! Bounded REST/stream orchestration, opt-in through a separate runtime adapter.
+//!
+//! Key declarations and helpers are `capture`, `contracts`, `controller`, `publication`,
+//! `readiness`, plus related private support code. The file is grouped under
+//! `crates/of_adapters/src/venues/binance` beside `depth`, `reconciled`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 mod capture;
 mod contracts;
 mod controller;

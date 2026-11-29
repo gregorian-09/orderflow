@@ -1,3 +1,14 @@
+//! Estimates queue position from observed order-level updates.
+//!
+//! [`QueuePositionEstimate`] and [`QueueUpdateKind`] describe quantity ahead and the changes
+//! applied to that estimate. The model consumes caller-supplied queue events and does not claim
+//! access to hidden venue priority or unobserved orders.
+//!
+//! Key declarations and helpers are `QueueUpdateKind`, `QueuePositionEstimate`, `QueueFillConfig`,
+//! `QueueFillUpdate`, `QueueFillSnapshot`, plus related private support code. The file is grouped
+//! under `crates/of_analytics/src/liquidity` beside `depth`, `impact`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Queue update kind.

@@ -1,3 +1,10 @@
+/// Tests the FIX execution adapter's translation boundary.
+///
+/// The cases encode real FIX messages, parse them through `of_fix`, and check that execution
+/// reports become canonical execution events with the expected identifiers, quantities, prices, and
+/// lifecycle status. These tests protect the mapping and decimal-scaling contract implemented by
+/// `fix_mapping` and `fix_support`; they do not exercise a live FIX session or remote venue.
+
 #[cfg(test)]
 mod tests {
     use super::*;

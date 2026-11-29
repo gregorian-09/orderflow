@@ -1,3 +1,14 @@
+//! Coordinates execution intents across a portfolio of orders.
+//!
+//! The module applies portfolio-level inputs to determine allocation or pacing decisions shared by
+//! child strategies. It does not maintain authoritative positions or replace the execution core's
+//! order and risk state.
+//!
+//! Key declarations and helpers are `BasketLegRole`, `BasketLeg`, `BasketChildAllocation`,
+//! `BasketDecision`, `BasketPlanner`, plus related private support code. The file is grouped under
+//! `crates/of_execution_algos/src/strategies` beside `liquidity_seeking`, `market_making`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Basket or spread leg side in the portfolio objective.

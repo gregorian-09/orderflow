@@ -1,4 +1,9 @@
 //! Deterministic, transport-independent FIX session coordination.
+//!
+//! Key declarations and helpers are `NANOS_PER_SECOND`, `TEST_REQUEST_ID_CAPACITY`,
+//! `TEST_REQUEST_PREFIX`, `FixSessionEngineConfig`, `FixSessionConfigError`, plus related private
+//! support code. The file is grouped under `crates/of_fix/src/session` beside `resend`, `sequence`;
+//! the enclosing directory separates this responsibility from adjacent module concerns.
 
 use std::error::Error;
 use std::fmt;

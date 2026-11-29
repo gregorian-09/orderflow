@@ -1,3 +1,15 @@
+//! Defines engine defaults and environment-backed runtime tuning values.
+//!
+//! These constants and private types centralize event-poll and circuit-breaker settings consumed by
+//! the engine core. They keep environment parsing and default selection consistent without changing
+//! the public engine configuration schema.
+//!
+//! Key declarations and helpers are `MAX_EVENTS_PER_POLL_ENV`, `CIRCUIT_BREAKER_FAILURES_ENV`,
+//! `CIRCUIT_BREAKER_COOLDOWN_MS_ENV`, `DEFAULT_CIRCUIT_BREAKER_COOLDOWN_MS`,
+//! `MAX_ANALYTICS_WINDOW_LEN`, plus related private support code. The file is grouped under
+//! `crates/of_runtime/src/engine` beside `clock`, `engine`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
+
 use super::*;
 
 pub(crate) const MAX_EVENTS_PER_POLL_ENV: &str = "OF_RUNTIME_MAX_EVENTS_PER_POLL";

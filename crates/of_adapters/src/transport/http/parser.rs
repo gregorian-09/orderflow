@@ -1,3 +1,11 @@
+//! Incremental HTTP/1 response parser over a bounded byte source.
+//!
+//! The parser reads status lines, headers, and response bodies under configured limits, handling
+//! content length and chunked transfer framing before returning an
+//! [`HttpResponse`](super::HttpResponse). Socket reads are supplied through the local `Source`
+//! abstraction by `client`; syntax validation and public request/response contracts live in sibling
+//! modules.
+
 use super::{
     allocation, limit, malformed, reserve, syntax, transport, HttpError, HttpErrorKind, HttpHeader,
     HttpLimits, HttpMethod, HttpResponse,

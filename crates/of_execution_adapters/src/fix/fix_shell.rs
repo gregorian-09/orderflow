@@ -1,3 +1,11 @@
+//! Lifecycle shell for a FIX-backed [`ExecutionAdapter`].
+//!
+//! The shell stores session configuration and exposes the execution adapter contract's connect,
+//! submit, cancel, amend, poll, and disconnect operations. It is the integration point for a FIX
+//! session transport; message layouts and report conversion are defined by the sibling `fix_model`,
+//! `fix_mapping`, and `fix_support` modules. It does not itself establish a network connection or
+//! claim exchange connectivity.
+
 use super::*;
 
 /// FIX execution adapter shell.

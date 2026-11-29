@@ -1,4 +1,9 @@
 //! Transport-neutral snapshot and incremental recovery state machine.
+//!
+//! Key declarations and helpers are `RecoveryState`, `RecoveryOperation`, `RecoveryError`,
+//! `RecoveryDecision`, `RecoveryController`. The file is grouped under
+//! `crates/of_adapters/src/recovery` beside `recovery_deadline`, `rest_snapshot`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
 
 use std::error::Error;
 use std::fmt;

@@ -1,4 +1,13 @@
 //! Real channel loss closes shared consumer admission without a runtime callback.
+//!
+//! Test cases include `channel_gap_revokes_both_instruments_and_replay_does_not_reopen_permission`,
+//! `bindings_validate_atomically_and_subscription_changes_are_scoped`,
+//! `source_drop_and_cooperative_cancellation_revoke_without_a_driver`,
+//! `detected_gap_closes_consumers_before_replay_classifier_runs`, among related boundary cases. The
+//! file is grouped under `crates/of_adapters/tests/venues/nasdaq` beside `itch_atomic_replay`,
+//! `itch_buffered_recovery`; the enclosing directory separates this responsibility from adjacent
+//! module concerns.
+
 use super::*;
 use of_readiness::{
     ReadinessAction as Action, ReadinessAuthority, ReadinessEvidence, ReadinessScope,

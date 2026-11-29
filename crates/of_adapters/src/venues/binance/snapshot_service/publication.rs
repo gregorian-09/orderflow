@@ -1,4 +1,9 @@
 //! Owner-bound accepted-book images for downstream atomic recovery publication.
+//!
+//! Key declarations and helpers are `BinanceRecoveryImage`. The file is grouped under
+//! `crates/of_adapters/src/venues/binance/snapshot_service` beside `capture`, `contracts`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 use of_core::BookSnapshot;
 use std::sync::Arc;

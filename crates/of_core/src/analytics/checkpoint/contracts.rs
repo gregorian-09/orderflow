@@ -1,4 +1,11 @@
 //! Opaque accumulator state and bounded checkpoint allocation policy.
+//!
+//! Key declarations and helpers are `ANALYTICS_STATE_SCHEMA_VERSION`, `AnalyticsStateError`,
+//! `AnalyticsStateLimits`, `AnalyticsAccumulatorState`, `TickbarState`, plus related private
+//! support code. The file is grouped under `crates/of_core/src/analytics/checkpoint` beside
+//! `validation`, `wire`; the enclosing directory separates this responsibility from adjacent module
+//! concerns.
+
 use super::super::*;
 
 /// Current binary schema version for native accumulator state.

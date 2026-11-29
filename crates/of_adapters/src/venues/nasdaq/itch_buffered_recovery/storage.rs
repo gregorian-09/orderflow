@@ -1,4 +1,8 @@
 //! Preallocated append-only capture storage with an ordered replay cursor.
+//!
+//! Key declarations and helpers are `Record`, `PayloadQueue`. The file is grouped under
+//! `crates/of_adapters/src/venues/nasdaq/itch_buffered_recovery` beside `transaction`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
 
 use super::ItchBufferedRecoveryError;
 

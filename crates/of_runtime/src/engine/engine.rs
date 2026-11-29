@@ -1,3 +1,15 @@
+//! Groups the runtime engine implementation and its focused private modules.
+//!
+//! This module declares and re-exports the engine core, public types, and diagnostic helpers while
+//! keeping lifecycle and processing behavior in separate files. The engine composes adapter,
+//! analytics, signal, and persistence boundaries; individual modules own their respective state
+//! transitions.
+//!
+//! Key declarations and helpers are `checkpoint`, `async_supervisor`, `metrics`, `source_metrics`,
+//! `supervisor`, plus related private support code. The file is grouped under
+//! `crates/of_runtime/src/engine` beside `clock`, `engine_core`; the enclosing directory separates
+//! this responsibility from adjacent module concerns.
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 pub(crate) use std::error::Error;
 pub(crate) use std::fmt;

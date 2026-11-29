@@ -1,3 +1,14 @@
+//! Shared validation and bounded arithmetic helpers for analytics modules.
+//!
+//! These private helpers validate book levels and compute reusable depth, sweep-quantity, and slope
+//! values. Liquidity analyzers share them so input rules and calculations stay consistent across
+//! public analytics results.
+//!
+//! Key declarations and helpers are `validate_levels`, `depth_sum`, `sweep_qty`, `depth_slope_bps`,
+//! `depth_convexity_bps`, plus related private support code. The file is grouped under
+//! `crates/of_analytics/src/support`; the enclosing directory separates this responsibility from
+//! adjacent module concerns.
+
 use super::*;
 
 pub(crate) fn validate_levels(levels: &[BookLevel]) -> Result<(), AnalyticsError> {

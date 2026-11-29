@@ -1,4 +1,9 @@
 //! Owned bounded CME packets and atomic multi-instrument recovery application.
+//!
+//! Key declarations and helpers are `application`, `contracts`, `replay`, `storage`,
+//! `CmeMdpBufferedRecovery`, plus related private support code. The file is grouped under
+//! `crates/of_adapters/src/venues/cme` beside `cme_channel`, `cme_conformance`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
 
 use crate::{
     decode_cme_mdp_channel_reset, CmeMdpChannelAdmission, CmeMdpChannelError,

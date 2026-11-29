@@ -1,3 +1,14 @@
+//! Defines route safety policy for disconnected or degraded venues.
+//!
+//! The policy controls whether new orders are rejected and whether risk-reducing actions such as
+//! cancel remain allowed under disconnection. It supplies decisions to OMS orchestration but does
+//! not detect transport health or reconnect a venue.
+//!
+//! Key declarations and helpers are `DisconnectPolicy`, `RouteSafetyPolicy`, `SafetyCondition`,
+//! `SafetyPolicyAction`, `SafetyContext`, plus related private support code. The file is grouped
+//! under `crates/of_execution/src/oms` beside `oms`, `oms_allocation`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Route safety behavior during disconnects and kill switches.

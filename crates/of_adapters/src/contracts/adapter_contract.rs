@@ -1,3 +1,10 @@
+//! Provider-neutral market-data events, errors, and adapter lifecycle contract.
+//!
+//! [`RawEvent`] is the normalized handoff from a provider implementation to the runtime, while
+//! [`MarketDataAdapter`] defines subscription, polling, status, and lifecycle operations. Venue
+//! codecs and transports produce these values; runtime processing must not depend on
+//! provider-specific message layouts.
+
 use super::*;
 
 /// Raw adapter event stream.

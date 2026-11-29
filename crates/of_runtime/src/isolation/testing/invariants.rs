@@ -1,4 +1,12 @@
 //! Hostile complete checkpoints and exhaustion of private monotonic fences.
+//!
+//! Test cases include `snapshot_reset_repairs_poisoned_model_without_evaluating_its_observations`,
+//! `exhausted_closure_and_observation_generations_never_wrap_or_reopen`,
+//! `compatible_native_frames_cannot_expand_leaf_symbols_book_or_profile`,
+//! `failed_native_registration_does_not_revoke_existing_or_offered_host_gates`, among related
+//! boundary cases. The file is grouped under `crates/of_runtime/src/isolation/testing`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 use of_core::{BookAction, Side};
 use of_readiness::{

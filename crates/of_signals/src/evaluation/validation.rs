@@ -1,3 +1,15 @@
+//! Defines replay events and outcome measures for signal validation.
+//!
+//! The types represent direction, markout observations, and event context used to score emitted
+//! signals against later prices. Validation consumes recorded outcomes and does not guarantee that
+//! historical performance predicts future execution results.
+//!
+//! Key declarations and helpers are `SignalMarkoutDirection`, `SignalReplayEvent`,
+//! `SignalValidationConfig`, `SignalValidationWarning`, `SignalValidationSample`, plus related
+//! private support code. The file is grouped under `crates/of_signals/src/evaluation` beside
+//! `calibration`, `explanation`; the enclosing directory separates this responsibility from
+//! adjacent module concerns.
+
 use super::*;
 
 /// Directional markout label used by signal validation.

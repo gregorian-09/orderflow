@@ -1,3 +1,14 @@
+//! Defines typed risk-check inputs, outcomes, and failure reasons.
+//!
+//! These contracts let execution orchestration apply pre-trade controls consistently before adapter
+//! side effects. They describe risk decisions but do not implement an account-specific limit model
+//! or source authoritative positions.
+//!
+//! Key declarations and helpers are `RiskRejectReason`, `RiskDecision`, `RiskLimits`,
+//! `RiskContext`, `RiskCheck`, plus related private support code. The file is grouped under
+//! `crates/of_execution_core/src/risk`; the enclosing directory separates this responsibility from
+//! adjacent module concerns.
+
 use super::*;
 
 /// Structured risk rejection reason.

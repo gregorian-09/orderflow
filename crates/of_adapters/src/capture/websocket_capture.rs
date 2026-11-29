@@ -1,4 +1,10 @@
 //! Bounded, typed WebSocket application-message capture files.
+//!
+//! Key declarations and helpers are `decode_message_kind`, `encode_message_kind`,
+//! `WEBSOCKET_CAPTURE_MAGIC`, `WEBSOCKET_CAPTURE_VERSION`, `WebSocketCaptureError`, plus related
+//! private support code. The file is grouped under `crates/of_adapters/src/capture` beside
+//! `capture_container`, `datagram_capture`; the enclosing directory separates this responsibility
+//! from adjacent module concerns.
 
 use std::{
     error::Error,

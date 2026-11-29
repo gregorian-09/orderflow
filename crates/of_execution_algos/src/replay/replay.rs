@@ -1,3 +1,14 @@
+//! Replays deterministic market and execution observations into algorithm strategies.
+//!
+//! This module provides replay inputs and iteration behavior used to evaluate strategy decisions
+//! against a recorded sequence. It is an offline evaluation surface; it does not provide a live
+//! market-data subscription or guarantee simulation fidelity beyond the supplied fixtures.
+//!
+//! Key declarations and helpers are `AlgoReplayEvent`, `AlgoReplayInput`, `AlgoReplayIdScheme`,
+//! `AlgoReplayStep`, `AlgoReplaySummary`, plus related private support code. The file is grouped
+//! under `crates/of_execution_algos/src/replay`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Replay event consumed by an algorithm harness.

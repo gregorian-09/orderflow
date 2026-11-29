@@ -1,3 +1,14 @@
+//! Maintains bounded specialized analytics such as kinetic-energy measurements.
+//!
+//! The trackers in this module derive secondary statistics from recent trades while enforcing
+//! explicit history capacity. They complement the main accumulator with focused measurements and
+//! expose snapshots without owning feed ingestion.
+//!
+//! Key declarations and helpers are `checkpoint_state`, `KineticEnergySnapshot`,
+//! `KineticEnergyTracker`, `DarkPoolSnapshot`, `DarkPoolTracker`, plus related private support
+//! code. The file is grouped under `crates/of_core/src/analytics` beside `accumulator`, `patterns`;
+//! the enclosing directory separates this responsibility from adjacent module concerns.
+
 #[path = "owner_state/specialized.rs"]
 mod checkpoint_state;
 use super::*;

@@ -1,3 +1,14 @@
+//! Persists execution journal entries and order lifecycle records.
+//!
+//! The journal implementation serializes execution events to an append-oriented file and exposes
+//! the path and write policy used by the engine. Its failures are surfaced through
+//! `ExecutionResult`; replay and checkpoint recovery are defined in the recovery module.
+//!
+//! Key declarations and helpers are `FileExecutionJournal`, `WalJournalConfig`, `WalReplayResult`,
+//! `WalJournalMetrics`, `WalSegmentConfig`, plus related private support code. The file is grouped
+//! under `crates/of_execution/src/oms` beside `oms`, `oms_allocation`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Durable append-only execution journal.

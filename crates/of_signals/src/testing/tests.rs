@@ -1,3 +1,15 @@
+/// Tests public signal evaluation, explanation, stabilization, and persistence behavior.
+///
+/// Controlled snapshots and test-only models exercise emitted states, audit explanations, and
+/// checkpoint semantics across the crate. The suite verifies signal contracts without depending on
+/// live market feeds or order execution.
+///
+/// Test cases include `signal_explanation_json_exports_audit_payload`, `blocks_on_quality_issues`,
+/// `volume_imbalance_signal_uses_session_totals`,
+/// `cumulative_delta_signal_uses_cumulative_threshold`, among related boundary cases. The file is
+/// grouped under `crates/of_signals/src/testing`; the enclosing directory separates this
+/// responsibility from adjacent module concerns.
+
 #[cfg(test)]
 mod tests {
     use super::*;

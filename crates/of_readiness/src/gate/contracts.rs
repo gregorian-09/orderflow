@@ -1,4 +1,10 @@
 //! Immutable identities and trusted-host metadata attestations.
+//!
+//! Key declarations and helpers are `ReadinessError`, `ReadinessScopeDefinition`,
+//! `ReadinessAction`, `ReadinessEvidence`, `valid_identity`. The file is grouped under
+//! `crates/of_readiness/src/gate` beside `authority`, `tests`; the enclosing directory separates
+//! this responsibility from adjacent module concerns.
+
 use std::{
     error::Error,
     fmt,

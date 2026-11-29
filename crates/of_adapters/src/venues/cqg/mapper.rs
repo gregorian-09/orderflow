@@ -1,3 +1,9 @@
+//! Converts supported CQG inbound messages into provider-neutral raw events.
+//!
+//! The mapper receives a resolved contract symbol and a decoded protocol message, then produces the
+//! normalized book/trade/event representation used by the adapter poll path. It has no transport or
+//! session side effects, which keeps wire interpretation independently testable.
+
 use of_core::{BookAction, BookUpdate, Side, SymbolId, TradePrint};
 
 use super::proto::CqgInbound;

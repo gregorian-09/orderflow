@@ -1,11 +1,9 @@
 //! Bounded SoupBinTCP 3.0 framing and session primitives.
 //!
-//! The module stops at the SoupBinTCP envelope. It does not open sockets,
-//! schedule reconnects, or interpret the higher-level payload carried by a
-//! sequenced data packet. A caller can therefore compose it with an existing
-//! synchronous transport, a custom event loop, the Nasdaq ITCH codec, or a
-//! replay source without paying for an async runtime or an allocation on the
-//! packet path.
+//! The module stops at the SoupBinTCP envelope. It does not open sockets, schedule reconnects, or
+//! interpret the higher-level payload carried by a sequenced data packet. A caller can therefore
+//! compose it with an existing synchronous transport, a custom event loop, the Nasdaq ITCH codec,
+//! or a replay source without paying for an async runtime or an allocation on the packet path.
 
 use std::error::Error;
 use std::fmt;

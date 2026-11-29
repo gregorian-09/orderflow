@@ -1,4 +1,14 @@
 //! Actual stopped-WAL barriers, checkpoint restore and storage/policy failures.
+//!
+//! Test cases include
+//! `final_checkpoint_binds_the_single_stopped_wal_barrier_and_restores_tail_analytics`,
+//! `checkpoint_preflight_returns_the_unchanged_engine_and_permission`,
+//! `unproven_native_prefix_cannot_be_promoted_by_shutdown`,
+//! `external_wal_is_not_claimed_synced_and_host_retains_its_writer`, among related boundary cases.
+//! The file is grouped under `crates/of_runtime/tests/lifecycle/shutdown_owned` beside
+//! `concurrency`, `support`; the enclosing directory separates this responsibility from adjacent
+//! module concerns.
+
 use super::*;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);

@@ -1,4 +1,11 @@
 //! Public borrowed value types shared by CME definition decoders and consumers.
+//!
+//! Key declarations and helpers are `CmeMdpInstrumentDefinitionAction`,
+//! `CmeMdpDecodedInstrumentDefinition`, `CmeMdpDecodedInstrumentDefinitionWithSymbol`,
+//! `CmeMdpInstrumentPriceMetadata`, `CmeMdpDecodedInstrumentDefinitionWithPriceMetadata`, plus
+//! related private support code. The file is grouped under
+//! `crates/of_adapters/src/venues/cme/cme_instrument_definition` beside `decoder`, `pricing`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
 
 use super::*;
 use crate::{

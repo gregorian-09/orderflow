@@ -1,3 +1,14 @@
+//! Models route-level events used to analyze venue selection and execution paths.
+//!
+//! [`VenueRouteEvent`] records a typed route event and its associated measurements for downstream
+//! context analysis. Route orchestration remains in the execution layer; this module only defines
+//! the analytics-facing observation model.
+//!
+//! Key declarations and helpers are `VenueRouteEventKind`, `VenueRouteEvent`, `VenueRouteSnapshot`,
+//! `VenueRouteTracker`, `VenueRouteQualityConfig`, plus related private support code. The file is
+//! grouped under `crates/of_analytics/src/context` beside `cross_asset`, `derivatives`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Venue route event kind.

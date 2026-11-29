@@ -1,4 +1,10 @@
 //! Exact Decimal9 display scaling, tick-table selection, and option-strike joins.
+//!
+//! Key declarations and helpers are `CmeMdpDecimalPriceScale`, `CmeMdpPriceNormalizationError`,
+//! `normalize_cme_decimal9`, `CmeMdpOptionTickRule`, `CmeMdpVariableTickTable`, plus related
+//! private support code. The file is grouped under
+//! `crates/of_adapters/src/venues/cme/cme_instrument_definition` beside `contracts`, `decoder`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
 
 use super::*;
 use std::{error::Error, fmt};

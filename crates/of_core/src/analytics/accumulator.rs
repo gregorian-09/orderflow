@@ -1,3 +1,14 @@
+//! Maintains the core streaming analytics state for normalized trades.
+//!
+//! [`AnalyticsAccumulator`] updates price, volume, trade-count, window, and signal-related
+//! summaries as trades arrive, then produces snapshots for runtime consumers. It is the stateful
+//! aggregation center of `of_core`; domain event types are defined in `domain`, while persistence
+//! and signal evaluation are separate layers.
+//!
+//! Key declarations and helpers are `checkpoint`, `AnalyticsAccumulator`, `RecentTradeSample`. The
+//! file is grouped under `crates/of_core/src/analytics` beside `patterns`, `quality`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 #[path = "checkpoint/mod.rs"]
 mod checkpoint;

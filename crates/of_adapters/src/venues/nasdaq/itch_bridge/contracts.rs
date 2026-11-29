@@ -1,4 +1,11 @@
 //! Canonical identity, scaling, and explicit trade-classification contracts.
+//!
+//! Key declarations and helpers are `DAY_NS`, `ItchNormalizationError`, `ItchSymbolMapping`,
+//! `ItchUnmappedPolicy`, `ItchSnapshotTradePolicy`, plus related private support code. The file is
+//! grouped under `crates/of_adapters/src/venues/nasdaq/itch_bridge` beside `publication`,
+//! `readiness`; the enclosing directory separates this responsibility from adjacent module
+//! concerns.
+
 use crate::{FixedPointScale, ItchOrderSide};
 use of_core::{Side, SymbolId};
 use std::{collections::HashSet, fmt, num::NonZeroU32};

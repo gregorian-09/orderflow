@@ -1,4 +1,10 @@
 //! Bounded MoldUDP64 live/retransmission and SoupBinTCP GLIMPSE service owner.
+//!
+//! Key declarations and helpers are `contracts`, `controller`, `glimpse`, `observer`, `pending`,
+//! plus related private support code. The file is grouped under
+//! `crates/of_adapters/src/venues/nasdaq/itch_service` beside `contracts`, `controller`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 mod contracts;
 mod controller;
 mod glimpse;

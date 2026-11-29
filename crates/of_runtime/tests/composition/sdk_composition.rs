@@ -1,4 +1,10 @@
 //! A custom SDK venue reaches the unchanged generic Engine contract over real TCP.
+//!
+//! Test cases include
+//! `custom_venue_stream_reaches_runtime_analytics_without_provider_enum_changes`. The file is
+//! grouped under `crates/of_runtime/tests/composition` beside `nasdaq_composition`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 #[path = "../../../of_adapters/tests/support/sdk_venue.rs"]
 mod venue;
 use of_adapters::{

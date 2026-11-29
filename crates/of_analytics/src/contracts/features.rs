@@ -1,3 +1,14 @@
+//! Identifies analytics features and the units of their values.
+//!
+//! [`FeatureId`] and [`FeatureUnit`] provide the typed vocabulary used to describe measured
+//! features and their expected interpretation. These contracts connect feature producers with
+//! validation, calibration, and model consumers without embedding a storage format.
+//!
+//! Key declarations and helpers are `FeatureId`, `FeatureUnit`, `FeatureQuality`,
+//! `MissingValuePolicy`, `FeatureDefinition`, plus related private support code. The file is
+//! grouped under `crates/of_analytics/src/contracts` beside `error`, `quality`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Stable feature identifier.

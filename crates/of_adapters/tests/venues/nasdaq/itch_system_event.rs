@@ -1,3 +1,9 @@
+//! Tests decoding and state transitions for Nasdaq ITCH system events.
+//!
+//! The suite checks session-start, market-hours, and end-of-system-hours messages, including
+//! invalid codes and ordering constraints. The decoded lifecycle state gates whether downstream
+//! ITCH messages can be admitted.
+
 #![cfg(feature = "nasdaq_itch")]
 
 use of_adapters::itch::{decode_itch5, ItchMessage, ItchMessageType};

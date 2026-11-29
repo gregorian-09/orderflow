@@ -1,4 +1,11 @@
 //! Finite-epoch and unwind boundaries requiring private state injection.
+//!
+//! Key declarations and helpers are `exhausted_epoch_permanently_closes_without_wrapping`,
+//! `clock_callback_panic_revokes_previously_published_evidence`,
+//! `revocation_during_publication_validation_defeats_the_prepared_plan`. The file is grouped under
+//! `crates/of_readiness/src/gate` beside `authority`, `contracts`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 #[test]

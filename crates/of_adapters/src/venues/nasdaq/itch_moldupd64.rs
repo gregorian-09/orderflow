@@ -1,10 +1,9 @@
 //! Composed Nasdaq TotalView-ITCH over MoldUDP64 profile.
 //!
-//! The profile owns MoldUDP64 session/sequence state, the borrowed ITCH
-//! decoder, and bounded directory/order state. It does not own a multicast
-//! socket, a re-request socket, packet storage, or a retransmission scheduler.
-//! A caller can therefore use the same profile with multicast, unicast
-//! retransmissions, replay files, or a deterministic certification harness.
+//! The profile owns MoldUDP64 session/sequence state, the borrowed ITCH decoder, and bounded
+//! directory/order state. It does not own a multicast socket, a re-request socket, packet storage,
+//! or a retransmission scheduler. A caller can therefore use the same profile with multicast,
+//! unicast retransmissions, replay files, or a deterministic certification harness.
 
 use std::error::Error;
 use std::fmt;

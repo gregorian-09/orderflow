@@ -1,3 +1,9 @@
+//! Tests end-of-input handling for length-framed stream decoding.
+//!
+//! Every split point is exercised to distinguish complete frames from truncated prefixes, while
+//! verifying that errors preserve buffered bytes and parser cursors for retry or diagnosis. These
+//! cases cover protocol framing behavior above the shared stream socket transport.
+
 use of_adapters::{BinaryByteOrder, FramingError, LengthPrefixedFramer};
 
 fn append_prefix(bytes: &mut Vec<u8>, length: u64, width: usize, order: BinaryByteOrder) {

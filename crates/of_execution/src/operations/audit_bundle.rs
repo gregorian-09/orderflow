@@ -1,4 +1,10 @@
 //! Bounded, integrity-verifiable incident audit bundle export.
+//!
+//! Key declarations and helpers are `MANIFEST_FILE`, `MANIFEST_DIGEST_FILE`,
+//! `BUNDLE_SCHEMA_VERSION`, `MAX_INCIDENT_ID_BYTES`, `MAX_SOURCE_LABEL_BYTES`, plus related private
+//! support code. The file is grouped under `crates/of_execution/src/operations` beside
+//! `certification_venue`, `execution_slo`; the enclosing directory separates this responsibility
+//! from adjacent module concerns.
 
 use std::collections::HashSet;
 use std::error::Error;

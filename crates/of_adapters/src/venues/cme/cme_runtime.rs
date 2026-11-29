@@ -1,4 +1,11 @@
 //! Normalization from validated CME futures MBP rows to runtime events.
+//!
+//! Key declarations and helpers are `CmeMdpRuntimeTimestamps`, `CmeMdpRuntimeEventError`,
+//! `append_cme_mdp_futures_book_snapshot_delta`,
+//! `append_cme_mdp_futures_book_snapshot_delta_through_depth`, `validate_snapshot_pair`, plus
+//! related private support code. The file is grouped under `crates/of_adapters/src/venues/cme`
+//! beside `cme_buffered`, `cme_channel`; the enclosing directory separates this responsibility from
+//! adjacent module concerns.
 
 use crate::{
     BookUpdate, CmeMdpDecimalPriceScale, CmeMdpDecodedFuturesDefinitionWithPriceDisplay,

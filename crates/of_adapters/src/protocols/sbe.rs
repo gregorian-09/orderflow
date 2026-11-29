@@ -1,9 +1,9 @@
 //! Bounded, borrowed primitives for FIX Simple Binary Encoding profiles.
 //!
-//! This module deliberately stops at the SBE wire boundary. It decodes the
-//! standard message header, optional two-byte message-size prefix used by
-//! several transports, and repeating-group dimensions. It does not assign
-//! venue meaning to template identifiers, sequence fields, or timestamps.
+//! This module deliberately stops at the SBE wire boundary. It decodes the standard message header,
+//! optional two-byte message-size prefix used by several transports, and repeating-group
+//! dimensions. It does not assign venue meaning to template identifiers, sequence fields, or
+//! timestamps.
 
 use std::error::Error;
 use std::fmt;

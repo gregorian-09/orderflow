@@ -1,4 +1,10 @@
 //! Provider-native raw message capture over the segmented market-data WAL.
+//!
+//! Key declarations and helpers are `RAW_CAPTURE_MAGIC`, `RAW_CAPTURE_VERSION`,
+//! `RAW_CAPTURE_HEADER_LEN`, `RawCaptureTimestampSource`, `RawCaptureFlags`, plus related private
+//! support code. The file is grouped under `crates/of_persist/src/market_data` beside
+//! `market_data_segmented`, `market_data_writer`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
 
 use super::{
     BoundedMarketDataWalWriter, BoundedMarketDataWriterConfig, BoundedMarketDataWriterMetrics,

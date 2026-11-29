@@ -1,4 +1,9 @@
 //! Fixed-capacity CME Market by Order state.
+//!
+//! Key declarations and helpers are `CmeMdpMboOrder`, `CmeMdpMboUpdateAction`, `CmeMdpMboUpdate`,
+//! `CmeMdpMboApply`, `CmeMdpMboBookError`, plus related private support code. The file is grouped
+//! under `crates/of_adapters/src/venues/cme` beside `cme_buffered`, `cme_channel`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
 
 use crate::CmeMdpMbpSide;
 use std::{error::Error, fmt};

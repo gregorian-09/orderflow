@@ -1,9 +1,9 @@
 //! Preallocated Nasdaq ITCH stock-locate and instrument directory.
 //!
-//! TotalView-ITCH assigns stock-locate codes for the trading day. The code is
-//! carried by order messages while the symbol and instrument metadata arrive
-//! through `R` Stock Directory messages. This module keeps that mapping
-//! explicit and bounded without allocating when a directory entry is updated.
+//! TotalView-ITCH assigns stock-locate codes for the trading day. The code is carried by order
+//! messages while the symbol and instrument metadata arrive through `R` Stock Directory messages.
+//! This module keeps that mapping explicit and bounded without allocating when a directory entry is
+//! updated.
 
 use std::error::Error;
 use std::fmt;

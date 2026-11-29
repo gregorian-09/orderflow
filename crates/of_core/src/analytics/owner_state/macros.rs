@@ -1,4 +1,9 @@
 //! Explicit field lists freeze the version-one wire contract independently of declarations.
+//!
+//! It contains the implementation helpers for this module responsibility. The file is grouped under
+//! `crates/of_core/src/analytics/owner_state` beside `codec`, `configuration`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 macro_rules! field_codec {
     ($type:ident { $($field:ident : $field_type:ty),+ $(,)? }) => {
         impl $crate::owner_state::codec::Field for $type {

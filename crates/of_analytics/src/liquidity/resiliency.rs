@@ -1,3 +1,14 @@
+//! Captures liquidity recovery observations after market or execution shocks.
+//!
+//! [`ResiliencySample`] carries timestamped spread and depth context used to measure how liquidity
+//! returns. It defines observations for analytics consumers rather than scheduling recovery or
+//! changing quotes.
+//!
+//! Key declarations and helpers are `ResiliencySample`, `ResiliencyConfig`, `ResiliencySnapshot`,
+//! `ResiliencyTracker`. The file is grouped under `crates/of_analytics/src/liquidity` beside
+//! `depth`, `impact`; the enclosing directory separates this responsibility from adjacent module
+//! concerns.
+
 use super::*;
 
 /// Liquidity resiliency sample.

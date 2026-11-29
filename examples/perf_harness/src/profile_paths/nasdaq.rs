@@ -1,4 +1,9 @@
 //! Full SoupBinTCP/MoldUDP64, ITCH book, normalization, and recovery benchmark.
+//!
+//! Key declarations and helpers are `nasdaq_fixture`, `NASDAQ_SOUP_PROFILE`, `NASDAQ_MOLD_PROFILE`,
+//! `NASDAQ_BASELINE_PACKET`, `run_nasdaq`, plus related private support code. The file is grouped
+//! under `examples/perf_harness/src/profile_paths` beside `cme`; the enclosing directory separates
+//! this responsibility from adjacent module concerns.
 
 use super::super::*;
 use of_adapters::{ItchNoAggressor, ItchServiceState};

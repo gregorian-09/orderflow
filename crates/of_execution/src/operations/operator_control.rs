@@ -1,4 +1,10 @@
 //! Permission-ready, journaled OMS operator command orchestration.
+//!
+//! Key declarations and helpers are `EXECUTION_OPERATOR_ACTOR_CAPACITY`, `OPERATOR_AUDIT_MAGIC`,
+//! `OPERATOR_AUDIT_VERSION`, `OPERATOR_AUDIT_HEADER_LEN`, `ExecutionOperatorActorId`, plus related
+//! private support code. The file is grouped under `crates/of_execution/src/operations` beside
+//! `audit_bundle`, `certification_venue`; the enclosing directory separates this responsibility
+//! from adjacent module concerns.
 
 use std::error::Error;
 use std::fmt;

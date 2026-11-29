@@ -1,3 +1,13 @@
+//! Tracks FIX resend requests and replay eligibility for session messages.
+//!
+//! This module defines the sequence-range behavior used to answer peer resend requests and
+//! distinguish replayable application messages from session traffic. It works with sequence state
+//! and transcript records but does not own the underlying network connection.
+//!
+//! Key declarations and helpers are `FixResendStore`, `FixSequenceTracker`. The file is grouped
+//! under `crates/of_fix/src/session` beside `sequence`, `session`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Bounded in-memory FIX resend store.

@@ -1,4 +1,10 @@
 //! Public control-plane journeys: policy effects, failure rollback and plan ownership.
+//!
+//! Test cases include `file_candidate_preserves_live_state_and_applies_audit_policy_on_next_write`,
+//! `retention_changes_wait_for_next_append`, `age_retention_can_replace_byte_limit_while_stopped`,
+//! `jsonl_only_reload_does_not_require_an_audit_sink`, among related boundary cases. The file is
+//! grouped under `crates/of_runtime/tests/config`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
 
 use std::{
     fs,

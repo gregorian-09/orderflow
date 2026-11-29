@@ -1,3 +1,15 @@
+/// Tests the execution-algorithm contracts and strategy decisions.
+///
+/// The suite supplies deterministic market/order inputs and checks produced intents, bounds, and
+/// failure cases for the built-in strategies. It validates decision output only; actual routing,
+/// risk approval, and venue execution are tested in `of_execution`.
+///
+/// Test cases include `twap_plans_due_slices_without_over_release`,
+/// `twap_respects_max_clip_and_final_leaves`, `decision_buffer_is_bounded`,
+/// `risk_policy_allows_child_inside_limits`, among related boundary cases. The file is grouped
+/// under `crates/of_execution_algos/src/testing`; the enclosing directory separates this
+/// responsibility from adjacent module concerns.
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,3 +1,10 @@
+//! Per-contract CQG market-data sequence tracking.
+//!
+//! [`BookSequencer`] compares incoming sequence values against the last accepted value for each
+//! contract and reports the corresponding continuity status. The CQG adapter uses these decisions
+//! to qualify normalized updates; snapshot acquisition and any gap-recovery policy are owned by
+//! higher layers.
+
 use std::collections::HashMap;
 
 /// Tracks the last accepted market-data sequence for each CQG contract.

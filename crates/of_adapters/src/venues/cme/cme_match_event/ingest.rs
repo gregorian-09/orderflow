@@ -1,4 +1,8 @@
 //! Complete-packet candidate validation and event-boundary staging.
+//!
+//! Key declarations and helpers are `bounded_add`. The file is grouped under
+//! `crates/of_adapters/src/venues/cme/cme_match_event` beside `application`, `contracts`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
 
 use super::*;
 

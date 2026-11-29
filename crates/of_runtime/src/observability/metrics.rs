@@ -1,4 +1,10 @@
 //! Typed runtime latency metrics and low-cardinality exporters.
+//!
+//! Key declarations and helpers are `RUNTIME_LATENCY_BUCKETS_NS`,
+//! `RuntimeLatencyHistogramSnapshot`, `RuntimeMetricsSnapshot`, `RuntimeMetricsExporter`,
+//! `PrometheusTextExporter`, plus related private support code. The file is grouped under
+//! `crates/of_runtime/src/observability` beside `wire_discovery`; the enclosing directory separates
+//! this responsibility from adjacent module concerns.
 
 /// Finite upper bounds, in nanoseconds, used by runtime latency histograms.
 ///

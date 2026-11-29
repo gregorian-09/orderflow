@@ -1,4 +1,10 @@
 //! Frozen version-one field lists; live field changes require explicit schema review.
+//!
+//! Key declarations and helpers are `validate_pattern`, `validate_pattern_detector`,
+//! `prepare_pattern_detector`. The file is grouped under `crates/of_core/src/analytics/owner_state`
+//! beside `codec`, `configuration`; the enclosing directory separates this responsibility from
+//! adjacent module concerns.
+
 use super::*;
 use crate::owner_state::owner_codec;
 

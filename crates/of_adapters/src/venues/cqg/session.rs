@@ -1,3 +1,10 @@
+//! CQG logon and subscription session state.
+//!
+//! [`CqgSession`] tracks the provider session lifecycle and the instruments whose subscriptions
+//! have been requested or accepted. The adapter coordinates these transitions with `transport` and
+//! drains bounded commands from `subscription_queue`; market-data sequencing is handled separately
+//! by `book`.
+
 use std::collections::{HashMap, HashSet};
 
 use of_core::SymbolId;

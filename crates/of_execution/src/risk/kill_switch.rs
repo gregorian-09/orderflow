@@ -1,4 +1,10 @@
 //! Scoped, auditable, fail-closed kill-switch primitives.
+//!
+//! Key declarations and helpers are `KILL_SWITCH_SESSION_ID_CAPACITY`,
+//! `KILL_SWITCH_ACTOR_ID_CAPACITY`, `KillSwitchSessionId`, `KillSwitchActorId`, `KillSwitchId`,
+//! plus related private support code. The file is grouped under `crates/of_execution/src/risk`
+//! beside `production_risk`; the enclosing directory separates this responsibility from adjacent
+//! module concerns.
 
 use std::error::Error;
 use std::fmt;

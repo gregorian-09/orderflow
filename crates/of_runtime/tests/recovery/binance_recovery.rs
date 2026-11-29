@@ -1,5 +1,10 @@
 #![cfg(feature = "binance-recovery")]
 //! Actual REST/stream recovery drives isolated native publication and permissions.
+//!
+//! This test connects snapshot acquisition, websocket update sequencing, and scoped runtime
+//! readiness, checking that a complete fresh baseline is needed before consumers are admitted. It
+//! uses controlled local fixtures rather than Binance production services.
+
 #[allow(dead_code)]
 #[path = "../../../of_adapters/tests/support/binance_snapshot_fixture.rs"]
 mod support;

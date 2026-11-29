@@ -1,3 +1,13 @@
+//! Applies hysteresis and suppression policy to noisy signal transitions.
+//!
+//! [`SignalStabilizer`] combines candidate states with configured policies to prevent unstable
+//! repeated transitions and to produce explicit explanations. It operates after model evaluation
+//! and before runtime consumers see the stabilized result.
+//!
+//! Key declarations and helpers are `SignalStabilizer`. The file is grouped under
+//! `crates/of_signals/src/evaluation` beside `calibration`, `explanation`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Optional stabilizer that applies hysteresis, debounce, and cooldown policies.

@@ -1,3 +1,15 @@
+//! Parquet export backend for persisted normalized market-data records.
+//!
+//! This crate converts the persistence layer's ordered record stream into bounded Arrow batches and
+//! writes Parquet files under an explicit schema/version contract. It complements `of_persist`
+//! rather than replacing its WAL or checkpoint formats; temporary-file publication protects the
+//! destination from incomplete exports.
+//!
+//! Key declarations and helpers are `EXPORT_SCHEMA_VERSION`, `DEFAULT_BATCH_ROWS`,
+//! `DEFAULT_ROW_GROUP_ROWS`, `HASH_BUFFER_BYTES`, `helpers`, plus related private support code. The
+//! file is grouped under `crates/of_persist_parquet/src`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
+
 #![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]

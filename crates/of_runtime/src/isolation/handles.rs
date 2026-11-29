@@ -1,4 +1,9 @@
 //! Opaque topology handles retain their runtime owner identity when cloned.
+//!
+//! Key declarations and helpers are `IsolationSource`, `IsolationPartition`, `IsolationScope`. The
+//! file is grouped under `crates/of_runtime/src/isolation` beside `contracts`, `native`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use std::sync::Arc;
 
 /// A registered source bound to exactly one isolated runtime owner.

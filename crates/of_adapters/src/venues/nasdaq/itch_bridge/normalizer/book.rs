@@ -1,4 +1,9 @@
 //! Price aggregation and rank replacement, including hidden-level promotion.
+//!
+//! Key declarations and helpers are `compare`. The file is grouped under
+//! `crates/of_adapters/src/venues/nasdaq/itch_bridge/normalizer` beside `publication`, `tests`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 use crate::ItchOrder;
 use std::cmp::Ordering;

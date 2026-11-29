@@ -1,4 +1,9 @@
 //! Fixed consumer bindings for the exclusively owned application channel.
+//!
+//! It contains the implementation helpers for this module responsibility. The file is grouped under
+//! `crates/of_adapters/src/venues/nasdaq/itch_bridge` beside `contracts`, `publication`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 impl<C> ItchMarketDataAdapter<C> {

@@ -1,3 +1,14 @@
+//! Implements depth-aware sweeping of available book levels.
+//!
+//! The strategy derives child quantity and price intent from supplied depth and target context. It
+//! cannot observe hidden liquidity and relies on the execution engine to apply limits, route, and
+//! reconcile partial fills.
+//!
+//! Key declarations and helpers are `SweepConfig`, `SweepAllocation`, `SweepDecision`,
+//! `SweepPlanner`. The file is grouped under `crates/of_execution_algos/src/strategies` beside
+//! `liquidity_seeking`, `market_making`; the enclosing directory separates this responsibility from
+//! adjacent module concerns.
+
 use super::*;
 
 /// Aggressive sweep configuration.

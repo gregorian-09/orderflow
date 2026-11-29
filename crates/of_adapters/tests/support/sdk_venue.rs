@@ -1,5 +1,10 @@
-//! Synthetic test venue: u16 BE payload length, T/B-or-A/i64 price/u16 size/u32 seq.
-//! This deliberately local schema proves SDK reuse, not any exchange certification.
+//! Synthetic test venue: u16 BE payload length, T/B-or-A/i64 price/u16 size/u32 seq. This
+//! deliberately local schema proves SDK reuse, not any exchange certification.
+//!
+//! It contains test-only fixtures and assertions for this layer. The file is grouped under
+//! `crates/of_adapters/tests/support` beside `binance_snapshot_fixture`, `cme`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use of_adapters::{
     sdk::{AdapterCommands, AdapterEvents, AdapterInput, AdapterProcessor, SdkError, SdkErrorKind},
     BinaryByteOrder, LengthPrefixedFramer, RawEvent, SubscribeReq,

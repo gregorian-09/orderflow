@@ -1,3 +1,9 @@
+//! Shared deterministic fixtures for WebSocket session-capture tests.
+//!
+//! This support module defines representative text, binary, ping/pong, and close events, bounded
+//! replay limits, and timing offsets used by sibling integration tests. Its policy assertions keep
+//! capture and replay tests aligned on event ordering and lifecycle behavior.
+
 use std::time::{Duration, Instant};
 
 use of_adapters::{

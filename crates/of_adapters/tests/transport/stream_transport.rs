@@ -1,4 +1,13 @@
 //! Real loopback journeys for the reusable binary stream backend.
+//!
+//! Test cases include `tcp_fragmented_receive_and_owned_send_survive_rejected_admission`,
+//! `half_close_preserves_write_direction`,
+//! `framed_consumer_receive_maximum_preserves_unread_bytes_and_rejected_output`,
+//! `receive_admission_cancellation_preserves_queue_but_send_cancellation_is_terminal`, among
+//! related boundary cases. The file is grouped under `crates/of_adapters/tests/transport` beside
+//! `datagram_transport`, `http_transport`; the enclosing directory separates this responsibility
+//! from adjacent module concerns.
+
 use of_adapters::transport::{
     StreamLimits, StreamReceive, StreamSend, StreamState, StreamTransport, TransportCancellation,
     TransportControl, TransportErrorKind, TransportTlsConfig,

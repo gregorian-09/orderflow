@@ -1,3 +1,9 @@
+//! Tests bounded buffering and snapshot recovery for Nasdaq ITCH books.
+//!
+//! The cases exercise buffered event limits, snapshot/replay ordering, gap handling, and
+//! publication only after the required recovery boundary is satisfied. They protect the recovery
+//! state machine composed by the Nasdaq adapter and runtime bridge.
+
 #![cfg(feature = "nasdaq_itch")]
 
 use of_adapters::itch::decode_itch5;

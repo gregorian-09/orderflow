@@ -1,3 +1,15 @@
+//! Signal contracts, built-in models, evaluation, and checkpoint support.
+//!
+//! This crate turns analytics snapshots into typed signal snapshots and explanations, with shared
+//! quality flags, stabilization, calibration, validation, and replayable model metadata. Runtime
+//! consumers depend on the public signal trait; persistence and model registry modules provide
+//! optional lifecycle support without owning market-data ingestion.
+//!
+//! Key declarations and helpers are `builtin`, `calibration`, `checkpoint`, `ensemble`,
+//! `explanation`, plus related private support code. The file is grouped under
+//! `crates/of_signals/src`; the enclosing directory separates this responsibility from adjacent
+//! module concerns.
+
 #![doc = include_str!("../README.md")]
 
 use std::ops::{BitOr, BitOrAssign};

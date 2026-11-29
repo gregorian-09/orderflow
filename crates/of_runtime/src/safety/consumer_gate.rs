@@ -1,4 +1,9 @@
 //! Explicit signal admission independent of strategy quality policy.
+//!
+//! Key declarations and helpers are `ReadinessSignalSnapshot`, `ConsumerGates`, `blocked_signal`.
+//! The file is grouped under `crates/of_runtime/src/safety`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
+
 use super::*;
 use of_readiness::{ReadinessAction, ReadinessError, ReadinessScope, ReadinessStamp};
 

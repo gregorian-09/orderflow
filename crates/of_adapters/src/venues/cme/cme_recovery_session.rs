@@ -1,9 +1,9 @@
 //! Atomic CME MBP recovery and book-readiness composition.
 //!
-//! [`CmeMdpMbpRecoveryCoordinator`] deliberately owns only scalar boundaries.
-//! This module adds fixed-capacity outright MBP state and an optional, separately
-//! baselined two-level implied book. Candidate updates validate before the
-//! shared recovery boundary advances, then commit with the accepted sequence.
+//! [`CmeMdpMbpRecoveryCoordinator`] deliberately owns only scalar boundaries. This module adds
+//! fixed-capacity outright MBP state and an optional, separately baselined two-level implied book.
+//! Candidate updates validate before the shared recovery boundary advances, then commit with the
+//! accepted sequence.
 
 use std::error::Error;
 use std::fmt;

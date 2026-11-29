@@ -1,10 +1,9 @@
 //! CME MBP snapshot and incremental recovery coordination.
 //!
-//! CME packet arbitration, instrument `RptSeq`, book mutation, and market
-//! recovery are separate boundaries. This module coordinates only the
-//! relationship between an instrument's incremental packet observations and a
-//! decoded Market Recovery Snapshot. It deliberately does not retain message
-//! payloads, queue incrementals, decode SBE templates, or open a transport.
+//! CME packet arbitration, instrument `RptSeq`, book mutation, and market recovery are separate
+//! boundaries. This module coordinates only the relationship between an instrument's incremental
+//! packet observations and a decoded Market Recovery Snapshot. It deliberately does not retain
+//! message payloads, queue incrementals, decode SBE templates, or open a transport.
 
 use std::error::Error;
 use std::fmt;

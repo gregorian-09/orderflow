@@ -1,4 +1,9 @@
 //! Bounded evidence buffers and materialization from accepted quote projections.
+//!
+//! Key declarations and helpers are `Quotes`, `Evidence`. The file is grouped under
+//! `crates/of_adapters/src/venues/nasdaq/itch_bridge/normalizer` beside `book`, `tests`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 use of_core::{BookLevel, BookSnapshot};
 

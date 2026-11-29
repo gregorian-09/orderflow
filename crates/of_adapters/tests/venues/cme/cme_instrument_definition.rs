@@ -1,4 +1,8 @@
 //! CME Security Definition integration tests, grouped by responsibility.
+//!
+//! It contains test-only fixtures and assertions for this layer. The file is grouped under
+//! `crates/of_adapters/tests/venues/cme` beside `cme_buffered`, `cme_match_event`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
 
 use of_adapters::*;
 

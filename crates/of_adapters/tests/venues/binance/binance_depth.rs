@@ -1,3 +1,9 @@
+//! Tests Binance Spot depth synchronization and snapshot/update sequencing.
+//!
+//! The cases cover buffering before a snapshot, bridging update identifiers, rejecting gaps and
+//! stale updates, and preserving visible depth on failed synchronization. REST snapshot acquisition
+//! is supplied through test inputs; these tests do not contact Binance.
+
 #![cfg(feature = "binance")]
 
 use std::collections::BTreeMap;

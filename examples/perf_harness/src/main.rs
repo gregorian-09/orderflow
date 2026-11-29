@@ -1,3 +1,15 @@
+//! Runs reproducible end-to-end adapter and runtime performance workloads.
+//!
+//! The command-line harness constructs fixed CME and Nasdaq profiles, processes deterministic event
+//! counts, measures latency/throughput and optional allocation activity, and writes a versioned
+//! evidence bundle with environment and source identity. Its results are local baselines;
+//! deployment SLAs and vendor certification are separate acceptance decisions.
+//!
+//! Key declarations and helpers are `allocation_metrics`, `profile_paths`, `BUNDLE_SCHEMA_VERSION`,
+//! `ALLOCATION_BUNDLE_SCHEMA_VERSION`, `BenchmarkBundle`, plus related private support code. The
+//! file is grouped under `examples/perf_harness/src` beside `allocation_metrics`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 use std::process::Command;

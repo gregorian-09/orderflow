@@ -1,4 +1,9 @@
 //! Bounded OMS order-intent and parent/child lifecycle primitives.
+//!
+//! Key declarations and helpers are `OMS_ORDER_TREE_ID_CAPACITY`, `OrderIntentId`,
+//! `OmsParentOrderId`, `OmsChildOrderId`, `OrderIntentState`, plus related private support code.
+//! The file is grouped under `crates/of_execution/src/state` beside `drop_copy`, `idempotency`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
 
 use std::collections::HashMap;
 use std::error::Error;

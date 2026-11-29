@@ -1,3 +1,14 @@
+//! End-to-end composition test for the owned Nasdaq ITCH runtime path.
+//!
+//! The test connects decoded Nasdaq messages through the adapter bridge into runtime books,
+//! analytics, and signal evaluation, asserting that the composed path produces canonical results.
+//! It uses deterministic fixtures rather than a live Nasdaq feed or vendor certification
+//! environment.
+//!
+//! Test cases include `owned_nasdaq_bridge_reaches_runtime_books_analytics_and_signals`. The file
+//! is grouped under `crates/of_runtime/tests/composition` beside `sdk_composition`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 #![cfg(feature = "nasdaq-itch")]
 #[allow(dead_code, unexpected_cfgs)] // Shared adapter fixture has adapter-only TLS gates; this composition uses plain TCP.
 #[path = "../../../of_adapters/tests/support/nasdaq_bridge.rs"]

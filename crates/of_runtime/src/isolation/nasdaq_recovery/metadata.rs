@@ -1,4 +1,9 @@
 //! Complete accepted payload admission and explicit metadata-owner replacement.
+//!
+//! It contains the implementation helpers for this module responsibility. The file is grouped under
+//! `crates/of_runtime/src/isolation/nasdaq_recovery` beside `contracts`, `polling`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 impl<C: ItchTradeClassifier> NasdaqRecoveryDriver<C> {

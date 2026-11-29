@@ -1,4 +1,10 @@
 //! Static hierarchical reservations and independent native processing owners.
+//!
+//! Key declarations and helpers are `binance_recovery`, `cme_recovery`, `nasdaq_recovery`,
+//! `contracts`, `handles`, plus related private support code. The file is grouped under
+//! `crates/of_runtime/src/isolation` beside `contracts`, `handles`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use super::*;
 use of_readiness::ReadinessScope;
 use of_signals::NativeCheckpointSignal;

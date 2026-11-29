@@ -1,4 +1,9 @@
 //! Compact queue ownership: no untrusted symbol string is retained per record.
+//!
+//! Key declarations and helpers are `QueuedEvent`. The file is grouped under
+//! `crates/of_runtime/src/isolation` beside `contracts`, `handles`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use of_adapters::RawEvent;
 use of_core::{BookAction, BookUpdate, Side, SymbolId, TradePrint};
 

@@ -1,3 +1,9 @@
+//! CQG-specific connection, queue, and market-data counters.
+//!
+//! [`CqgMetrics`] groups observations updated by the transport and adapter lifecycle so status
+//! reporting can expose operational behavior without coupling consumers to worker internals.
+//! Counters are descriptive telemetry; they do not control reconnect or recovery policy.
+
 /// Counters and timing observations collected by the CQG adapter.
 #[derive(Debug, Clone, Default)]
 pub struct CqgMetrics {

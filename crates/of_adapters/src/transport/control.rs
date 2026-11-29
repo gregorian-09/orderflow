@@ -1,3 +1,10 @@
+//! Shared error, cancellation, and lifecycle controls for socket transports.
+//!
+//! Stream and datagram implementations use these types to expose consistent nonblocking states,
+//! report transport failures, and observe caller-requested cancellation. Cancellation is
+//! cooperative: it signals transport operations and does not itself close a socket or guarantee
+//! interruption of arbitrary external work.
+
 use std::{
     fmt, io,
     sync::{

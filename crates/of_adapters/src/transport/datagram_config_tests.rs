@@ -1,3 +1,9 @@
+//! Unit tests for datagram bind and multicast configuration validation.
+//!
+//! The cases cover IPv4/IPv6 address-family compatibility, group/interface constraints, and invalid
+//! configurations rejected before socket creation. They pin the preconditions consumed by
+//! `DatagramTransport`.
+
 use super::*;
 
 fn v4() -> DatagramConfig {

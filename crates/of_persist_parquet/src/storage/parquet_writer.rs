@@ -1,3 +1,13 @@
+//! Streams normalized market-data records into a Parquet export.
+//!
+//! [`MarketDataParquetWriter`] coordinates the input cursor, Arrow batch construction, row-group
+//! flushing, schema metadata, and final file publication. It consumes persistence records and uses
+//! temporary-file handling so failed exports do not expose a completed-looking destination.
+//!
+//! Key declarations and helpers are `MarketDataParquetWriter`. The file is grouped under
+//! `crates/of_persist_parquet/src/storage` beside `parquet_helpers`, `parquet_temp`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Synchronous verified Parquet cold-export writer.

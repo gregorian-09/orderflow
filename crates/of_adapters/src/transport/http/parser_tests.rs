@@ -1,3 +1,9 @@
+//! Unit tests for bounded HTTP response parsing and framing.
+//!
+//! The suite exercises status/header syntax, content-length and chunked bodies, size limits,
+//! truncation, and rollback behavior for malformed responses. It validates parser contracts
+//! independently from live socket I/O.
+
 use super::*;
 use crate::transport::{HttpEndpoint, HttpRequest, TransportCancellation, TransportErrorKind};
 use std::time::Duration;

@@ -1,3 +1,10 @@
+//! Tests deterministic venue-workflow replay from captured datagram fixtures.
+//!
+//! The integration cases verify atomic delivery failures and drive a CME duplicate/gap/recovery
+//! admission journey using saved packet boundaries. Fixtures make the workflow reproducible without
+//! a multicast socket or live exchange feed; they do not substitute for independent licensed wire
+//! evidence.
+
 use of_adapters::{
     CmeMdpChannelAdmission, CmeMdpChannelError, CmeMdpChannelSequencer, CmeMdpFeed, DatagramBatch,
     DatagramBatchLimits, DatagramFixtureReplay,

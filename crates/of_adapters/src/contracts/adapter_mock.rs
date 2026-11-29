@@ -1,3 +1,9 @@
+//! Deterministic in-memory implementation of the market-data adapter contract.
+//!
+//! [`MockAdapter`] supports tests, examples, and replay workflows by retaining subscriptions and
+//! delivering caller-enqueued normalized events without network I/O. It provides a contract fixture
+//! for runtime consumers, not a simulation of venue sequencing or transport failure behavior.
+
 use super::*;
 
 /// Deterministic in-memory adapter for tests, demos, and replay harnesses.

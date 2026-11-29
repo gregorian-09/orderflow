@@ -1,3 +1,9 @@
+//! Unit tests for stream connection, partial I/O, and TLS configuration behavior.
+//!
+//! The cases verify pending/complete transitions, bounded reads and writes, cancellation, peer
+//! validation, and preservation of buffered state across retryable operations. Protocol framing is
+//! tested independently above this transport layer.
+
 use super::*;
 use crate::transport::TransportCancellation;
 use std::{collections::VecDeque, time::Duration};

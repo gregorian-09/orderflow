@@ -1,3 +1,9 @@
+//! Shared persistence policy, integrity, metrics, and configuration contracts.
+//!
+//! The types here describe WAL operating modes, failure actions, validation reports, and counters
+//! consumed by the append, scan, and recovery paths. They centralize policy vocabulary so callers
+//! can inspect persistence outcomes without depending on a particular file implementation.
+
 use super::*;
 
 /// Integrity report for a normalized market-data WAL file.

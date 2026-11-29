@@ -1,4 +1,10 @@
 //! Explicit book-only snapshot recovery with fresh native analytics and models.
+//!
+//! Key declarations and helpers are `IsolationSnapshotResetBoundary`, `IsolationSnapshotResetPlan`,
+//! `IsolationSnapshotResetReport`, `validate_image`. The file is grouped under
+//! `crates/of_runtime/src/isolation` beside `contracts`, `handles`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Explicit acknowledgement of an analytics reset at a trusted snapshot boundary.

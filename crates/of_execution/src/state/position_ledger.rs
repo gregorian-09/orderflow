@@ -1,4 +1,10 @@
 //! Authoritative, checkpointable position and PnL ledger primitives.
+//!
+//! Key declarations and helpers are `LEDGER_CURRENCY_CAPACITY`, `LEDGER_ADJUSTMENT_ID_CAPACITY`,
+//! `POSITION_LEDGER_CHECKPOINT_VERSION`, `CHECKPOINT_MAGIC`, `CHECKPOINT_EXTENSION`, plus related
+//! private support code. The file is grouped under `crates/of_execution/src/state` beside
+//! `drop_copy`, `idempotency`; the enclosing directory separates this responsibility from adjacent
+//! module concerns.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::error::Error;

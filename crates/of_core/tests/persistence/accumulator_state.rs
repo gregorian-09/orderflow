@@ -1,4 +1,14 @@
 //! Native continuation equivalence, malformed payloads and optional tickbar ownership.
+//!
+//! Test cases include
+//! `opaque_state_roundtrips_profile_candle_recent_history_and_continues_identically`,
+//! `every_truncated_prefix_trailing_bytes_and_unknown_versions_reject_without_mutation`,
+//! `limits_duplicate_prices_and_forged_counts_reject_before_restoration`,
+//! `wire_tickbar_payload_is_explicit_across_feature_builds_and_work_is_bounded`, among related
+//! boundary cases. The file is grouped under `crates/of_core/tests/persistence` beside
+//! `owner_state`, `pattern_replay`; the enclosing directory separates this responsibility from
+//! adjacent module concerns.
+
 use of_core::*;
 
 fn limits() -> AnalyticsStateLimits {

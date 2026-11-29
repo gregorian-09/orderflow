@@ -1,4 +1,10 @@
 //! Bounded background writer for normalized market-data WAL records.
+//!
+//! Key declarations and helpers are `DEFAULT_QUEUE_CAPACITY`, `DEFAULT_MAX_QUEUED_PAYLOAD_BYTES`,
+//! `DEFAULT_WRITER_THREAD_NAME`, `MarketDataWalRecordInput`, `BoundedMarketDataWriterConfig`, plus
+//! related private support code. The file is grouped under `crates/of_persist/src/market_data`
+//! beside `market_data_segmented`, `normalized_codec`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
 
 use super::{
     MarketDataWalRecordKind, MarketDataWalSequence, NormalizedMarketDataCodecError,

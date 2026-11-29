@@ -1,3 +1,14 @@
+//! Command-line reader for replaying persisted market-data JSONL history.
+//!
+//! The CLI parses a data root, venue, symbol, and optional sequence bounds, then reads events
+//! through `of_persist::RollingStore`. It is intentionally read-only and reports parse/replay
+//! failures with process exit codes; it does not connect to a venue or modify persisted records.
+//!
+//! Key declarations and helpers are `main`, `Request`, `parse_request`, `parse_sequence_arg`,
+//! `run_request`, plus related private support code. The file is grouped under
+//! `examples/replay_cli/src`; the enclosing directory separates this responsibility from adjacent
+//! module concerns.
+
 use std::env;
 use std::process;
 

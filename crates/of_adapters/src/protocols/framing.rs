@@ -1,4 +1,8 @@
 //! Incremental, bounded framing for length-prefixed byte streams.
+//!
+//! Key declarations and helpers are `FramingError`, `LengthPrefixedFrame`, `LengthPrefixedFramer`.
+//! The file is grouped under `crates/of_adapters/src/protocols` beside `binary`, `datagram`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
 
 use std::error::Error;
 use std::fmt;

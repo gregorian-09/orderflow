@@ -1,4 +1,11 @@
 //! Frozen version-one field lists; live field changes require explicit schema review.
+//!
+//! Key declarations and helpers are `validate_volatility_estimator`,
+//! `prepare_volatility_estimator`, `validate_microstructure_noise`, `prepare_microstructure_noise`,
+//! `validate_hasbrouck_var`, plus related private support code. The file is grouped under
+//! `crates/of_core/src/analytics/owner_state` beside `codec`, `configuration`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 use crate::owner_state::{owner_codec, reserve_window, window};
 

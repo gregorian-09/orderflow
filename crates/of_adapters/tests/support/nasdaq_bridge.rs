@@ -1,4 +1,9 @@
 //! Canonical test wire construction and controlled network bridge ownership.
+//!
+//! It contains test-only fixtures and assertions for this layer. The file is grouped under
+//! `crates/of_adapters/tests/support` beside `binance_snapshot_fixture`, `cme`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 #[allow(dead_code)] // Reuse only server ownership from the broader service fixture.
 #[path = "nasdaq_service.rs"]
 mod server;

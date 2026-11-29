@@ -1,9 +1,8 @@
 //! Bounded borrowed SBE variable-data fields.
 //!
-//! SBE encodes variable data as an unsigned length member immediately
-//! followed by that many octets. The length member is commonly `uint8` or
-//! `uint16`; this module keeps the choice explicit because it is part of the
-//! schema, not a universal property of the message. The returned payload is
+//! SBE encodes variable data as an unsigned length member immediately followed by that many octets.
+//! The length member is commonly `uint8` or `uint16`; this module keeps the choice explicit because
+//! it is part of the schema, not a universal property of the message. The returned payload is
 //! borrowed from the caller's frame and is never copied.
 
 use std::error::Error;

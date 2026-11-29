@@ -1,4 +1,8 @@
 //! Canonical CME MsgSize framing, explicitly separate from legacy generic prefixes.
+//!
+//! Key declarations and helpers are `CmeMdpWireMessageIter`. The file is grouped under
+//! `crates/of_adapters/src/venues/cme` beside `cme_buffered`, `cme_channel`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
 
 use crate::{
     ByteCursor, CmeMdpChannelAdmission, CmeMdpChannelError, CmeMdpChannelSequencer,

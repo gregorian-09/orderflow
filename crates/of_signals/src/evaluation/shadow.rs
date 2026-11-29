@@ -1,3 +1,15 @@
+//! Models shadow and comparison modes for signal execution.
+//!
+//! The run-mode decision and sample types let callers evaluate candidate signals alongside an
+//! active path while controlling whether results are observed or acted upon. Shadow evaluation is
+//! evidence only; it must not be confused with live order authorization.
+//!
+//! Key declarations and helpers are `SignalRunMode`, `SignalRunModeDecision`, `SignalShadowSample`,
+//! `SignalShadowComparisonConfig`, `SignalShadowComparisonReport`, plus related private support
+//! code. The file is grouped under `crates/of_signals/src/evaluation` beside `calibration`,
+//! `explanation`; the enclosing directory separates this responsibility from adjacent module
+//! concerns.
+
 use super::*;
 
 /// Runtime mode for a signal in production or validation hosts.

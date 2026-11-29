@@ -1,4 +1,11 @@
 //! Control transactions and a deterministic interrupted source-handoff regression.
+//!
+//! Key declarations and helpers are `network`, `wire`, `metadata`, `topology`,
+//! `rejected_control_preflight_preserves_native_state_and_admission`, plus related private support
+//! code. The file is grouped under `crates/of_runtime/src/isolation/nasdaq_recovery` beside
+//! `contracts`, `metadata`; the enclosing directory separates this responsibility from adjacent
+//! module concerns.
+
 use super::*;
 use of_adapters::{
     transport::DatagramConfig, FixedPointScale, ItchGlimpseEndpoint, ItchNoAggressor,

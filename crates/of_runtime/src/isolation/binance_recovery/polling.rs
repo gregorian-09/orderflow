@@ -1,4 +1,9 @@
 //! Drive source transitions before admitting live events or publishing consumers.
+//!
+//! Key declarations and helpers are `close`, `synchronize`, `reset`, `publish`. The file is grouped
+//! under `crates/of_runtime/src/isolation/binance_recovery` beside `contracts`, `tests`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 

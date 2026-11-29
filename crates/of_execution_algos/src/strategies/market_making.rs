@@ -1,3 +1,14 @@
+//! Implements a market-making strategy over supplied quote and inventory context.
+//!
+//! The strategy computes quote intents and bounded order actions according to its configured
+//! inputs. Market-data acquisition, inventory ownership, and final risk authorization remain
+//! responsibilities of the host execution system.
+//!
+//! Key declarations and helpers are `MarketMakerContext`, `MarketMakerConfig`,
+//! `MarketMakerQuoteEstimate`, `MarketMakerQuoteDecision`, `MarketMakerPlanner`. The file is
+//! grouped under `crates/of_execution_algos/src/strategies` beside `liquidity_seeking`, `passive`;
+//! the enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Market-making context supplied by the host quote model.

@@ -1,3 +1,10 @@
+//! Resolves CQG adapter settings from explicit configuration and environment references.
+//!
+//! [`CqgConfig`] is the validated runtime form consumed by the CQG adapter, including endpoint,
+//! credentials reference, and connection bounds. Resolution centralizes validation so session and
+//! transport code receive complete settings; secret material is not embedded into diagnostic
+//! output.
+
 use crate::{AdapterConfig, AdapterError, AdapterResult};
 
 /// Resolved CQG adapter runtime configuration.

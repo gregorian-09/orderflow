@@ -1,4 +1,8 @@
 //! Checked rows can mutate only a private event candidate.
+//!
+//! Key declarations and helpers are `CmeMdpMatchEventApplication`. The file is grouped under
+//! `crates/of_adapters/src/venues/cme/cme_match_event` beside `contracts`, `decoder`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
 
 use super::*;
 use crate::{CmeMdpBufferedError, CmeMdpMboBook, CmeMdpMboOrder, CmeMdpMboUpdate, CmeMdpMbpEntry};

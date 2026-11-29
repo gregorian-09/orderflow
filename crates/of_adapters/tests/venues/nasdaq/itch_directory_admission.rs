@@ -1,3 +1,9 @@
+//! Tests atomic admission of Nasdaq ITCH stock-directory updates.
+//!
+//! Malformed field shapes are submitted through both public admission paths to ensure they cannot
+//! create or partially overwrite directory entries. Valid decoded directory data supplies symbol
+//! and market context to later ITCH normalization and subscription admission.
+
 #![cfg(feature = "nasdaq_itch")]
 
 use of_adapters::itch::{decode_itch5, ItchMessage, ItchMessageType, ItchStockDirectory};

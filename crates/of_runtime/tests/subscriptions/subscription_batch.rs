@@ -1,4 +1,11 @@
 //! Public batch journeys with observable adapter side effects and failures.
+//!
+//! Test cases include `frozen_mixed_commands_preserve_order_and_zero_depth`,
+//! `explicit_partial_success_policies_do_not_hide_adapter_side_effects`,
+//! `validation_rejects_entire_plan_before_any_adapter_operation`,
+//! `maximum_count_and_component_boundaries_are_accepted`, among related boundary cases. The file is
+//! grouped under `crates/of_runtime/tests/subscriptions`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
 
 use of_adapters::{
     AdapterError, AdapterHealth, AdapterResult, MarketDataAdapter, RawEvent, SubscribeReq,

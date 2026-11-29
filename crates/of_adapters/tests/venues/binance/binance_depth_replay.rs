@@ -1,5 +1,10 @@
 #![cfg(feature = "binance")]
 //! Snapshot/replay publication is one transaction, including late validation errors.
+//!
+//! The cases stage a REST-style depth snapshot with buffered websocket deltas, then verify that
+//! valid replay publishes together and late malformed updates leave the prior book visible. They
+//! exercise the Binance depth reconciler without contacting production endpoints.
+
 use of_adapters::{
     binance::{BinanceAdapter, BinanceDepthError, BinanceDepthReplayMessage},
     AdapterConfig, MarketDataAdapter, ProviderKind, RawEvent, SubscribeReq,

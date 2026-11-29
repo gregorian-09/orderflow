@@ -1,4 +1,9 @@
 //! Capture, worker scheduling and symbol-scoped candidate publication.
+//!
+//! It contains the implementation helpers for this module responsibility. The file is grouped under
+//! `crates/of_adapters/src/venues/binance/snapshot_service` beside `capture`, `contracts`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 use crate::transport::TransportErrorKind;
 use BinanceSnapshotError as Error;

@@ -1,4 +1,10 @@
 //! Complete native-domain checkpoints and isolated restore candidates.
+//!
+//! Key declarations and helpers are `codec`, `contracts`, `domain_wire`, `engine`, `fields`, plus
+//! related private support code. The file is grouped under
+//! `crates/of_runtime/src/persistence/domain_checkpoint` beside `codec`, `contracts`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 use of_signals::{NativeCheckpointSignal, SignalCheckpoint};
 use sha2::{Digest, Sha256};

@@ -1,3 +1,15 @@
+//! Encodes versioned checkpoints of signal state for restoration.
+//!
+//! [`SignalCheckpoint`] captures a signal snapshot together with the model identity/version needed
+//! to validate compatibility during recovery. Serialization is deliberately separate from signal
+//! evaluation; callers must reject checkpoints whose schema or model contract is incompatible.
+//!
+//! Key declarations and helpers are `SIGNAL_CHECKPOINT_SCHEMA_VERSION`, `SignalCheckpoint`,
+//! `SignalCheckpointRestorePolicy`, `SignalCheckpointValidationIssue`,
+//! `SignalCheckpointValidationReport`, plus related private support code. The file is grouped under
+//! `crates/of_signals/src/persistence`; the enclosing directory separates this responsibility from
+//! adjacent module concerns.
+
 use super::*;
 
 /// Current schema version for signal checkpoints.

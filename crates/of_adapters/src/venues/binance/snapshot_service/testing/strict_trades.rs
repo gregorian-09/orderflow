@@ -1,4 +1,13 @@
 //! Mandatory trade semantics and continuity for the runtime driver's explicit path.
+//!
+//! Test cases include `actual_trade_ids_are_per_symbol_and_duplicates_never_inflate_volume`,
+//! `missing_trade_ids_start_scoped_book_recovery_without_extending_existing_deadlines`,
+//! `mandatory_fields_and_exact_values_fail_only_the_resolved_symbol`,
+//! `enabling_strict_ingress_invalidates_old_images_and_reset_failure_is_terminal`. The file is
+//! grouped under `crates/of_adapters/src/venues/binance/snapshot_service/testing` beside
+//! `readiness`; the enclosing directory separates this responsibility from adjacent module
+//! concerns.
+
 use super::*;
 
 fn trade(name: &str, sequence: u64) -> String {

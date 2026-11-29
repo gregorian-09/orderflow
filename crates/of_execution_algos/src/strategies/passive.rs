@@ -1,3 +1,15 @@
+//! Implements passive order placement and repricing decisions.
+//!
+//! The strategy uses caller-supplied market and order context to produce passive execution intents.
+//! It does not guarantee queue position or fills; the OMS and venue adapter own command validation
+//! and submission.
+//!
+//! Key declarations and helpers are `PassivePegMode`, `PassiveQueueAction`, `PassiveQueueContext`,
+//! `PassiveQueueConfig`, `PassiveQueueEstimate`, plus related private support code. The file is
+//! grouped under `crates/of_execution_algos/src/strategies` beside `liquidity_seeking`,
+//! `market_making`; the enclosing directory separates this responsibility from adjacent module
+//! concerns.
+
 use super::*;
 
 /// Passive peg reference used by [`PassiveQueuePlanner`].

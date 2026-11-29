@@ -1,4 +1,9 @@
 //! Shared bounded record codec for distinct datagram and stream containers.
+//!
+//! Key declarations and helpers are `VERSION`, `CaptureContainerError`, `CaptureRecords`,
+//! `read_container`, `read_tagged_container`, plus related private support code. The file is
+//! grouped under `crates/of_adapters/src/capture` beside `datagram_capture`, `datagram_replay`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
 
 use crate::{DatagramBatch, DatagramBatchError, DatagramBatchLimits};
 use std::{

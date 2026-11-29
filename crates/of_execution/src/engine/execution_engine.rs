@@ -1,3 +1,13 @@
+//! Coordinates order requests across routing, risk, adapter, and journal boundaries.
+//!
+//! [`ExecutionEngine`] owns the execution lifecycle and composes an adapter, risk checker, journal,
+//! and route table. It validates and records order actions before dispatch, then exposes normalized
+//! events; OMS state and shared order contracts are factored into sibling modules.
+//!
+//! Key declarations and helpers are `consumer_gate`, `ExecutionEngine`. The file is grouped under
+//! `crates/of_execution/src/engine` beside `execution_concurrent`, `execution_contract`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 #[path = "../safety/consumer_gate.rs"]
 mod consumer_gate;

@@ -1,4 +1,9 @@
 //! Bounded raw retention and live per-poll candidate staging.
+//!
+//! It contains the implementation helpers for this module responsibility. The file is grouped under
+//! `crates/of_adapters/src/venues/binance/snapshot_service` beside `contracts`, `controller`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 use BinanceSnapshotError as Error;
 use BinanceSnapshotState as State;

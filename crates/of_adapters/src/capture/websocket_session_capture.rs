@@ -1,4 +1,10 @@
 //! Bounded WebSocket session-event files for deterministic lifecycle replay.
+//!
+//! Key declarations and helpers are `WEBSOCKET_SESSION_CAPTURE_MAGIC`,
+//! `WEBSOCKET_SESSION_CAPTURE_VERSION`, `WebSocketSessionCaptureError`, `WebSocketSessionCapture`,
+//! `write_websocket_session_capture`, plus related private support code. The file is grouped under
+//! `crates/of_adapters/src/capture` beside `capture_container`, `datagram_capture`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
 
 use std::{
     error::Error,

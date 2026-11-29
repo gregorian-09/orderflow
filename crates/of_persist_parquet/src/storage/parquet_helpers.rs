@@ -1,3 +1,14 @@
+//! Builds the Arrow schema and bounded record batches for export.
+//!
+//! The helpers convert normalized WAL records into columnar arrays using the crate's versioned
+//! export schema and row limits. They are shared by the writer and do not publish files; atomic
+//! destination handling is owned by the temporary-file and writer modules.
+//!
+//! Key declarations and helpers are `export_schema`, `build_batch`, `validate_partition_key`,
+//! `validate_source`, `validate_records`, plus related private support code. The file is grouped
+//! under `crates/of_persist_parquet/src/storage` beside `parquet_temp`, `parquet_writer`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 pub(crate) fn export_schema() -> SchemaRef {

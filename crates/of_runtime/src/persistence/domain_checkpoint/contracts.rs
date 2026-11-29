@@ -1,4 +1,10 @@
 //! Public contracts for complete native runtime checkpoint staging.
+//!
+//! Key declarations and helpers are `RUNTIME_CHECKPOINT_SCHEMA_VERSION`, `RuntimeRestoreError`,
+//! `RuntimeCheckpointLimits`. The file is grouped under
+//! `crates/of_runtime/src/persistence/domain_checkpoint` beside `codec`, `domain_wire`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use std::{error::Error, fmt};
 
 /// Current complete native runtime state format.

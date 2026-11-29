@@ -1,4 +1,9 @@
 //! Owned Binance transport driving, isolated native recovery and admission handoff.
+//!
+//! Key declarations and helpers are `contracts`, `polling`, `Binding`, `BinanceRecoveryDriver`. The
+//! file is grouped under `crates/of_runtime/src/isolation/binance_recovery` beside `contracts`,
+//! `polling`; the enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 use of_adapters::binance::{BinanceSnapshotAdapter, BinanceSnapshotError};
 use of_readiness::{ReadinessAuthority, ReadinessError, ReadinessEvidence};

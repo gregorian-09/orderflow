@@ -1,4 +1,10 @@
 //! Bounded control-plane registration and two-phase publication.
+//!
+//! Key declarations and helpers are `ReadinessRecoveryTicket`, `ReadinessPublication`,
+//! `ReadinessAuthority`. The file is grouped under `crates/of_readiness/src/gate` beside
+//! `contracts`, `tests`; the enclosing directory separates this responsibility from adjacent module
+//! concerns.
+
 use super::*;
 
 /// Recovery ticket bound to one closed scope epoch and its controller.

@@ -1,5 +1,9 @@
 #![cfg(feature = "nasdaq_itch")]
 //! Composed stream/generation/policy and handoff journeys through the public API.
+//!
+//! The tests combine metadata messages, channel generation, origin policy, and readiness handoff,
+//! then assert behavior through the public ITCH API. They protect stale-update rejection and
+//! consumer admission without requiring a live Nasdaq feed.
 
 use of_adapters::{
     ItchMetadataComponent as C, ItchMetadataError as Error, ItchMetadataGeneration as Generation,

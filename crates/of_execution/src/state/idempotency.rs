@@ -1,4 +1,10 @@
 //! Bounded command idempotency and execution-report duplicate protection.
+//!
+//! Key declarations and helpers are `IDEMPOTENCY_SCOPE_ID_CAPACITY`, `ADAPTER_COMMAND_ID_CAPACITY`,
+//! `EXECUTION_REPORT_SOURCE_ID_CAPACITY`, `IDEMPOTENCY_CHECKPOINT_MAGIC`,
+//! `REPORT_DEDUP_CHECKPOINT_MAGIC`, plus related private support code. The file is grouped under
+//! `crates/of_execution/src/state` beside `drop_copy`, `order_intent`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::error::Error;

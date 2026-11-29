@@ -1,4 +1,9 @@
 //! CME native snapshot resets and exact-scope readiness publication.
+//!
+//! Key declarations and helpers are `reset_scope`, `publish`. The file is grouped under
+//! `crates/of_runtime/src/isolation/cme_recovery` beside `contracts`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use super::*;
 use of_core::BookSnapshot;
 use of_persist::MarketDataWalSequence;

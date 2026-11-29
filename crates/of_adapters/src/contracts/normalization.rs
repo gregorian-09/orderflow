@@ -1,4 +1,9 @@
 //! Checked timestamp and fixed-point conversion primitives for venue profiles.
+//!
+//! Key declarations and helpers are `NANOS_PER_SECOND`, `TimestampUnit`,
+//! `TimestampConversionError`, `fn`, `FixedPointScale`, plus related private support code. The file
+//! is grouped under `crates/of_adapters/src/contracts` beside `adapter_config`, `adapter_contract`;
+//! the enclosing directory separates this responsibility from adjacent module concerns.
 
 use std::error::Error;
 use std::fmt;

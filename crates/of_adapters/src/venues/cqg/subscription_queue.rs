@@ -1,3 +1,9 @@
+//! Bounded queue and validation for CQG subscription protocol commands.
+//!
+//! The queue stages subscribe/unsubscribe work until the adapter can emit it through the CQG
+//! transport, applying frame and capacity checks before publication. It mediates between caller
+//! subscription requests and session state, preventing unbounded pending command growth.
+
 use std::collections::VecDeque;
 
 use of_core::SymbolId;

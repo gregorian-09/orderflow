@@ -1,3 +1,15 @@
+//! Loads and validates runtime engine configuration with compatibility reporting.
+//!
+//! The functions distinguish current configuration from explicitly supported legacy fallbacks and
+//! return structured load diagnostics. Configuration is parsed before engine construction so
+//! invalid or incompatible input does not partially mutate a running engine.
+//!
+//! Key declarations and helpers are `ConfigCompatibilityMode`, `ConfigLoadReport`,
+//! `load_engine_config_from_path`, `load_engine_config_report_from_path`,
+//! `validate_startup_config`, plus related private support code. The file is grouped under
+//! `crates/of_runtime/src/config` beside `config_reload`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
+
 use std::collections::HashMap;
 use std::fs;
 use std::hash::{Hash, Hasher};

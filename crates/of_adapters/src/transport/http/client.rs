@@ -1,3 +1,10 @@
+//! Executes bounded HTTP requests over the shared stream transport.
+//!
+//! [`HttpTransport`] connects to validated endpoints, writes encoded requests, and feeds response
+//! bytes to the incremental parser. Endpoint syntax, request validation, and size/time limits are
+//! defined by the adjacent HTTP contract modules; this implementation provides the I/O bridge and
+//! does not implement application-specific retry or authentication policy.
+
 use super::{
     parser::{parse, Source},
     transport, HttpEndpoint, HttpError, HttpLimits, HttpRequest, HttpResponse,

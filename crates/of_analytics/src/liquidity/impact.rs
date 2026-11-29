@@ -1,3 +1,14 @@
+//! Models observed price impact between execution start and end points.
+//!
+//! [`ImpactSample`] captures the measurements required to compare midpoint movement with executed
+//! quantity. Analytics consumers use it to evaluate impact; execution routing and benchmark
+//! selection are outside this module.
+//!
+//! Key declarations and helpers are `ImpactSample`, `ImpactSnapshot`, `ImpactTracker`,
+//! `ImpactCalibration`, `ExpectedImpactInput`, plus related private support code. The file is
+//! grouped under `crates/of_analytics/src/liquidity` beside `depth`, `liquidity`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Market-impact sample over a measurement interval.

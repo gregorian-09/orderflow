@@ -1,4 +1,10 @@
 //! Atomic revocation and admission without holding locks across consumer work.
+//!
+//! Key declarations and helpers are `authority`, `contracts`, `Clock`, `Accepted`, `Cell`, plus
+//! related private support code. The file is grouped under `crates/of_readiness/src/gate` beside
+//! `authority`, `contracts`; the enclosing directory separates this responsibility from adjacent
+//! module concerns.
+
 mod authority;
 mod contracts;
 #[cfg(test)]

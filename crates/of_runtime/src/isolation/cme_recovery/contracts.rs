@@ -1,4 +1,10 @@
 //! CME recovery permissions and bounded poll diagnostics.
+//!
+//! Key declarations and helpers are `CmeRecoveryMetadata`, `CmeRuntimeRecoveryError`,
+//! `CmeRecoveryPollReport`. The file is grouped under
+//! `crates/of_runtime/src/isolation/cme_recovery` beside `polling`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Trusted host metadata and consumer permissions for one CME profile.

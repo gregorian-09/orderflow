@@ -1,3 +1,14 @@
+//! Maintains inbound and outbound FIX message sequence numbers.
+//!
+//! The sequence state enforces monotonic session ordering and identifies gaps or duplicates for the
+//! session controller. Persistence and resend policy are composed by adjacent session modules;
+//! callers remain responsible for durable recovery across process restarts.
+//!
+//! Key declarations and helpers are `FixSessionState`, `FixResendRange`, `FixSequenceAction`,
+//! `FixSequenceError`, `FixSessionId`, plus related private support code. The file is grouped under
+//! `crates/of_fix/src/session` beside `resend`, `session`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
+
 use super::*;
 
 /// FIX session lifecycle state.

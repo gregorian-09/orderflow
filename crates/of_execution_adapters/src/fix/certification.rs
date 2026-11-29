@@ -1,4 +1,10 @@
 //! Deterministic FIX adapter certification infrastructure.
+//!
+//! Key declarations and helpers are `CERTIFICATION_PARSE_FIELDS`, `DEFAULT_MAX_FAILURES`,
+//! `FixCertificationScenario`, `FixCertificationCapability`, `FixCertificationFailureKind`, plus
+//! related private support code. The file is grouped under `crates/of_execution_adapters/src/fix`
+//! beside `fix_mapping`, `fix_model`; the enclosing directory separates this responsibility from
+//! adjacent module concerns.
 
 use super::{FixFrameTransport, FixTimeSample, FixTimeSource};
 use of_execution::ExecutionCapabilities;

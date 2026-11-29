@@ -1,4 +1,10 @@
 //! Scoped, explainable, low-allocation production risk controls.
+//!
+//! Key declarations and helpers are `PRODUCTION_RISK_POLICY_ID_CAPACITY`,
+//! `RISK_INSTRUMENT_GROUP_ID_CAPACITY`, `MAX_PRODUCTION_RISK_RATE_PER_SEC`, `NANOS_PER_DAY`,
+//! `NANOS_PER_SECOND`, plus related private support code. The file is grouped under
+//! `crates/of_execution/src/risk` beside `kill_switch`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
 
 use std::collections::VecDeque;
 use std::error::Error;

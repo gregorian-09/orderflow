@@ -1,3 +1,14 @@
+//! Tracks volume-bucket toxicity observations and exposes VPIN snapshots.
+//!
+//! The types in this module report bucket progress and the current toxicity estimate from
+//! caller-classified flow. They are analytical indicators, not exchange-side aggressor truth or an
+//! automatic risk-control action.
+//!
+//! Key declarations and helpers are `VpinSnapshot`, `VpinTracker`, `ToxicityConfig`,
+//! `ToxicityInput`, `ToxicitySnapshot`, plus related private support code. The file is grouped
+//! under `crates/of_analytics/src/market` beside `market_quality`, `volatility`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// VPIN-style toxicity snapshot.

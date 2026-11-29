@@ -1,4 +1,9 @@
 //! Independent drop-copy ingestion and reconciliation primitives.
+//!
+//! Key declarations and helpers are `DROP_COPY_SOURCE_ID_CAPACITY`, `DROP_COPY_REPORT_ID_CAPACITY`,
+//! `DropCopySourceId`, `DropCopyReportId`, `DropCopyReport`, plus related private support code. The
+//! file is grouped under `crates/of_execution/src/state` beside `idempotency`, `order_intent`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
 
 use std::collections::{HashMap, VecDeque};
 

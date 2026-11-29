@@ -1,4 +1,8 @@
 //! Snapshot and complete retained replay with a single publication boundary.
+//!
+//! Key declarations and helpers are `ReplayObservation`. The file is grouped under
+//! `crates/of_adapters/src/venues/nasdaq/itch_buffered_recovery` beside `storage`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
 
 use super::{ItchBufferedOrderBookRecovery, ItchBufferedRecoveryError};
 use crate::{itch::decode_itch5, ItchGlimpseOrderSnapshot, ItchOrderBookRecovery};

@@ -1,4 +1,10 @@
 //! Independent price-map oracle for stateful order lifecycle normalization.
+//!
+//! Key declarations and helpers are `recovery_evidence`, `symbol`, `config`, `header`, `add`, plus
+//! related private support code. The file is grouped under
+//! `crates/of_adapters/src/venues/nasdaq/itch_bridge/normalizer` beside `book`, `publication`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 use std::collections::BTreeMap;
 #[path = "testing/recovery_evidence.rs"]

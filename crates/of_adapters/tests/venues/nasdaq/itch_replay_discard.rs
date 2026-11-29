@@ -1,3 +1,9 @@
+//! Tests discarding stale Nasdaq ITCH replay data after a recovery boundary.
+//!
+//! The fixtures verify that replayed messages before the accepted snapshot sequence cannot leak
+//! into the published book, while the valid post-boundary tail is retained in order. These checks
+//! protect replay admission rather than wire decoding.
+
 #![cfg(feature = "nasdaq_itch")]
 
 use of_adapters::itch::decode_itch5;

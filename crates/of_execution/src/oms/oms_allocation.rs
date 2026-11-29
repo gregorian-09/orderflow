@@ -1,3 +1,14 @@
+//! Defines allocation methods for distributing an order across child legs.
+//!
+//! The allocation values describe proportional and priority-based quantity assignment used by OMS
+//! orchestration. They operate on explicit caller-provided legs and do not select venues or submit
+//! child orders themselves.
+//!
+//! Key declarations and helpers are `AllocationMethod`, `AllocationLeg`, `AllocationGroup`,
+//! `AllocationFill`, `AllocationReport`, plus related private support code. The file is grouped
+//! under `crates/of_execution/src/oms` beside `oms`, `oms_foundation`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Allocation method for splitting a block fill across accounts.

@@ -1,4 +1,10 @@
 //! Deterministic execution-adapter certification venue.
+//!
+//! Key declarations and helpers are `SCENARIO_KIND_COUNT`, `CertificationCommandKind`,
+//! `CertificationRaceOutcome`, `CertificationScenarioKind`, `CertificationScenario`, plus related
+//! private support code. The file is grouped under `crates/of_execution/src/operations` beside
+//! `audit_bundle`, `execution_slo`; the enclosing directory separates this responsibility from
+//! adjacent module concerns.
 
 use std::collections::VecDeque;
 use std::error::Error;

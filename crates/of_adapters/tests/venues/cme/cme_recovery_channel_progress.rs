@@ -1,4 +1,13 @@
 //! Sparse-instrument recovery against an independently advancing channel.
+//!
+//! Test cases include
+//! `quiet_instrument_reaches_channel_snapshot_without_fabricated_instrument_evidence`,
+//! `two_instruments_share_channel_progress_without_sharing_rptseq_or_time`,
+//! `channel_progress_preserves_known_same_packet_timestamp_validation`,
+//! `uninitialized_regressing_and_late_instrument_input_reject_without_mutation`, among related
+//! boundary cases. The file is grouped under `crates/of_adapters/tests/venues/cme` beside
+//! `cme_buffered`, `cme_instrument_definition`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
 
 use of_adapters::{
     CmeMdpMbpLevel as Level, CmeMdpMbpRecoveryCoordinator as Coordinator,

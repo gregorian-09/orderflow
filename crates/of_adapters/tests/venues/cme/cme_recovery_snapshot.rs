@@ -1,4 +1,12 @@
 //! Schema-13 Market Recovery Snapshot wire decoding.
+//!
+//! Test cases include `decodes_boundary_and_borrowed_book_and_statistics_rows`,
+//! `accepts_appended_root_and_entry_extensions_using_wire_stride`,
+//! `rejects_wrong_template_truncated_groups_and_trailing_bytes`,
+//! `rejects_invalid_book_row_fields_without_rejecting_statistics`, among related boundary cases.
+//! The file is grouped under `crates/of_adapters/tests/venues/cme` beside `cme_buffered`,
+//! `cme_instrument_definition`; the enclosing directory separates this responsibility from adjacent
+//! module concerns.
 
 use of_adapters::{
     BinaryByteOrder as Order, CmeMdpBufferedRecovery as Owner, CmeMdpMbpLevel as Level,

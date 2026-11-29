@@ -1,4 +1,9 @@
 //! Sorted descriptors over append-only payload storage; no arrival reordering loss.
+//!
+//! Key declarations and helpers are `Record`, `Pending`, `receipt_tests`. The file is grouped under
+//! `crates/of_adapters/src/venues/nasdaq/itch_service` beside `contracts`, `controller`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::ItchServiceError as Error;
 use crate::{itch::decode_itch5, moldupd64::MoldUdp64Packet};
 

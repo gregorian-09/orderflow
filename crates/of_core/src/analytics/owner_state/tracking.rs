@@ -1,4 +1,10 @@
 //! Frozen version-one field lists; live field changes require explicit schema review.
+//!
+//! Key declarations and helpers are `checked_sum`, `validate_vpin`, `validate_resiliency`,
+//! `validate_spread_tracker`, `prepare_spread_tracker`, plus related private support code. The file
+//! is grouped under `crates/of_core/src/analytics/owner_state` beside `codec`, `configuration`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 use crate::owner_state::field_codec;
 use crate::owner_state::{owner_codec, reserve_window, window};

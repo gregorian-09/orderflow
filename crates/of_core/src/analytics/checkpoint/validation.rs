@@ -1,4 +1,9 @@
 //! Native-state invariants required for safe immediate candle/analytics queries.
+//!
+//! Key declarations and helpers are `validate_native`, `validate_trade`. The file is grouped under
+//! `crates/of_core/src/analytics/checkpoint` beside `contracts`, `wire`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 pub(super) fn validate_native(

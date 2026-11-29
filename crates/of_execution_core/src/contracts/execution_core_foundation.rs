@@ -1,3 +1,15 @@
+//! Defines shared execution-core identifiers, errors, and primitive contracts.
+//!
+//! These foundational values are consumed by order, risk, journal, and adapter-facing crates. They
+//! keep execution semantics typed and provider-neutral, while orchestration and strategy decisions
+//! live in higher-level crates.
+//!
+//! Key declarations and helpers are `EXECUTION_TEXT_CAP`, `EXECUTION_WAL_MAGIC`,
+//! `EXECUTION_WAL_VERSION`, `EXECUTION_WAL_HEADER_LEN`, `EXECUTION_WAL_MAX_PAYLOAD_LEN`, plus
+//! related private support code. The file is grouped under `crates/of_execution_core/src/contracts`
+//! beside `execution_core_orders`; the enclosing directory separates this responsibility from
+//! adjacent module concerns.
+
 use super::*;
 
 /// Maximum bytes reserved for a fixed-width execution identifier.

@@ -1,3 +1,14 @@
+//! Foundational FIX tag, field, and message identity types.
+//!
+//! These types define the shared vocabulary used by the codec, profiles, and session state machine.
+//! They keep tag identity and field representation explicit while leaving message-specific
+//! semantics to profile and application layers.
+//!
+//! Key declarations and helpers are `SOH`, `FixTag`, `FixVersion`, `FixMsgType`, `FixOrderSide`,
+//! plus related private support code. The file is grouped under `crates/of_fix/src/contracts`
+//! beside `errors`, `profile`; the enclosing directory separates this responsibility from adjacent
+//! module concerns.
+
 use super::*;
 
 /// FIX field delimiter byte.

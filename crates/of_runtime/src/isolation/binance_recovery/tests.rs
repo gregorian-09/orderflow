@@ -1,4 +1,12 @@
 //! Pure control-plane failure guarantees; actual wire journeys live in integration tests.
+//!
+//! Key declarations and helpers are `setup`, `evidence`, `open`,
+//! `invalid_constructor_preserves_live_resources_and_admission`,
+//! `underlying_source_cancellation_revokes_without_a_driver_poll`, plus related private support
+//! code. The file is grouped under `crates/of_runtime/src/isolation/binance_recovery` beside
+//! `contracts`, `polling`; the enclosing directory separates this responsibility from adjacent
+//! module concerns.
+
 use super::*;
 use of_adapters::{transport::HttpEndpoint, AdapterConfig, ProviderKind};
 use of_readiness::{ReadinessAction, ReadinessScopeDefinition};

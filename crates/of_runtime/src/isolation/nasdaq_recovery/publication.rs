@@ -1,4 +1,9 @@
 //! Metadata barriers and independent permission, after exact native coverage.
+//!
+//! Key declarations and helpers are `refresh_publication`. The file is grouped under
+//! `crates/of_runtime/src/isolation/nasdaq_recovery` beside `contracts`, `metadata`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 #[allow(clippy::too_many_arguments)] // Fixed owner inputs; no mutable callback context.

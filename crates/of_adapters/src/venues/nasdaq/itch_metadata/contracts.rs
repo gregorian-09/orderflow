@@ -1,4 +1,10 @@
 //! Policy, generation and outcome contracts for coordinated ITCH metadata.
+//!
+//! Key declarations and helpers are `ItchMetadataComponent`, `ItchMetadataUnknownPolicy`,
+//! `ItchMetadataPolicy`, `ItchMetadataOrigin`, `ItchMetadataGeneration`, plus related private
+//! support code. The file is grouped under `crates/of_adapters/src/venues/nasdaq/itch_metadata`
+//! beside `admission`, `readiness`; the enclosing directory separates this responsibility from
+//! adjacent module concerns.
 
 use std::{error::Error, fmt, num::NonZeroU64};
 

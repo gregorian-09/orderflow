@@ -1,10 +1,9 @@
 //! Borrowed Nasdaq GLIMPSE 5.0 snapshot decoding.
 //!
-//! GLIMPSE reuses the Nasdaq TotalView-ITCH message layouts and adds a
-//! terminal `G` snapshot message containing the TotalView-ITCH sequence
-//! represented by the snapshot. This module decodes that payload boundary only;
-//! SoupBinTCP transport, credentials, snapshot collection, and recovery policy
-//! remain explicit composition points.
+//! GLIMPSE reuses the Nasdaq TotalView-ITCH message layouts and adds a terminal `G` snapshot
+//! message containing the TotalView-ITCH sequence represented by the snapshot. This module decodes
+//! that payload boundary only; SoupBinTCP transport, credentials, snapshot collection, and recovery
+//! policy remain explicit composition points.
 
 use std::error::Error;
 use std::fmt;

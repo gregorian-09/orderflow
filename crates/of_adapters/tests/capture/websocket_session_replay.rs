@@ -1,3 +1,9 @@
+//! Tests replay of WebSocket messages together with session lifecycle events.
+//!
+//! Captured connect, disconnect, close, and message events are replayed in deterministic order
+//! through the host reconnect policy, including late, repeated, and out-of-order schedules. The
+//! shared fixture vocabulary lives in `tests/support/websocket_session.rs`.
+
 use std::{error::Error as _, time::Duration};
 
 use of_adapters::{

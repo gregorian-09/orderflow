@@ -1,3 +1,9 @@
+//! Tests transactional replay of Nasdaq ITCH events into recovered state.
+//!
+//! Valid replay batches publish as a coherent result, while malformed or late failures preserve the
+//! prior visible book and prevent a successful prefix from being mistaken for complete recovery.
+//! The buffered recovery service uses this behavior before readiness is restored.
+
 #![cfg(feature = "nasdaq_itch")]
 
 use of_adapters::{

@@ -1,3 +1,10 @@
+//! End-to-end tests for the Nasdaq ITCH adapter-to-runtime event bridge.
+//!
+//! The tests combine decoded ITCH updates, subscription/readiness evidence, and recovery metadata,
+//! then verify canonical event aggregation and book-level effects such as hidden-level promotion.
+//! Supporting wire and recovery fixtures are split into child modules so this target focuses on
+//! composed behavior.
+
 #![cfg(feature = "nasdaq_itch")]
 #[allow(dead_code)] // Some wire builders are shared with runtime composition tests.
 #[path = "../../support/nasdaq_bridge.rs"]

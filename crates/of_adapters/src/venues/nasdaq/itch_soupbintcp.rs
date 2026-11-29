@@ -1,10 +1,9 @@
 //! Composed Nasdaq TotalView-ITCH over SoupBinTCP profile.
 //!
-//! The profile owns protocol state and the bounded ITCH market state, but it
-//! does not own a socket or a framer. A host can therefore reuse the existing
-//! caller-buffered [`crate::soupbintcp::SoupBinTcpFramer`] with a synchronous socket, a replay
-//! file, or another transport while keeping session and application handling
-//! identical.
+//! The profile owns protocol state and the bounded ITCH market state, but it does not own a socket
+//! or a framer. A host can therefore reuse the existing caller-buffered
+//! [`crate::soupbintcp::SoupBinTcpFramer`] with a synchronous socket, a replay file, or another
+//! transport while keeping session and application handling identical.
 
 use std::error::Error;
 use std::fmt;

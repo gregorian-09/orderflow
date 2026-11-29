@@ -1,3 +1,14 @@
+//! Encodes and restores OMS checkpoints for order-lifecycle recovery.
+//!
+//! The checkpoint format stores recovery position and order state with explicit schema identity and
+//! validation. It complements the execution journal: checkpoints bound restoration work, while
+//! subsequent journal entries supply the later history.
+//!
+//! Key declarations and helpers are `CHECKPOINT_MAGIC`, `CHECKPOINT_SCHEMA_VERSION`,
+//! `CHECKPOINT_EXT`, `CheckpointPosition`, `ExecutionCheckpoint`, plus related private support
+//! code. The file is grouped under `crates/of_execution/src/oms` beside `oms`, `oms_allocation`;
+//! the enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 const CHECKPOINT_MAGIC: u32 = 0x4b48_434f;

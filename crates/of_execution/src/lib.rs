@@ -1,4 +1,10 @@
 //! Execution routing and adapter contracts for Orderflow.
+//!
+//! Key declarations and helpers are `concurrent`, `contract`, `engine`, `simulation`,
+//! `audit_bundle`, plus related private support code. The file is grouped under
+//! `crates/of_execution/src`; the enclosing directory separates this responsibility from adjacent
+//! module concerns.
+
 #![doc = include_str!("../README.md")]
 
 pub(crate) use std::collections::{HashMap, HashSet};

@@ -1,3 +1,14 @@
+//! Defines compact FIX session transcript records and message metadata.
+//!
+//! Transcript values capture direction, sequence, message type, and replay-relevant facts used by
+//! resend and diagnostics. They describe session history but do not perform socket capture or
+//! guarantee durable storage by themselves.
+//!
+//! Key declarations and helpers are `FixTranscriptDirection`, `FixTranscriptMsgType`,
+//! `FixTranscriptConfig`, `FixTranscriptError`, `FixTranscriptRecord`, plus related private support
+//! code. The file is grouped under `crates/of_fix/src/session` beside `resend`, `sequence`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Direction of a captured FIX transcript frame.

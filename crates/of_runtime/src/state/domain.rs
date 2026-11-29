@@ -1,12 +1,13 @@
 //! Replayable market-domain ownership, separate from live runtime resources.
 //!
-//! Keeping native model state in one owner allows checkpoint restoration to
-//! construct and validate an independent candidate before publishing it. Adapter,
-//! persistence, clock, admission authority/stamps and telemetry ownership stay in
-//! `Engine`; replacing domain state must never restore permission to trade.
+//! Keeping native model state in one owner allows checkpoint restoration to construct and validate
+//! an independent candidate before publishing it. Adapter, persistence, clock, admission
+//! authority/stamps and telemetry ownership stay in `Engine`; replacing domain state must never
+//! restore permission to trade.
 //!
-//! This is an ownership boundary, not a serialized schema. No `Clone` contract is
-//! imposed on user signal modules: cloning an arbitrary module can alias state.
+//! This is an ownership boundary, not a serialized schema. No `Clone` contract is imposed on user
+//! signal modules: cloning an arbitrary module can alias state.
+
 use super::*;
 
 pub(super) struct DomainState<S> {

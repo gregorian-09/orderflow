@@ -1,4 +1,10 @@
 //! Shutdown limits, observable phases and ownership-preserving launch errors.
+//!
+//! Key declarations and helpers are `RuntimeShutdownPolicy`, `RuntimeShutdownPhase`,
+//! `RuntimeShutdownReason`, `RuntimeShutdownFailure`, `RuntimeShutdownReport`, plus related private
+//! support code. The file is grouped under `crates/of_runtime/src/lifecycle/shutdown` beside
+//! `worker`; the enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Explicit shutdown deadline and total callback/event admission budgets.

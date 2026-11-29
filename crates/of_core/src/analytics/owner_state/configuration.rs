@@ -1,4 +1,9 @@
 //! Exact comparisons for immutable native owner parameters, without allocations.
+//!
+//! Key declarations and helpers are `ConfigurationField`. The file is grouped under
+//! `crates/of_core/src/analytics/owner_state` beside `codec`, `contracts`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 pub(crate) trait ConfigurationField {
     fn same_configuration(&self, other: &Self) -> bool;
 }

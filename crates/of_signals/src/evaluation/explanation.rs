@@ -1,3 +1,14 @@
+//! Defines structured reasons for signal transitions, suppression, and stabilization.
+//!
+//! These enums and records make signal decisions inspectable by runtime and audit consumers without
+//! relying on free-form text. They describe why a signal was emitted or withheld; they do not
+//! generate the underlying market evidence.
+//!
+//! Key declarations and helpers are `SignalTransitionKind`, `SignalSuppressionReason`,
+//! `StabilizedSignal`, `SignalReasonCode`, `SignalInputValue`, plus related private support code.
+//! The file is grouped under `crates/of_signals/src/evaluation` beside `calibration`, `shadow`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Transition class used by signal stabilization policies.

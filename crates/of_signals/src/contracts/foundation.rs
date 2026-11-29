@@ -1,3 +1,14 @@
+//! Defines the signal-module interface and common evaluation decisions.
+//!
+//! [`SignalModule`] consumes analytics snapshots and exposes signal state through a stable
+//! contract, while gate decisions describe whether a result can be admitted. The runtime invokes
+//! this interface; model implementations and signal stabilization are defined in sibling modules.
+//!
+//! Key declarations and helpers are `SignalGateDecision`, `SignalModule`, `SignalContext`,
+//! `ContextualSignalModule`, `LegacySignalAdapter`, plus related private support code. The file is
+//! grouped under `crates/of_signals/src/contracts` beside `features`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Result of running quality-gate checks.

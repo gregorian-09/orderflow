@@ -1,4 +1,9 @@
 //! Contiguous admission with independent observation age and host processing time.
+//!
+//! It contains the implementation helpers for this module responsibility. The file is grouped under
+//! `crates/of_adapters/src/venues/nasdaq/itch_metadata` beside `contracts`, `readiness`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 impl ItchMetadataState {

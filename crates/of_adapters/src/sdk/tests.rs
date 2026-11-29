@@ -1,3 +1,10 @@
+//! Tests the custom adapter SDK's composition and failure guarantees.
+//!
+//! Test transports and processors drive the public builder through the `MarketDataAdapter`
+//! contract, checking bounded sinks, state publication, subscription ordering, and rejection
+//! behavior. The fixtures are synthetic and deterministic; venue wire compatibility belongs to the
+//! corresponding venue integration tests.
+
 use super::*;
 use crate::{
     transport::{TransportCancellation, TransportControl},

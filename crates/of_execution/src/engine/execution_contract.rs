@@ -1,3 +1,14 @@
+//! Defines execution-engine errors and conversion from execution-core failures.
+//!
+//! [`ExecutionError`] is the engine-facing error vocabulary used by adapters, risk checks,
+//! journaling, and command dispatch. It preserves typed failure categories so callers do not need
+//! to infer retry or validation behavior from strings.
+//!
+//! Key declarations and helpers are `ExecutionResult`, `ExecutionError`, `ExecutionEventBuffer`,
+//! `LatencyClass`, `ExecutionCapabilities`, plus related private support code. The file is grouped
+//! under `crates/of_execution/src/engine` beside `execution_concurrent`, `execution_engine`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Execution result alias.

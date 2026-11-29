@@ -1,3 +1,14 @@
+//! Defines C-compatible structs and conversions for runtime and analytics configuration.
+//!
+//! The `repr(C)` values in this module mirror declarations in the public header and convert into
+//! Rust-owned configuration types. Field order, width, alignment, and meaning are ABI-sensitive and
+//! must be changed only with a deliberate versioning decision.
+//!
+//! Key declarations and helpers are `of_analytics_config_t`, `of_engine_config_t`,
+//! `of_market_data_wal_config_t`, `of_symbol_t`, `of_trade_t`, plus related private support code.
+//! The file is grouped under `crates/of_ffi_c/src/support` beside `helpers`, `support`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Analytics configuration passed to [`of_engine_set_analytics_config`].

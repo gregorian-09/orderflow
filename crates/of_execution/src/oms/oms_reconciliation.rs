@@ -1,3 +1,15 @@
+//! Compares local OMS state with externally observed order state.
+//!
+//! Reconciliation items, actions, and reports describe mismatches and the follow-up required to
+//! restore agreement. This module reports and classifies evidence; it does not issue exchange
+//! commands or claim that reconciliation has succeeded until the caller applies the action.
+//!
+//! Key declarations and helpers are `ReconciliationAction`, `ReconciliationItem`,
+//! `ReconciliationReport`, `ReconciliationIssueKind`, `ReconciliationDetail`, plus related private
+//! support code. The file is grouped under `crates/of_execution/src/oms` beside `oms`,
+//! `oms_allocation`; the enclosing directory separates this responsibility from adjacent module
+//! concerns.
+
 use super::*;
 
 /// Open-order reconciliation action.

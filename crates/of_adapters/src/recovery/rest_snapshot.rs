@@ -1,9 +1,8 @@
 //! Range-aware recovery for REST snapshots paired with incremental streams.
 //!
-//! The module deliberately stops at the transport boundary. It does not issue
-//! HTTP requests, retain JSON, or own order-book payloads. A host supplies the
-//! snapshot's final update identifier and feeds borrowed stream metadata into
-//! this allocation-free coordinator.
+//! The module deliberately stops at the transport boundary. It does not issue HTTP requests, retain
+//! JSON, or own order-book payloads. A host supplies the snapshot's final update identifier and
+//! feeds borrowed stream metadata into this allocation-free coordinator.
 
 use std::error::Error;
 use std::fmt;

@@ -1,3 +1,12 @@
+//! Market-data adapter contracts, transports, protocol codecs, and venue bridges.
+//!
+//! The crate separates provider-neutral adapter interfaces and status models from reusable TCP/TLS,
+//! UDP, HTTP, WebSocket, capture, and wire-protocol modules. Venue modules compose those building
+//! blocks into source-specific state machines that yield [`RawEvent`] values to the runtime. The
+//! root re-exports the stable adapter surface; transport and venue internals remain grouped by
+//! responsibility so callers can use the contract without depending on a particular provider
+//! implementation.
+
 #![doc = include_str!("../README.md")]
 
 pub(crate) use of_core::{BookUpdate, SymbolId, TradePrint};

@@ -1,4 +1,10 @@
 //! Two-phase canonical state; all mutations here remain private until finish.
+//!
+//! Key declarations and helpers are `book`, `publication`, `trades`, `Quote`, `Instrument`, plus
+//! related private support code. The file is grouped under
+//! `crates/of_adapters/src/venues/nasdaq/itch_bridge/normalizer` beside `book`, `publication`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 mod book;
 mod publication;
 use publication::Evidence;

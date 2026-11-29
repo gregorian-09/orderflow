@@ -1,4 +1,9 @@
 //! Day-scoped observations of ITCH Reg SHO price-test restriction messages.
+//!
+//! Key declarations and helpers are `ItchRegShoAction`, `ItchRegShoObservation`,
+//! `ItchRegShoUpdate`, `ItchRegShoError`, `ItchRegShoTable`. The file is grouped under
+//! `crates/of_adapters/src/venues/nasdaq` beside `itch`, `itch_directory`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
 
 use std::{error::Error, fmt};
 

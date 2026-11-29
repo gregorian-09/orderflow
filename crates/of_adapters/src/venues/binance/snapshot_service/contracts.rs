@@ -1,3 +1,10 @@
+//! Contracts for Binance depth snapshot acquisition and synchronization status.
+//!
+//! The policy, state, and error types describe how the depth reconciler requests a REST snapshot,
+//! observes retries, and reports terminal or pending outcomes. The adapter consumes these contracts
+//! to synchronize buffered websocket updates; actual HTTP transport and credentials are supplied by
+//! the host.
+
 use super::super::BinanceDepthError;
 use crate::transport::HttpError;
 use std::{fmt, time::Duration};

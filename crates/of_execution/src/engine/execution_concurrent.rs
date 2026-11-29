@@ -1,3 +1,15 @@
+//! Provides bounded concurrent command submission for the execution engine.
+//!
+//! The types and worker coordinate submit/cancel/amend commands, queue limits, completion events,
+//! and shutdown around the synchronous execution contract. Risk checks and journal effects remain
+//! owned by the engine path; concurrency here controls dispatch and response delivery.
+//!
+//! Key declarations and helpers are `ConcurrentExecutionConfig`, `ExecutionCommandKind`,
+//! `ExecutionCommand`, `execute_command`, `execute_command_stamped`, plus related private support
+//! code. The file is grouped under `crates/of_execution/src/engine` beside `execution_contract`,
+//! `execution_engine`; the enclosing directory separates this responsibility from adjacent module
+//! concerns.
+
 use super::*;
 
 /// Configuration for the concurrent execution worker.

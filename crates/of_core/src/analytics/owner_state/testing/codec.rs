@@ -1,4 +1,10 @@
 //! Canonical map encoding and rejection of malformed primitive fields.
+//!
+//! Test cases include `canonical_maps_reject_duplicates_and_wrong_order`,
+//! `malformed_tags_and_counts_never_construct_native_values`. The file is grouped under
+//! `crates/of_core/src/analytics/owner_state/testing`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
+
 use super::*;
 
 fn encoder() -> Encoder {

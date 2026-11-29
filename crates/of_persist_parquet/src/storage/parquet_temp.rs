@@ -1,3 +1,14 @@
+//! Manages temporary Parquet files and final destination publication.
+//!
+//! [`TemporaryExport`] creates an isolated sibling file and links or renames the completed artifact
+//! into place only after successful writing. Its cleanup behavior prevents abandoned partial output
+//! from being mistaken for a valid export; durability still depends on the configured filesystem
+//! synchronization policy.
+//!
+//! Key declarations and helpers are `TemporaryExport`. The file is grouped under
+//! `crates/of_persist_parquet/src/storage` beside `parquet_helpers`, `parquet_writer`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 pub(crate) struct TemporaryExport {

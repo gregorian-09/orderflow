@@ -1,4 +1,9 @@
 //! Bounded message-length and unknown-message policy for binary profiles.
+//!
+//! Key declarations and helpers are `UnknownMessagePolicy`, `MessageLengthRule`,
+//! `MessagePolicyError`, `MessageView`, `MessageDisposition`, plus related private support code.
+//! The file is grouped under `crates/of_adapters/src/protocols` beside `binary`, `datagram`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
 
 use std::error::Error;
 use std::fmt;

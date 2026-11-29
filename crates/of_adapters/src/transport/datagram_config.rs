@@ -1,3 +1,10 @@
+//! Validation and representation of UDP and multicast transport settings.
+//!
+//! [`DatagramConfig`] records the local bind, peer/group, interface, and packet bounds needed by
+//! [`DatagramTransport`](super::DatagramTransport). The constructors reject invalid address-family
+//! combinations before socket creation, so the transport can focus on nonblocking send/receive
+//! behavior.
+
 use super::{TransportError, TransportErrorKind};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 

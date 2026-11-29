@@ -1,10 +1,9 @@
 //! Fixed-capacity CME MDP Market by Price state.
 //!
-//! This module applies already-decoded MBP level updates. It intentionally
-//! does not decode SBE templates, infer instrument depth, or track `RptSeq`.
-//! Those responsibilities belong to the selected CME schema/profile and the
-//! [`crate::CmeMdpInstrumentSequenceTable`]. The book owns only the bounded
-//! aggregate bid and offer levels for one `SecurityID`.
+//! This module applies already-decoded MBP level updates. It intentionally does not decode SBE
+//! templates, infer instrument depth, or track `RptSeq`. Those responsibilities belong to the
+//! selected CME schema/profile and the [`crate::CmeMdpInstrumentSequenceTable`]. The book owns only
+//! the bounded aggregate bid and offer levels for one `SecurityID`.
 
 use std::error::Error;
 use std::fmt;

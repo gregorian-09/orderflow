@@ -1,4 +1,9 @@
 //! Explicit baseline reset with bounded available post-snapshot replay.
+//!
+//! Key declarations and helpers are `reset_scope`. The file is grouped under
+//! `crates/of_runtime/src/isolation/nasdaq_recovery` beside `contracts`, `metadata`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::polling::event_symbol;
 use super::*;
 

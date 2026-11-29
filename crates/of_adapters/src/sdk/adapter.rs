@@ -1,3 +1,10 @@
+//! Composes an SDK transport and processor into a market-data adapter.
+//!
+//! [`AdapterBuilder`] owns composition-time limits and initializes the transport/processor pair;
+//! [`ComposedAdapter`] enforces lifecycle, staged effects, subscriptions, and bounded event polling
+//! at runtime. It is the bridge from the reusable SDK contracts to the crate's existing adapter
+//! API, while venue-specific framing, decoding, and recovery remain in the supplied processor.
+
 use super::{
     effects::{capacity, event_symbol, invalid, storage, valid_symbol},
     AdapterCommands, AdapterEvents, AdapterInput, AdapterLimits, AdapterProcessor, AdapterReceive,

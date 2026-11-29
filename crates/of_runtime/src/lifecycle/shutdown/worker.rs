@@ -1,4 +1,9 @@
 //! Drain, one owned-WAL barrier, optional native save and final resource release.
+//!
+//! Key declarations and helpers are `run`, `drain`. The file is grouped under
+//! `crates/of_runtime/src/lifecycle/shutdown` beside `contracts`; the enclosing directory separates
+//! this responsibility from adjacent module concerns.
+
 use super::*;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 

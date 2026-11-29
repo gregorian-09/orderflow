@@ -1,4 +1,9 @@
 //! FIX execution adapters, transport contracts, and report mapping.
+//!
+//! Key declarations and helpers are `mapping`, `model`, `shell`, `support`, `certification`, plus
+//! related private support code. The file is grouped under `crates/of_execution_adapters/src/fix`
+//! beside `certification`, `fix_mapping`; the enclosing directory separates this responsibility
+//! from adjacent module concerns.
 
 pub(crate) use of_execution::{
     ExecutionAdapter, ExecutionCapabilities, ExecutionError, ExecutionEventBuffer, ExecutionHealth,

@@ -1,4 +1,8 @@
 //! Allocated JSON discovery for exact wire profiles, independent of engine handles.
+//!
+//! It contains the implementation helpers for this module responsibility. The file is grouped under
+//! `crates/of_ffi_c/src/exports` beside `analytics`, `execution`; the enclosing directory separates
+//! this responsibility from adjacent module concerns.
 
 use super::{allocate_json_string, cstr_to_string, of_error_t};
 use std::ffi::c_char;

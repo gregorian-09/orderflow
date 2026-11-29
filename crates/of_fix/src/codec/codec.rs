@@ -1,3 +1,15 @@
+//! Encodes and parses bounded FIX messages and field views.
+//!
+//! This module implements the wire-level body length, checksum, tag/value, and message-view
+//! operations shared by FIX session and adapter code. It validates framing before exposing borrowed
+//! fields; session sequencing and application-specific tag interpretation are handled in sibling
+//! modules and `of_execution_adapters`.
+//!
+//! Key declarations and helpers are `parse_message`, `parse_session_reject`,
+//! `parse_business_message_reject`, `encode_message`, `encode_message_with_repeating_group`, plus
+//! related private support code. The file is grouped under `crates/of_fix/src/codec`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Parses and validates a FIX tag-value message into `scratch`.

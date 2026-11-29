@@ -1,4 +1,8 @@
 //! Control-plane exposition with only fixed stage/readiness and registered-slot labels.
+//!
+//! Key declarations and helpers are `source_metrics_prometheus`, `value`. The file is grouped under
+//! `crates/of_runtime/src/observability/source_metrics` beside `contracts`, `engine`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
 
 use super::{contracts::STAGES, RuntimeSourceMetricsSnapshot};
 use crate::RUNTIME_LATENCY_BUCKETS_NS;

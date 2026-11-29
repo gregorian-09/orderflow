@@ -1,4 +1,11 @@
 //! Public-API journeys for input storage reuse and unchanged admission semantics.
+//!
+//! Test cases include `steady_batches_and_empty_polls_reuse_slots_without_replaying_payloads`,
+//! `appended_events_from_adapter_errors_are_cleared_and_snapshot_is_preserved`,
+//! `processing_error_returns_storage_and_does_not_replay_the_unprocessed_tail`,
+//! `oversized_allocations_are_released_on_success_and_error_without_dropping_admitted_events`,
+//! among related boundary cases. The file is grouped under `crates/of_runtime/tests/engine`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
 
 use std::{
     collections::VecDeque,

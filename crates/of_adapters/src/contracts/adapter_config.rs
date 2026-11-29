@@ -1,3 +1,9 @@
+//! Provider-neutral adapter configuration and credential references.
+//!
+//! [`AdapterConfig`] carries the provider choice, endpoint, and optional credential/TLS references
+//! used by the built-in factory. Secret values are resolved separately from configuration identity,
+//! and provider-specific adapters validate their own required settings after factory selection.
+
 use super::*;
 
 /// Generic adapter factory configuration.

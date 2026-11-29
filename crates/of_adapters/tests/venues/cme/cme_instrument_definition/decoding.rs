@@ -1,4 +1,12 @@
 //! Decoding integration tests for CME definitions.
+//!
+//! Test cases include `decodes_v13_futures_definition_using_gbx_depth`,
+//! `price_metadata_uses_the_template_specific_v13_root_offsets`,
+//! `malformed_price_display_attribute_preserves_decode_failure`,
+//! `decoded_definition_applies_to_the_existing_identity_directory`, among related boundary cases.
+//! The file is grouped under `crates/of_adapters/tests/venues/cme/cme_instrument_definition` beside
+//! `fixtures`, `pricing`; the enclosing directory separates this responsibility from adjacent
+//! module concerns.
 
 use super::fixtures::*;
 use super::*;

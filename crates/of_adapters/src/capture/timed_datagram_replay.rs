@@ -1,4 +1,9 @@
 //! Host-clock scheduling for bounded datagram fixture replay.
+//!
+//! Key declarations and helpers are `TimedDatagramReplayDecision`, `TimedDatagramReplayError`,
+//! `TimedDatagramFixtureReplay`. The file is grouped under `crates/of_adapters/src/capture` beside
+//! `capture_container`, `datagram_capture`; the enclosing directory separates this responsibility
+//! from adjacent module concerns.
 
 use std::{error::Error, fmt, time::Duration};
 

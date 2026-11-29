@@ -1,4 +1,9 @@
 //! Additive OMS building blocks for execution integrations.
+//!
+//! Key declarations and helpers are `oms_allocation`, `oms_foundation`, `oms_journal`,
+//! `oms_reconciliation`, `oms_recovery`, plus related private support code. The file is grouped
+//! under `crates/of_execution/src/oms` beside `oms_allocation`, `oms_foundation`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
 
 use std::collections::{HashMap, VecDeque};
 use std::fmt::Write as _;

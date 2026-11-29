@@ -1,3 +1,14 @@
+//! Measures quote and execution quality from supplied market context.
+//!
+//! This module defines quote inputs and computes quality outcomes such as spread and price
+//! improvement. It connects normalized market observations to execution analytics while leaving
+//! benchmark choice and order routing to callers.
+//!
+//! Key declarations and helpers are `QuoteContext`, `TradeContext`, `MarketQualitySnapshot`,
+//! `MarketQualityTracker`, `ExecutionBenchmark`, plus related private support code. The file is
+//! grouped under `crates/of_analytics/src/market` beside `toxicity`, `volatility`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Best bid/ask context used by market-quality analytics.

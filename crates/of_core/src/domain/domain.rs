@@ -1,3 +1,13 @@
+//! Defines foundational market identifiers and normalized event values.
+//!
+//! The types here represent symbols, sides, book actions, book updates, and trade prints shared
+//! across adapters, analytics, runtime, and persistence. They are provider-neutral domain
+//! contracts; wire decoding and transport sequencing belong to adapter crates.
+//!
+//! Key declarations and helpers are `SymbolId`, `Side`, `BookAction`, `BookUpdate`, `BookLevel`,
+//! plus related private support code. The file is grouped under `crates/of_core/src/domain`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Canonical market symbol identifier used across venues.

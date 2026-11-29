@@ -1,4 +1,10 @@
 //! Synchronous multi-adapter supervision and aggregate health.
+//!
+//! Key declarations and helpers are `AdapterHandle`, `AdapterSupervisorError`,
+//! `SupervisedAdapterState`, `AdapterAggregateHealth`, `AdapterSupervisorConfig`, plus related
+//! private support code. The file is grouped under `crates/of_runtime/src/supervision` beside
+//! `async_supervisor`; the enclosing directory separates this responsibility from adjacent module
+//! concerns.
 
 use of_adapters::{AdapterHealth, AdapterOperationalStatus, MarketDataAdapter, RawEvent};
 use std::error::Error;

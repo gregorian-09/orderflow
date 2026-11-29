@@ -1,4 +1,8 @@
 //! Runtime poll-buffer ownership and batch admission.
+//!
+//! Key declarations and helpers are `DEFAULT_POLL_BUFFER_RETENTION`, `PollEventBuffer`. The file is
+//! grouped under `crates/of_runtime/src/engine` beside `clock`, `engine`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
 
 use super::*;
 

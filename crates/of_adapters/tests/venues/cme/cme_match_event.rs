@@ -1,7 +1,7 @@
 //! Complete-event publication across canonical packets and independent instruments.
 //!
-//! Root/group offsets and marker IDs 99/100 are explicit synthetic fixtures,
-//! not captured CME deployment artifacts. Schema identity/version are pinned 1/13.
+//! Root/group offsets and marker IDs 99/100 are explicit synthetic fixtures, not captured CME
+//! deployment artifacts. Schema identity/version are pinned 1/13.
 
 use of_adapters::{
     decode_cme_channel_310_template_46, BinaryByteOrder as Order, ByteCursor,

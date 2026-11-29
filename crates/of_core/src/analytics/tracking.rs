@@ -1,3 +1,14 @@
+//! Tracks trade-relative spread observations over bounded histories.
+//!
+//! [`SpreadTracker`] records timestamped trade and midpoint values and exposes samples for core
+//! analytics. It centralizes this stateful measurement so callers can inspect spread behavior
+//! without coupling to the order-book implementation.
+//!
+//! Key declarations and helpers are `checkpoint_state`, `SpreadTracker`, `SpreadSample`,
+//! `BookEventTracker`, `BookEventSample`, plus related private support code. The file is grouped
+//! under `crates/of_core/src/analytics` beside `accumulator`, `patterns`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 #[path = "owner_state/tracking.rs"]
 mod checkpoint_state;
 use super::*;

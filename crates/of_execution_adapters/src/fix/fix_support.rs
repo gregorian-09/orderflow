@@ -1,3 +1,9 @@
+//! Shared conversions between FIX values and Orderflow execution contracts.
+//!
+//! This module owns enum translation, tag-value parsing, cancel-reject interpretation, and side
+//! conversion used by the FIX report mapper and adapter shell. Keeping these rules here makes wire
+//! vocabulary conversion consistent without giving this module ownership of session state or I/O.
+
 use super::*;
 
 pub(crate) fn map_exec_type(value: FixExecType) -> ExecutionType {

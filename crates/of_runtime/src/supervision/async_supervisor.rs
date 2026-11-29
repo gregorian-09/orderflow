@@ -1,4 +1,10 @@
 //! Optional Tokio control plane around the synchronous adapter supervisor.
+//!
+//! Key declarations and helpers are `AsyncAdapterSupervisorConfig`, `AsyncSupervisorError`,
+//! `AsyncEventPollError`, `AsyncSupervisorShutdownReport`, `AsyncAdapterSupervisorHandle`, plus
+//! related private support code. The file is grouped under `crates/of_runtime/src/supervision`
+//! beside `supervisor`; the enclosing directory separates this responsibility from adjacent module
+//! concerns.
 
 use super::{
     AdapterHandle, AdapterSupervisor, AdapterSupervisorError, AdapterSupervisorSnapshot,

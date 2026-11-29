@@ -1,4 +1,9 @@
 //! Advanced market microstructure analytics for Orderflow.
+//!
+//! Key declarations and helpers are `cross_asset`, `depth`, `derivatives`, `error`, `features`,
+//! plus related private support code. The file is grouped under `crates/of_analytics/src`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 #![doc = include_str!("../README.md")]
 #![warn(missing_docs)]
 

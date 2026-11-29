@@ -1,4 +1,10 @@
 //! Fixed-capacity scalar Security Definition storage and lifecycle ordering.
+//!
+//! Key declarations and helpers are `CmeMdpInstrumentDefinition`,
+//! `CmeMdpInstrumentDefinitionApply`, `CmeMdpInstrumentDefinitionError`,
+//! `InstrumentDefinitionSlot`, `CmeMdpInstrumentDefinitionTable`. The file is grouped under
+//! `crates/of_adapters/src/venues/cme/cme_instrument_definition` beside `contracts`, `decoder`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
 
 use super::*;
 use std::{error::Error, fmt};

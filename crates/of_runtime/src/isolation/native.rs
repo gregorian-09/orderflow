@@ -1,4 +1,10 @@
 //! Synthetic transport boundary and frozen bounded native analytics settings.
+//!
+//! Key declarations and helpers are `ScopeAdapter`, `SharedClock`, `build`, `scoped_identity`,
+//! `validate_configuration`, plus related private support code. The file is grouped under
+//! `crates/of_runtime/src/isolation` beside `contracts`, `handles`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use super::*;
 use of_core::AnalyticsOwnerCheckpoint;
 use sha2::{Digest, Sha256};

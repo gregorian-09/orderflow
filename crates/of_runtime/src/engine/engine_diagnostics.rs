@@ -1,3 +1,13 @@
+//! Formats runtime diagnostic values and optional fields for serialized output.
+//!
+//! The helpers centralize escaping and JSON representation used by engine status and inventory
+//! responses. They do not decide operational policy; callers provide already-derived runtime state.
+//!
+//! Key declarations and helpers are `escape_json`, `optional_u64_json`, `optional_usize_json`,
+//! `optional_str_json`, `format_runtime_market_data_persistence_json`, plus related private support
+//! code. The file is grouped under `crates/of_runtime/src/engine` beside `clock`, `engine`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 pub(crate) fn escape_json(input: &str) -> String {

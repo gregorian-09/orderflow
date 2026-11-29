@@ -1,4 +1,10 @@
 //! Whole-domain shape, replay growth and native query validation.
+//!
+//! Key declarations and helpers are `preflight_replay`, `validate_encoded_candidate`,
+//! `validate_encoded_state`, `validate_candidate`, `validate_book_math`. The file is grouped under
+//! `crates/of_runtime/src/persistence/domain_checkpoint` beside `codec`, `contracts`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::engine::DetachedAdapter;
 use super::*;
 

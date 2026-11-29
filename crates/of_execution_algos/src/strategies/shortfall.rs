@@ -1,3 +1,15 @@
+//! Implements arrival-price and implementation-shortfall execution logic.
+//!
+//! The strategy evaluates progress and supplied price context to choose pacing actions against its
+//! objective. Benchmark timestamps and market observations must be provided by the caller; this
+//! module does not calculate authoritative transaction-cost reports.
+//!
+//! Key declarations and helpers are `ImplementationShortfallContext`,
+//! `ImplementationShortfallConfig`, `ImplementationShortfallEstimate`,
+//! `ImplementationShortfallPlanner`. The file is grouped under
+//! `crates/of_execution_algos/src/strategies` beside `liquidity_seeking`, `market_making`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Market context for implementation-shortfall planning.

@@ -1,4 +1,10 @@
 //! Crate-private prepublication observation for canonical adapter composition.
+//!
+//! Key declarations and helpers are `ServiceCommit`, `ServiceMessage`, `ServiceObserver`, `Ignore`.
+//! The file is grouped under `crates/of_adapters/src/venues/nasdaq/itch_service` beside
+//! `contracts`, `controller`; the enclosing directory separates this responsibility from adjacent
+//! module concerns.
+
 use super::ItchServiceError;
 use crate::{ItchOrderBook, ItchOrderBookTransition};
 

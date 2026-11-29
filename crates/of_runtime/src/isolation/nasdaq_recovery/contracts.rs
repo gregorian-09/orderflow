@@ -1,4 +1,10 @@
 //! Explicit host permissions and bounded recovery diagnostics.
+//!
+//! Key declarations and helpers are `NasdaqRecoveryPermissions`, `NasdaqRuntimeRecoveryError`,
+//! `NasdaqRecoveryPollReport`. The file is grouped under
+//! `crates/of_runtime/src/isolation/nasdaq_recovery` beside `metadata`, `polling`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Independent host permission for one pinned profile, in the receipt clock epoch.

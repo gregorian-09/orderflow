@@ -1,3 +1,15 @@
+//! Implements the runtime engine's event-processing and lifecycle behavior.
+//!
+//! [`Engine`] owns the composed adapter and signal module, processes bounded event batches, updates
+//! analytics, and exposes runtime operations and inventories. Recovery, configuration, safety, and
+//! diagnostics are delegated to adjacent runtime modules so the main orchestration path remains
+//! explicit.
+//!
+//! Key declarations and helpers are `domain`, `isolation`, `domain_checkpoint`, `shutdown`,
+//! `config_reload`, plus related private support code. The file is grouped under
+//! `crates/of_runtime/src/engine` beside `clock`, `engine`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
+
 use super::*;
 use of_core::{BookAction, Side};
 use std::sync::Arc;

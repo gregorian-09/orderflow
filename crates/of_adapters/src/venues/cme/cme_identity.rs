@@ -1,10 +1,9 @@
 //! Bounded CME instrument identity and event-time mapping.
 //!
-//! CME separates instrument reference data from incremental book messages.
-//! This module keeps that boundary explicit: a fixed-capacity directory joins
-//! a validated `SecurityID` definition to a caller-supplied symbol byte field,
-//! while [`CmeMdpEventTimestamps`] keeps exchange, gateway, and local receive
-//! clocks distinct. Neither API allocates on lookup or update.
+//! CME separates instrument reference data from incremental book messages. This module keeps that
+//! boundary explicit: a fixed-capacity directory joins a validated `SecurityID` definition to a
+//! caller-supplied symbol byte field, while [`CmeMdpEventTimestamps`] keeps exchange, gateway, and
+//! local receive clocks distinct. Neither API allocates on lookup or update.
 
 use std::error::Error;
 use std::fmt;

@@ -1,3 +1,14 @@
+//! Defines quality flags attached to signal inputs and outputs.
+//!
+//! [`FeatureQualityFlags`] represents missing, stale, or otherwise qualified values so models and
+//! evaluators can avoid treating unreliable inputs as ordinary measurements. Producers attach the
+//! flags; downstream policy decides whether to suppress, downgrade, or accept a signal.
+//!
+//! Key declarations and helpers are `FeatureQualityFlags`, `FeatureValueKind`,
+//! `FeatureMissingPolicy`, `FeatureDescriptor`, `FeatureSchema`, plus related private support code.
+//! The file is grouped under `crates/of_signals/src/contracts` beside `foundation`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Quality flags attached to one feature value.

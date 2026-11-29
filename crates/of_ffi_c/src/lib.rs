@@ -1,3 +1,15 @@
+//! C ABI facade for Orderflow runtime, analytics, signals, and execution.
+//!
+//! The exported functions preserve a versioned C boundary over Rust engine types, converting
+//! caller-owned buffers and opaque handles into safe internal operations. Submodules group exports
+//! by concern and support modules centralize pointer validation and conversions. The canonical
+//! header under `include/` must remain synchronized with these declarations; existing struct
+//! layouts and symbol semantics are compatibility-critical.
+//!
+//! Key declarations and helpers are `analytics`, `execution`, `helpers`, `lifecycle`, `runtime`,
+//! plus related private support code. The file is grouped under `crates/of_ffi_c/src`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 #![allow(non_camel_case_types)]
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 #![doc = include_str!("../README.md")]

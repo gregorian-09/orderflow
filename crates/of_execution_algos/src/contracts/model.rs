@@ -1,3 +1,15 @@
+//! Shared contracts for execution-algorithm inputs, outputs, and policies.
+//!
+//! The model types define the order context and child actions consumed by strategy modules, keeping
+//! algorithm decisions separate from venue adapters and OMS persistence. The execution runtime
+//! applies the returned actions under its own risk and lifecycle controls.
+//!
+//! Key declarations and helpers are `DEFAULT_ALGO_DECISION_CAPACITY`,
+//! `DEFAULT_ALGO_RISK_VIOLATION_CAPACITY`, `ALGO_CHECKPOINT_SCHEMA_VERSION`, `FNV_OFFSET_BASIS`,
+//! `FNV_PRIME`, plus related private support code. The file is grouped under
+//! `crates/of_execution_algos/src/contracts`; the enclosing directory separates this responsibility
+//! from adjacent module concerns.
+
 use super::*;
 
 /// Default maximum number of actions retained in an [`AlgoDecision`].

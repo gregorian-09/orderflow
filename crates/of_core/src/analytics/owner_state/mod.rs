@@ -1,4 +1,10 @@
 //! Explicit, bounded schema-one archives for auxiliary analytics owners.
+//!
+//! Key declarations and helpers are `codec`, `configuration`, `contracts`, `macros`, `MAGIC`, plus
+//! related private support code. The file is grouped under
+//! `crates/of_core/src/analytics/owner_state` beside `codec`, `configuration`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 pub(crate) mod codec;
 pub(crate) mod configuration;
 mod contracts;

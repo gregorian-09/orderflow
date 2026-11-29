@@ -1,4 +1,12 @@
 //! Schema-selected group dimensions, rollback, and CME composition.
+//!
+//! Test cases include
+//! `counts_use_the_selected_width_and_byte_order_without_consuming_the_next_group`,
+//! `every_truncated_prefix_and_both_budget_failures_preserve_a_nonzero_cursor`,
+//! `maximum_counts_and_zero_width_entries_remain_bounded_by_entry_count`,
+//! `empty_group_leaves_following_data_untouched`, among related boundary cases. The file is grouped
+//! under `crates/of_adapters/tests/protocols`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
 
 use of_adapters::{
     BinaryByteOrder as Order, ByteCursor, CmeMdpChannel310BookProfile, CmeMdpMbpEntryLayout,

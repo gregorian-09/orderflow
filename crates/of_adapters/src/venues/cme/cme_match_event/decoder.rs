@@ -1,4 +1,10 @@
 //! Bounded schema-13 decoder for CME channel-310 template 46.
+//!
+//! Key declarations and helpers are `ROOT_BLOCK_LENGTH`, `MBO_ENTRY_BLOCK_LENGTH`,
+//! `MBO_DIMENSION_LENGTH`, `MBO_REFERENCE_CAPACITY`, `MboReference`, plus related private support
+//! code. The file is grouped under `crates/of_adapters/src/venues/cme/cme_match_event` beside
+//! `application`, `contracts`; the enclosing directory separates this responsibility from adjacent
+//! module concerns.
 
 use super::{CmeMdpMatchEventApplication, CmeMdpMatchEventError};
 use crate::{

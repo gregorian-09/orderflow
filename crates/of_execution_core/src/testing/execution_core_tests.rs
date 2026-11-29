@@ -1,3 +1,13 @@
+/// Tests execution-core identity, order, journal, and risk contracts.
+///
+/// The cases exercise validation boundaries and serialization/integrity behavior using
+/// deterministic values. They protect the shared types consumed by OMS, adapters, and FFI callers.
+///
+/// Test cases include `fixed_ascii_rejects_invalid_input`, `order_validation_requires_limit_price`,
+/// `state_machine_accepts_and_fills_order`, `state_machine_handles_cancel_reject_as_status`, among
+/// related boundary cases. The file is grouped under `crates/of_execution_core/src/testing`; the
+/// enclosing directory separates this responsibility from adjacent module concerns.
+
 #[cfg(test)]
 mod tests {
     use super::*;

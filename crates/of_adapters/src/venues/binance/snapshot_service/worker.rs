@@ -1,4 +1,10 @@
 //! Single-flight HTTP ownership; endpoint/configuration is moved, never shared or cloned.
+//!
+//! Key declarations and helpers are `Completion`, `PreparedFetch`, `Fetch`, `target`. The file is
+//! grouped under `crates/of_adapters/src/venues/binance/snapshot_service` beside `capture`,
+//! `contracts`; the enclosing directory separates this responsibility from adjacent module
+//! concerns.
+
 use super::{BinanceSnapshotError as Error, BinanceSnapshotPolicy};
 use crate::transport::{
     HttpEndpoint, HttpError, HttpLimits, HttpMethod, HttpRequest, HttpResponse, HttpTransport,

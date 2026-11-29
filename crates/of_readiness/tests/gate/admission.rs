@@ -1,4 +1,12 @@
 //! Owner, scope and epoch fencing across real recovery/admission transitions.
+//!
+//! Test cases include `prepare_is_closed_expiry_is_sticky_and_recovery_invalidates_cached_stamps`,
+//! `evidence_and_publications_are_bound_to_owner_scope_epoch_and_profile`,
+//! `permissions_and_panics_are_scoped_and_authority_drop_closes_all_consumers`,
+//! `cross_thread_revocation_rejects_old_intents_after_reopening`, among related boundary cases. The
+//! file is grouped under `crates/of_readiness/tests/gate`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
+
 use of_readiness::*;
 use std::sync::{
     atomic::{AtomicU64, Ordering},

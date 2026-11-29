@@ -1,4 +1,8 @@
 //! Opt-in adapter integration for atomic price-keyed depth publication.
+//!
+//! Key declarations and helpers are `replay`, `ReconciledDepth`. The file is grouped under
+//! `crates/of_adapters/src/venues/binance` beside `depth`, `snapshot_service`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
 
 use std::collections::HashMap;
 

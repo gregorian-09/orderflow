@@ -1,9 +1,9 @@
 //! Host-driven CME channel-310 bridge into the shared market-data adapter API.
 //!
-//! The host owns multicast sockets, recovery connections, and trusted snapshot
-//! acquisition. This adapter joins schema-13 futures definitions, a trusted
-//! complete-event MBP baseline, template-46 packet decoding, exact price
-//! normalization, subscription filtering, and bounded `RawEvent` polling.
+//! The host owns multicast sockets, recovery connections, and trusted snapshot acquisition. This
+//! adapter joins schema-13 futures definitions, a trusted complete-event MBP baseline, template-46
+//! packet decoding, exact price normalization, subscription filtering, and bounded `RawEvent`
+//! polling.
 
 use crate::{
     append_cme_mdp_futures_book_snapshot_delta_through_depth, decode_cme_channel_310_template_46,

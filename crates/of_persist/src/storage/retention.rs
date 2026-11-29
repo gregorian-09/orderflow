@@ -1,3 +1,10 @@
+//! Configuration and writers for exporting aged market-data partitions.
+//!
+//! This module defines the cold-export format selection and JSONL export configuration, then writes
+//! retained data into caller-selected export roots. It complements the hot rolling store: export
+//! configuration describes destination and synchronization behavior, while retention policy decides
+//! which local rolling files are eligible for pruning.
+
 use super::*;
 
 /// Cold export file format.

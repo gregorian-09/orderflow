@@ -1,4 +1,9 @@
 //! Bounded local HTTP and controllable WebSocket servers for snapshot service journeys.
+//!
+//! It contains test-only fixtures and assertions for this layer. The file is grouped under
+//! `crates/of_adapters/tests/support` beside `cme`, `itch`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
+
 use of_adapters::{
     binance::{BinanceSnapshotAdapter, BinanceSnapshotPolicy},
     transport::HttpEndpoint,

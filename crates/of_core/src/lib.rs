@@ -1,3 +1,14 @@
+//! Core domain types and bounded streaming analytics for Orderflow.
+//!
+//! This crate owns provider-neutral market events and the accumulator state machine used by runtime
+//! and analytical consumers. It intentionally contains no network adapters or persistence backends;
+//! those crates depend on these stable domain values. See the domain and analytics modules for
+//! event contracts and aggregation behavior.
+//!
+//! Key declarations and helpers are `owner_state`, `accumulator`, `domain`, `patterns`, `quality`,
+//! plus related private support code. The file is grouped under `crates/of_core/src`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 #![doc = include_str!("../README.md")]
 
 pub(crate) use std::collections::HashMap;

@@ -1,3 +1,14 @@
+//! Splits a parent order into bounded child-order slices.
+//!
+//! The strategy uses configured quantity and timing constraints to emit slices for downstream
+//! execution. The OMS remains responsible for child identifiers, route safety, acknowledgements,
+//! and fill reconciliation.
+//!
+//! Key declarations and helpers are `TwapSlicePlanner`, `PovSlicePlanner`, `VwapVolumeCurve`,
+//! `VwapSlicePlanner`, `IcebergSlicePlanner`. The file is grouped under
+//! `crates/of_execution_algos/src/strategies` beside `liquidity_seeking`, `market_making`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Deterministic TWAP slice planner.

@@ -1,4 +1,8 @@
 //! Borrowed validation of WebSocket Close control payloads.
+//!
+//! Key declarations and helpers are `WebSocketClosePayloadError`, `WebSocketFixtureClose`. The file
+//! is grouped under `crates/of_adapters/src/websocket` beside `websocket`, `websocket_policy`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
 
 use std::{error::Error, fmt, str::Utf8Error};
 

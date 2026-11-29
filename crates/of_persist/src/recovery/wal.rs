@@ -1,3 +1,12 @@
+//! Append and inspect the normalized market-data write-ahead log.
+//!
+//! [`MarketDataWal`] validates existing frames before resuming append state, assigns monotonically
+//! increasing record sequences, and maintains checksums and write metrics. Its framing and
+//! integrity policy are defined alongside the shared persistence contracts; checkpoints and bounded
+//! replay consume persisted records through the crate's recovery APIs. A WAL write can change the
+//! file before a later I/O error, so callers must treat an error as a persistence failure and use
+//! the integrity report when reopening.
+
 use super::*;
 
 /// Single-file binary WAL for normalized market-data events.

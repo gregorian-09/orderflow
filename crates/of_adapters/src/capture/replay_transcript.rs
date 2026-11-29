@@ -1,10 +1,9 @@
 //! Bounded deterministic replay evidence for adapter profiles.
 //!
-//! The transcript recorder observes caller-owned input and output values. It
-//! does not retain packet bytes, decode protocol messages, or decide whether a
-//! venue's recovery behavior is correct. Those responsibilities remain with
-//! the profile and its host. The recorder exists to make a repeatable control-
-//! plane fingerprint available without allocating on the observation path.
+//! The transcript recorder observes caller-owned input and output values. It does not retain packet
+//! bytes, decode protocol messages, or decide whether a venue's recovery behavior is correct. Those
+//! responsibilities remain with the profile and its host. The recorder exists to make a repeatable
+//! control- plane fingerprint available without allocating on the observation path.
 
 /// Error returned when a transcript reaches its fixed observation capacity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,12 +1,11 @@
 //! Borrowed-input, allocation-free Nasdaq ITCH event projection.
 //!
-//! The projector translates decoded ITCH messages and detailed order
-//! transitions into a stable venue event vocabulary. It intentionally does
-//! not fabricate `of_core::RawEvent` values: Nasdaq order messages are
-//! order-level, while `RawEvent::Book` is a price-level contract and
-//! `TradePrint::aggressor_side` cannot be inferred from every ITCH indicator.
-//! Hosts can therefore use this exact wire-semantic projection before applying
-//! an explicit price-level, symbol, and trade-classification policy.
+//! The projector translates decoded ITCH messages and detailed order transitions into a stable
+//! venue event vocabulary. It intentionally does not fabricate `of_core::RawEvent` values: Nasdaq
+//! order messages are order-level, while `RawEvent::Book` is a price-level contract and
+//! `TradePrint::aggressor_side` cannot be inferred from every ITCH indicator. Hosts can therefore
+//! use this exact wire-semantic projection before applying an explicit price-level, symbol, and
+//! trade-classification policy.
 
 use std::error::Error;
 use std::fmt;

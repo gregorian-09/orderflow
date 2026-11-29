@@ -1,11 +1,10 @@
 //! Schema-layout-driven CME MDP incremental MBP decoding.
 //!
-//! CME publishes the SBE template and schema artifacts separately from the
-//! transport. This module decodes the MBP portion of template 46 after the
-//! caller supplies offsets from the exact schema selected for deployment. The
-//! decoder validates those offsets against the wire-declared root and group
-//! block lengths, borrows every entry, and leaves any following group bytes
-//! available to a separate MBO decoder.
+//! CME publishes the SBE template and schema artifacts separately from the transport. This module
+//! decodes the MBP portion of template 46 after the caller supplies offsets from the exact schema
+//! selected for deployment. The decoder validates those offsets against the wire-declared root and
+//! group block lengths, borrows every entry, and leaves any following group bytes available to a
+//! separate MBO decoder.
 
 use std::error::Error;
 use std::fmt;

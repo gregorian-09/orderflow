@@ -1,3 +1,10 @@
+//! Tests host-driven Nasdaq recovery service coordination.
+//!
+//! The cases cover recovery request lifecycle, bounded retained evidence, snapshot/retransmission
+//! ordering, and fail-closed behavior when recovery cannot establish a valid book. Network
+//! acquisition remains host-owned; this target validates the adapter's recovery coordination
+//! contracts.
+
 #![cfg(feature = "nasdaq_itch")]
 
 use of_adapters::{ItchServiceError as Error, ItchServiceLimits, ItchServiceState as State};

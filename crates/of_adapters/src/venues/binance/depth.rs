@@ -1,4 +1,9 @@
 //! Checked Spot depth decoding and price-keyed candidate books.
+//!
+//! Key declarations and helpers are `BinanceDepthError`, `Envelope`, `Snapshot`, `Delta`,
+//! `snapshot`, plus related private support code. The file is grouped under
+//! `crates/of_adapters/src/venues/binance` beside `reconciled`, `snapshot_service`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
 
 use std::{borrow::Cow, error::Error, fmt};
 

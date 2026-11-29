@@ -1,3 +1,10 @@
+//! Adapts the crate's bounded stream and datagram transports to the SDK I/O traits.
+//!
+//! These implementations let an [`AdapterBuilder`](super::AdapterBuilder) compose a venue processor
+//! with reusable socket transports while preserving the transport state, receive, send, and
+//! cancellation contracts. Protocol parsing remains in the processor; this module owns only the
+//! transport-side bridge.
+
 use super::{AdapterReceive, AdapterTransport, SdkError, SdkErrorKind};
 use crate::transport::{
     DatagramReceive, DatagramSend, DatagramState, DatagramTransport, StreamReceive, StreamSend,

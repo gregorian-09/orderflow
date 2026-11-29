@@ -1,10 +1,9 @@
 //! Fixed-capacity instrument-level sequence tracking for CME MDP 3.0.
 //!
-//! CME packet sequence establishes channel continuity, while `RptSeq` inside
-//! incremental market-data entries establishes continuity for one instrument.
-//! This module keeps those scopes separate. It provides a bounded open-address
-//! table with no heap allocation or locks after construction. It does not
-//! decode SBE templates or apply book updates.
+//! CME packet sequence establishes channel continuity, while `RptSeq` inside incremental
+//! market-data entries establishes continuity for one instrument. This module keeps those scopes
+//! separate. It provides a bounded open-address table with no heap allocation or locks after
+//! construction. It does not decode SBE templates or apply book updates.
 
 use std::error::Error;
 use std::fmt;

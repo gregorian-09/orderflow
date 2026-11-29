@@ -1,3 +1,11 @@
+//! Binance Spot adapter, including depth snapshot synchronization.
+//!
+//! This module owns provider configuration, transport/session state, trade normalization, and the
+//! incremental-depth state machine. The `depth` and `snapshot_service` submodules provide bounded
+//! update buffering and REST snapshot acquisition contracts used to bridge Binance's
+//! snapshot/update sequence; the shared factory and runtime consume the resulting adapter via
+//! `MarketDataAdapter`.
+
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 

@@ -1,8 +1,8 @@
 //! Cross-profile conformance checks for the exact Nasdaq and CME boundaries.
 //!
-//! These tests deliberately share only evidence and transcript mechanics. The
-//! wire assumptions remain independent so a passing CME scenario cannot mask a
-//! Nasdaq endian, message-length, or payload-lifetime regression.
+//! These tests deliberately share only evidence and transcript mechanics. The wire assumptions
+//! remain independent so a passing CME scenario cannot mask a Nasdaq endian, message-length, or
+//! payload-lifetime regression.
 
 use super::*;
 

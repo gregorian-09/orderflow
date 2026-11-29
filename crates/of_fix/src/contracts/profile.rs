@@ -1,3 +1,14 @@
+//! FIX session profile values and supported message/tag metadata.
+//!
+//! The profile types describe protocol version and the bounded message surface accepted by this
+//! implementation. Session and codec code consume these declarations to validate messages; a
+//! profile does not imply counterparty certification or exchange approval.
+//!
+//! Key declarations and helpers are `FixMessageRule`, `FixDictionary`, `FixDecoder`, `FixEncoder`,
+//! `FixSessionHeader`, plus related private support code. The file is grouped under
+//! `crates/of_fix/src/contracts` beside `errors`, `foundation`; the enclosing directory separates
+//! this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Validation rule for one FIX message type.

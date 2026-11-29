@@ -1,4 +1,9 @@
 //! Optional accepted-stream evidence for coordinated native and metadata recovery.
+//!
+//! Key declarations and helpers are `ItchAcceptedPayload`, `ItchRecoveryImage`. The file is grouped
+//! under `crates/of_adapters/src/venues/nasdaq/itch_bridge` beside `contracts`, `readiness`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 use of_core::BookSnapshot;
 use std::sync::Arc;

@@ -1,4 +1,9 @@
 //! Bounded stream capture containers feeding host-timed replay.
+//!
+//! Key declarations and helpers are `STREAM_CAPTURE_MAGIC`, `STREAM_CAPTURE_VERSION`,
+//! `StreamCaptureError`, `StreamCapture`, `write_stream_capture`. The file is grouped under
+//! `crates/of_adapters/src/capture` beside `capture_container`, `datagram_capture`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
 
 use std::{
     error::Error,

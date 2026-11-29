@@ -1,3 +1,9 @@
+//! Tests serialization and validation of captured datagram batches.
+//!
+//! The fixtures pin literal container bytes, packet boundaries, empty payloads, ownership after
+//! loading, and rejection of truncated or over-limit input. Timed replay tests consume the same
+//! persisted representation through a separate integration target.
+
 use std::{
     io::{self, Cursor, Read, Write},
     time::Duration,

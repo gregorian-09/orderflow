@@ -1,3 +1,10 @@
+//! FIX adapter configuration and normalized execution-report data types.
+//!
+//! This module defines the session identity/heartbeat settings, parser scale configuration, FIX tag
+//! constants, and typed report fields shared by the mapper and adapter shell. It describes the
+//! adapter's boundary types; FIX message parsing and conversion behavior live in `fix_mapping` and
+//! `fix_support`, while the protocol codec is provided by `of_fix`.
+
 use super::*;
 
 pub(crate) const ACCOUNT_TAG: FixTag = FixTag(1);

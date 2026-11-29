@@ -1,4 +1,10 @@
 //! Read-only bounded WAL snapshots with strict checksum-chain validation.
+//!
+//! Key declarations and helpers are `MarketDataWalReadAnchor`, `MarketDataWalReadLimits`,
+//! `BoundedMarketDataWalRead`, `read_market_data_wal_bounded`, `invalid`, plus related private
+//! support code. The file is grouped under `crates/of_persist/src/recovery` beside `checkpoint`,
+//! `wal`; the enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 use crate::wal::{market_data_wal_checksum, MarketDataWalRecordHeader};
 

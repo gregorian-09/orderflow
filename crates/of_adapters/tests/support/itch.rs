@@ -1,4 +1,8 @@
 //! Shared deterministic ITCH wire fixtures and recovery-state observations.
+//!
+//! It contains test-only fixtures and assertions for this layer. The file is grouped under
+//! `crates/of_adapters/tests/support` beside `binance_snapshot_fixture`, `cme`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
 
 use of_adapters::{ItchOrder, ItchOrderBookRecovery, RecoveryState, SequenceDomain};
 

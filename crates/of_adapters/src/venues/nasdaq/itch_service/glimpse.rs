@@ -1,4 +1,9 @@
 //! One bounded SoupBinTCP snapshot connection; owner schedules retries.
+//!
+//! Key declarations and helpers are `CHUNK`, `FRAME`, `Glimpse`. The file is grouped under
+//! `crates/of_adapters/src/venues/nasdaq/itch_service` beside `contracts`, `controller`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::{contracts::transport, ItchServiceError as Error};
 use crate::{
     soupbintcp::{

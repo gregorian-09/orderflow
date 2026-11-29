@@ -1,4 +1,10 @@
 //! Borrowed CME channel-310 Market Recovery Snapshot decoding.
+//!
+//! Key declarations and helpers are `CME_MDP_SNAPSHOT_FULL_REFRESH_TEMPLATE_ID`,
+//! `ROOT_BLOCK_LENGTH`, `ENTRY_BLOCK_LENGTH`, `GROUP_COUNT_WIDTH`, `MD_ENTRY_BID`, plus related
+//! private support code. The file is grouped under `crates/of_adapters/src/venues/cme` beside
+//! `cme_buffered`, `cme_channel`; the enclosing directory separates this responsibility from
+//! adjacent module concerns.
 
 use crate::{
     BinaryDecodeError, ByteCursor, CmeMdpMbpLevel, CmeMdpMbpRecoverySnapshot, CmeMdpMbpSide,

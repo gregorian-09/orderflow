@@ -1,11 +1,10 @@
 //! Exact wire-profile discovery without widening the legacy provider enum.
 //!
 //! [`AdapterDescriptor`](crate::AdapterDescriptor) and
-//! [`AdapterProfileDescriptor`](crate::AdapterProfileDescriptor) describe the
-//! existing provider/factory registry. This module describes protocol and
-//! transport combinations whose provider is identified by a string. Keeping
-//! this registry separate means adding Nasdaq, CME, or another venue profile
-//! does not add a variant to the existing public `ProviderKind` enum, which
+//! [`AdapterProfileDescriptor`](crate::AdapterProfileDescriptor) describe the existing
+//! provider/factory registry. This module describes protocol and transport combinations whose
+//! provider is identified by a string. Keeping this registry separate means adding Nasdaq, CME, or
+//! another venue profile does not add a variant to the existing public `ProviderKind` enum, which
 //! would break downstream exhaustive matches.
 
 use crate::{

@@ -1,3 +1,10 @@
+/// Regression tests for persistence retention and recovery behavior.
+///
+/// The tests exercise filesystem-backed storage using isolated temporary directories, with emphasis
+/// on pruning by age/size and preserving persisted event semantics. They verify the contracts
+/// implemented by the storage and recovery modules without depending on external databases or venue
+/// feeds.
+
 #[cfg(test)]
 mod tests {
     use std::fs;

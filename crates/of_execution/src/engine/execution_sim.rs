@@ -1,3 +1,15 @@
+//! Deterministic simulated execution adapter for tests and local examples.
+//!
+//! [`SimExecutionAdapter`] accepts order commands and emits configurable acknowledgements and fills
+//! without contacting a venue. It supplies a testable implementation of the execution adapter
+//! contract, not a model of exchange queue priority or guaranteed fill behavior.
+//!
+//! Key declarations and helpers are `SimExecutionAdapter`, `simulated_engine`,
+//! `simulated_engine_with_routes`, `build_route_index`, `state_matches_route`, plus related private
+//! support code. The file is grouped under `crates/of_execution/src/engine` beside
+//! `execution_concurrent`, `execution_contract`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Deterministic simulated execution adapter.

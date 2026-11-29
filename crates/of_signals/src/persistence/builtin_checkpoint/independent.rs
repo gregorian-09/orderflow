@@ -1,4 +1,9 @@
 //! Independent construction for staging native signal restoration.
+//!
+//! Key declarations and helpers are `sealed`, `NativeCheckpointSignal`. The file is grouped under
+//! `crates/of_signals/src/persistence/builtin_checkpoint` beside `wire`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use super::*;
 mod sealed {
     pub trait Sealed {}

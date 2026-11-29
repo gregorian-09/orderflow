@@ -1,4 +1,8 @@
 //! Bounded, allocation-free primitives for binary market-data codecs.
+//!
+//! Key declarations and helpers are `BinaryByteOrder`, `BinaryDecodeError`, `ByteCursor`. The file
+//! is grouped under `crates/of_adapters/src/protocols` beside `datagram`, `framing`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
 
 use std::error::Error;
 use std::fmt;

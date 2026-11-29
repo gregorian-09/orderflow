@@ -1,4 +1,9 @@
 //! Fixed source bindings; revocation performs only existing atomic operations.
+//!
+//! Key declarations and helpers are `SourceReadiness`, `RevokeOnUnwind`, `matches`. The file is
+//! grouped under `crates/of_adapters/src/safety`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
+
 use crate::SymbolId;
 
 #[derive(Default)]

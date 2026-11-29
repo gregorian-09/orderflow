@@ -1,11 +1,10 @@
 //! Transport-neutral CME MDP channel admission.
 //!
-//! A CME MDP channel can be received from redundant Feed A and Feed B
-//! multicast sources. Both feeds share one channel packet sequence space, so
-//! the receiver must decode each datagram, classify its sequence, and only
-//! pass the first or next contiguous packet to the message decoder. This
-//! module composes the existing borrowed packet view and arbitrator into that
-//! boundary without opening a socket or retaining packet bytes.
+//! A CME MDP channel can be received from redundant Feed A and Feed B multicast sources. Both feeds
+//! share one channel packet sequence space, so the receiver must decode each datagram, classify its
+//! sequence, and only pass the first or next contiguous packet to the message decoder. This module
+//! composes the existing borrowed packet view and arbitrator into that boundary without opening a
+//! socket or retaining packet bytes.
 
 use std::error::Error;
 use std::fmt;

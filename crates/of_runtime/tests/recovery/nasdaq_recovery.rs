@@ -1,5 +1,11 @@
 #![cfg(feature = "nasdaq-recovery")]
 //! Actual GLIMPSE/UDP recovery owns metadata and publishes native permission.
+//!
+//! The integration journey composes Nasdaq snapshot and incremental evidence, metadata admission,
+//! generation fencing, and runtime consumer readiness. It verifies that a recovered native book is
+//! published only after the accepted baseline/replay boundary; network acquisition remains
+//! host-controlled.
+
 #[allow(dead_code)]
 #[path = "../../../of_adapters/tests/support/metadata.rs"]
 mod admin;

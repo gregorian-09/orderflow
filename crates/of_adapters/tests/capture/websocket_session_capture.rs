@@ -1,3 +1,9 @@
+//! Tests serialization and round-trip of WebSocket session event captures.
+//!
+//! The cases pin event lifecycle tags, existing message tags, owned payloads, literal bytes, and
+//! rejection of malformed schedules or metadata. The format connects session recording to the
+//! replay path tested in `websocket_session_replay`.
+
 use std::{
     io::{self, Cursor, Write},
     time::Duration,

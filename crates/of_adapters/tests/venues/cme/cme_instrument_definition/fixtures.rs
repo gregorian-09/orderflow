@@ -1,4 +1,8 @@
 //! Synthetic schema-13 messages shared by the integration test modules.
+//!
+//! It contains test-only fixtures and assertions for this layer. The file is grouped under
+//! `crates/of_adapters/tests/venues/cme/cme_instrument_definition` beside `decoding`, `pricing`;
+//! the enclosing directory separates this responsibility from adjacent module concerns.
 
 use super::*;
 

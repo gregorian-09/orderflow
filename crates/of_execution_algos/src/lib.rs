@@ -1,4 +1,11 @@
 //! Parent/child execution algorithm primitives for Orderflow.
+//!
+//! Key declarations and helpers are `DEFAULT_ALGO_DECISION_CAPACITY`,
+//! `DEFAULT_ALGO_RISK_VIOLATION_CAPACITY`, `ALGO_CHECKPOINT_SCHEMA_VERSION`, `liquidity_seeking`,
+//! `market_making`, plus related private support code. The file is grouped under
+//! `crates/of_execution_algos/src`; the enclosing directory separates this responsibility from
+//! adjacent module concerns.
+
 #![doc = include_str!("../README.md")]
 #![warn(missing_docs)]
 

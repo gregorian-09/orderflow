@@ -1,3 +1,14 @@
+//! Shared bounded-state and validation helpers for core analytics.
+//!
+//! The private utilities define default history capacities and reusable bounded insertion behavior
+//! used by pattern, tracking, and accumulator modules. Centralizing these limits keeps state growth
+//! predictable across the core crate.
+//!
+//! Key declarations and helpers are `DEFAULT_PATTERN_HISTORY_CAP`,
+//! `DEFAULT_PATTERN_PRICE_LEVEL_CAP`, `MAX_SESSION_TRADES`, `bounded_push`, `bounded_push_pair`,
+//! plus related private support code. The file is grouped under `crates/of_core/src/support`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use std::collections::HashMap;
 use std::hash::Hash;
 

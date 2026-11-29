@@ -1,9 +1,9 @@
 //! Single-request HTTP/1.0/1.1 with bounded framing and verified optional HTTPS.
 //!
-//! RFC 9110/9112 govern response framing. This strict profile rejects ambiguous
-//! framing, upgrades, unsupported codings and prohibited trailer fields. It does
-//! not follow redirects, retry, pool connections, decompress, resolve DNS or use
-//! proxy environment variables. Status codes, including errors/redirects, are data.
+//! RFC 9110/9112 govern response framing. This strict profile rejects ambiguous framing, upgrades,
+//! unsupported codings and prohibited trailer fields. It does not follow redirects, retry, pool
+//! connections, decompress, resolve DNS or use proxy environment variables. Status codes, including
+//! errors/redirects, are data.
 
 mod client;
 mod contracts;

@@ -1,3 +1,11 @@
+//! Persist and restore bounded snapshots of market-data state.
+//!
+//! This module defines checkpoint configuration and the filesystem-backed checkpoint store used by
+//! recovery workflows. It owns checkpoint naming, retention, serialization, and file
+//! synchronization policy; normalized event replay is handled by the sibling bounded-replay and WAL
+//! modules. Checkpoints are persistence artifacts, not a substitute for validating compatibility
+//! with the current event/domain schema.
+
 use super::*;
 
 /// Configuration for [`FileMarketDataCheckpointStore`].

@@ -1,4 +1,9 @@
 //! Shared generation deadline, bounded socket work, and atomic publication.
+//!
+//! It contains the implementation helpers for this module responsibility. The file is grouped under
+//! `crates/of_adapters/src/venues/nasdaq/itch_service` beside `contracts`, `glimpse`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::{
     contracts::transport, glimpse::Glimpse, ItchRecoveryService, ItchServiceError as Error,
     ItchServiceState as State,

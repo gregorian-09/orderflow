@@ -1,4 +1,10 @@
 //! Low-allocation FIX tag-value codec primitives for Orderflow.
+//!
+//! Key declarations and helpers are `session`, `FNV_OFFSET_BASIS`, `FNV_PRIME`,
+//! `SEQUENCE_SNAPSHOT_MAGIC`, `SEQUENCE_SNAPSHOT_VERSION`, plus related private support code. The
+//! file is grouped under `crates/of_fix/src`; the enclosing directory separates this responsibility
+//! from adjacent module concerns.
+
 #![doc = include_str!("../README.md")]
 
 use std::collections::VecDeque;

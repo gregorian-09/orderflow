@@ -1,4 +1,8 @@
 //! Preallocated packed bytes with sorted packet descriptors and A/B provenance.
+//!
+//! Key declarations and helpers are `Record`, `PacketStore`. The file is grouped under
+//! `crates/of_adapters/src/venues/cme/cme_buffered` beside `application`, `contracts`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
 
 use super::{
     contracts::source_bit, CmeMdpBufferedError as Error, CmeMdpFeed, CmeMdpRetainedPacket,

@@ -1,4 +1,9 @@
 //! Controlled source callbacks and native/consumer setup without filesystem effects.
+//!
+//! It contains test-only fixtures and assertions for this layer. The file is grouped under
+//! `crates/of_runtime/tests/lifecycle/shutdown_owned` beside `concurrency`, `durability`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 pub(super) enum Step {

@@ -1,4 +1,10 @@
 //! Explicit strict aggregate-trade decoding and per-symbol continuity.
+//!
+//! Key declarations and helpers are `Envelope`, `Trade`, `decode`, `same_trade`. The file is
+//! grouped under `crates/of_adapters/src/venues/binance/snapshot_service` beside `capture`,
+//! `contracts`; the enclosing directory separates this responsibility from adjacent module
+//! concerns.
+
 use super::*;
 use serde::Deserialize;
 use serde_json::value::RawValue;

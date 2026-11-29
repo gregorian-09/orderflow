@@ -1,4 +1,9 @@
 //! Snapshot acceptance, complete replay and server-directed retry policy.
+//!
+//! Key declarations and helpers are `retry_after`. The file is grouped under
+//! `crates/of_adapters/src/venues/binance/snapshot_service` beside `capture`, `contracts`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 use crate::transport::HttpResponse;
 use BinanceSnapshotError as Error;

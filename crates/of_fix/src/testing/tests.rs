@@ -1,3 +1,14 @@
+/// Tests FIX framing, checksums, parsing, and buffer-boundary behavior.
+///
+/// The cases cover valid heartbeat encoding/parsing and rejection of inconsistent body lengths,
+/// checksums, and undersized scratch buffers. They protect codec contracts used by higher-level
+/// session and execution-adapter code.
+///
+/// Test cases include `encodes_and_parses_heartbeat`, `detects_body_length_mismatch`,
+/// `detects_checksum_mismatch`, `rejects_too_small_scratch`, among related boundary cases. The file
+/// is grouped under `crates/of_fix/src/testing`; the enclosing directory separates this
+/// responsibility from adjacent module concerns.
+
 #[cfg(test)]
 mod tests {
     use super::*;

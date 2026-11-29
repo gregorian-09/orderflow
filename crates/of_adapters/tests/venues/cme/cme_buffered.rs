@@ -1,4 +1,12 @@
 //! Wire-to-book bounded retention, multi-instrument snapshots and atomic replay.
+//!
+//! Test cases include `canonical_message_sizes_and_whole_packet_validation_preserve_legacy_api`,
+//! `live_multi_instrument_application_is_atomic_and_keeps_quiet_channel_progress`,
+//! `channel_reset_invalidates_books_and_requires_a_newer_complete_baseline`,
+//! `channel_reset_itself_closes_books_when_its_packet_follows_a_gap`, among related boundary cases.
+//! The file is grouped under `crates/of_adapters/tests/venues/cme` beside
+//! `cme_instrument_definition`, `cme_match_event`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
 
 use of_adapters::{
     CmeMdpBufferedAdmission as Admission, CmeMdpBufferedChannelResetOutcome as ResetOutcome,

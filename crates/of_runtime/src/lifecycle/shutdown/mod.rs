@@ -1,4 +1,10 @@
 //! One owned shutdown worker; caller reporting never runs provider or filesystem code.
+//!
+//! Key declarations and helpers are `contracts`, `worker`, `Progress`, `RuntimeShutdownTask`,
+//! `control_reason`, plus related private support code. The file is grouped under
+//! `crates/of_runtime/src/lifecycle/shutdown` beside `contracts`, `worker`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use super::*;
 use of_adapters::transport::TransportCancellation;
 use std::{

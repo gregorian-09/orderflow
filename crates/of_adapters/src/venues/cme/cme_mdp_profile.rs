@@ -1,18 +1,16 @@
 //! Exact CME MDP 3.0 channel and SBE book-profile validation.
 //!
-//! CME publishes one core SBE schema for its Globex market-data channels, but
-//! the channel guide assigns products to individual channels and the schema
-//! can evolve. This module binds the currently documented CME MDP Premium
-//! channel 310 book profile to schema identifier 1, schema version 13, and
-//! the two documented MBP/MBOFD incremental-refresh templates. It validates
-//! wire identity before a caller passes a message to book or recovery state.
+//! CME publishes one core SBE schema for its Globex market-data channels, but the channel guide
+//! assigns products to individual channels and the schema can evolve. This module binds the
+//! currently documented CME MDP Premium channel 310 book profile to schema identifier 1, schema
+//! version 13, and the two documented MBP/MBOFD incremental-refresh templates. It validates wire
+//! identity before a caller passes a message to book or recovery state.
 //!
-//! The profile is intentionally not a socket, multicast, or complete schema
-//! decoder. The host owns transport setup and supplies the minimum fixed block
-//! length obtained from the exact CME `templates.xml` used by its deployment.
-//! Keeping that value explicit prevents a stale compile-time assumption from
-//! silently accepting a changed schema while retaining a zero-allocation hot
-//! path.
+//! The profile is intentionally not a socket, multicast, or complete schema decoder. The host owns
+//! transport setup and supplies the minimum fixed block length obtained from the exact CME
+//! `templates.xml` used by its deployment. Keeping that value explicit prevents a stale
+//! compile-time assumption from silently accepting a changed schema while retaining a
+//! zero-allocation hot path.
 
 use std::error::Error;
 use std::fmt;

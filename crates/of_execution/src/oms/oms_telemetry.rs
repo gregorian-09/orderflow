@@ -1,3 +1,14 @@
+//! Maps execution capabilities and lifecycle facts into OMS telemetry values.
+//!
+//! The types summarize venue support and order-path observations for diagnostics and readiness
+//! reporting. They expose operational evidence to callers without changing routing, risk, or
+//! adapter behavior.
+//!
+//! Key declarations and helpers are `VenueOrderCapabilities`, `NormalizedOrderType`,
+//! `normalize_order_type`, `ExecutionTelemetry`, `TimestampSource`, plus related private support
+//! code. The file is grouped under `crates/of_execution/src/oms` beside `oms`, `oms_allocation`;
+//! the enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Venue-specific order type and TIF capabilities.

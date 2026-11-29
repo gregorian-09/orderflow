@@ -1,4 +1,9 @@
 //! Fixed source/stage dimensions and owned diagnostic snapshots.
+//!
+//! Key declarations and helpers are `RuntimeSourceKind`, `RuntimeLatencyStage`, `STAGES`,
+//! `RuntimeSourceReadiness`, `RuntimeAsyncQueueSnapshot`, plus related private support code. The
+//! file is grouped under `crates/of_runtime/src/observability/source_metrics` beside `engine`,
+//! `export`; the enclosing directory separates this responsibility from adjacent module concerns.
 
 use super::super::metrics::RuntimeLatencyHistogramSnapshot;
 

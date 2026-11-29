@@ -1,4 +1,10 @@
 //! Bounded subscription transactions with explicit partial-success semantics.
+//!
+//! Key declarations and helpers are `MAX_SUBSCRIPTION_BATCH_ITEMS`,
+//! `MAX_SUBSCRIPTION_COMPONENT_BYTES`, `SubscriptionChange`, `audit_tests`,
+//! `SubscriptionBatchPolicy`, plus related private support code. The file is grouped under
+//! `crates/of_runtime/src/engine` beside `clock`, `engine`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
 
 use std::{collections::HashSet, error::Error, fmt, sync::Arc};
 

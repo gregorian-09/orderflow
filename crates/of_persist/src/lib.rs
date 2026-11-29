@@ -1,3 +1,11 @@
+//! File-backed persistence for normalized and raw market-data history.
+//!
+//! The crate exposes rolling JSONL storage, cold-export writers, normalized segmented storage, raw
+//! capture containers, write-ahead logging, checkpoints, and bounded replay through a single
+//! persistence API. Storage and recovery implementations are kept in focused modules and
+//! re-exported here; the [`of_core`] domain types define the market events being persisted. Errors
+//! are reported as [`PersistError`] values wrapping filesystem failures.
+
 #![doc = include_str!("../README.md")]
 
 #[path = "recovery/bounded_replay.rs"]

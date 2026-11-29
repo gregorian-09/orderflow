@@ -1,3 +1,14 @@
+//! Defines snapshots and shared value types for liquidity-depth analysis.
+//!
+//! [`LiquidityDepthSnapshot`] represents aggregated bid/ask depth and related measures returned by
+//! the liquidity analyzers. The calculation lives in sibling analysis modules, while this module
+//! supplies the result contract consumed by callers.
+//!
+//! Key declarations and helpers are `LiquidityDepthSnapshot`, `LiquidityFlowEvent`,
+//! `LiquidityFlowConfig`, `LiquidityFlowSnapshot`, `LiquidityFlowTracker`. The file is grouped
+//! under `crates/of_analytics/src/liquidity` beside `depth`, `impact`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Liquidity/depth snapshot over borrowed book levels.

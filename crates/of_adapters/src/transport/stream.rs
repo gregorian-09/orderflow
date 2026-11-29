@@ -1,3 +1,10 @@
+//! Bounded nonblocking TCP and verified-TLS stream operations.
+//!
+//! [`StreamTransport`] manages connection state, partial reads and writes, cancellation, peer
+//! validation, and configured byte limits. Callers retain responsibility for framing and protocol
+//! state, typically through the adapter SDK or protocol modules. A pending operation preserves its
+//! cursor so a later poll can continue without losing already-buffered stream data.
+
 use super::{TransportControl, TransportError, TransportErrorKind, TransportTlsConfig};
 use std::{
     fmt,

@@ -1,3 +1,9 @@
+/// Contract tests for the built-in market-data adapter implementations.
+///
+/// The shared suite checks lifecycle, subscription, polling, and error behavior against adapters
+/// that can be exercised deterministically. Provider-specific wire and recovery semantics remain in
+/// dedicated venue integration targets.
+
 #[cfg(test)]
 mod tests {
     use super::*;

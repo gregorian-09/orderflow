@@ -1,3 +1,9 @@
+//! Tests decoding and validating Nasdaq ITCH trading-action messages.
+//!
+//! The cases pin action/reason interpretation, fixed-width symbol handling, malformed input
+//! rejection, and the decoded metadata consumed by directory and runtime admission logic. They do
+//! not mutate the order book directly.
+
 #![cfg(feature = "nasdaq_itch")]
 
 use of_adapters::itch::{

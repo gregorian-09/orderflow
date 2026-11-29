@@ -1,5 +1,11 @@
 #![cfg(feature = "binance")]
 //! Real HTTP/WebSocket lifecycle journeys; no production endpoints are contacted.
+//!
+//! Local controllable servers exercise snapshot request retries, websocket sequencing,
+//! cancellation, and service lifecycle transitions. The tests compose the Binance snapshot-service
+//! contract with bounded HTTP and socket transports while keeping credentials and external
+//! endpoints out of scope.
+
 #[path = "../../support/binance_snapshot_fixture.rs"]
 mod support;
 #[cfg(feature = "transport-tls")]

@@ -1,3 +1,14 @@
+//! C ABI exports for analytics snapshots and analytics queries.
+//!
+//! These functions validate opaque engine handles and caller buffers, then convert runtime
+//! analytics values into the stable C representation. Buffer-capacity negotiation and error codes
+//! follow the common FFI support contract; the analytics accumulator remains owned by Rust
+//! core/runtime code.
+//!
+//! It contains the implementation helpers for this module responsibility. The file is grouped under
+//! `crates/of_ffi_c/src/exports` beside `execution`, `lifecycle`; the enclosing directory separates
+//! this responsibility from adjacent module concerns.
+
 use super::*;
 
 macro_rules! symbol_json_c_abi {

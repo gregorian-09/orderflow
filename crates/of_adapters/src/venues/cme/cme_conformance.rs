@@ -1,10 +1,9 @@
 //! Cross-component CME MDP conformance scenarios.
 //!
-//! These tests intentionally exercise the public profile boundaries together
-//! instead of testing private fields. They are deterministic evidence for the
-//! documented channel-310 assumptions: schema extensions are bounded by a
-//! minimum block length, unknown templates fail closed, redundant duplicates
-//! are discarded, packet gaps stop application, and a channel restart clears
+//! These tests intentionally exercise the public profile boundaries together instead of testing
+//! private fields. They are deterministic evidence for the documented channel-310 assumptions:
+//! schema extensions are bounded by a minimum block length, unknown templates fail closed,
+//! redundant duplicates are discarded, packet gaps stop application, and a channel restart clears
 //! the previous sequence evidence.
 
 use super::*;

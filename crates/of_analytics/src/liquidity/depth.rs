@@ -1,3 +1,13 @@
+//! Computes bounded depth summaries from supplied order-book levels.
+//!
+//! [`LiquidityDepthAnalyzer`] aggregates a caller-selected number of levels into liquidity
+//! measurements. It uses shared level validation and summation helpers and returns analytical
+//! snapshots; it does not own or mutate the source order book.
+//!
+//! Key declarations and helpers are `LiquidityDepthAnalyzer`. The file is grouped under
+//! `crates/of_analytics/src/liquidity` beside `impact`, `liquidity`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Borrowed depth analyzer.

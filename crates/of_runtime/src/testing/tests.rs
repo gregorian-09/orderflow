@@ -1,3 +1,16 @@
+/// Unit tests for runtime supervision, lifecycle, and orchestration contracts.
+///
+/// Deterministic adapters and signals exercise health aggregation, event routing, restart budgets,
+/// and other engine behavior through controlled inputs. Venue-specific recovery journeys live in
+/// dedicated integration tests.
+///
+/// Test cases include `adapter_supervisor_aggregates_health_and_routes_events`,
+/// `adapter_supervisor_rejects_duplicate_and_empty_ids`,
+/// `adapter_supervisor_applies_deterministic_restart_budget`,
+/// `adapter_supervisor_resets_restart_budget_after_reconnect`, among related boundary cases. The
+/// file is grouped under `crates/of_runtime/src/testing` beside `subscription_audit_tests`; the
+/// enclosing directory separates this responsibility from adjacent module concerns.
+
 #[cfg(test)]
 mod tests {
     use std::fs;

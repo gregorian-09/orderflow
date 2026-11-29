@@ -1,4 +1,12 @@
 //! Complete native checkpoint continuation and failure isolation through public APIs.
+//!
+//! Test cases include `all_six_native_models_restore_full_runtime_state_and_continue`,
+//! `malformed_frames_identity_and_wal_fail_without_touching_live_state`,
+//! `prepared_plans_are_engine_bound_and_stale_after_mutation`,
+//! `bounded_file_and_segment_replay_verify_checksum_chain_and_exact_tail`, among related boundary
+//! cases. The file is grouped under `crates/of_runtime/tests/persistence`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use of_adapters::*;
 use of_core::*;
 use of_persist::*;

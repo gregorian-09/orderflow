@@ -1,9 +1,8 @@
 //! Bounded Nasdaq ITCH displayed-order state.
 //!
-//! This module applies the order-lifecycle messages that change the displayed
-//! book. It intentionally does not aggregate price levels or emit normalized
-//! Orderflow events; those responsibilities need a symbol registry and a
-//! venue-specific book policy.
+//! This module applies the order-lifecycle messages that change the displayed book. It
+//! intentionally does not aggregate price levels or emit normalized Orderflow events; those
+//! responsibilities need a symbol registry and a venue-specific book policy.
 
 use std::error::Error;
 use std::fmt;

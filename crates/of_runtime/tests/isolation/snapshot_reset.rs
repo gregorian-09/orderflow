@@ -1,4 +1,12 @@
 //! Book-only recovery deliberately resets analytics while preserving scope fences.
+//!
+//! Test cases include `snapshot_reset_discards_history_replays_tail_and_requires_fresh_admission`,
+//! `reset_requires_both_observed_boundaries_and_empty_image_keeps_sequence`,
+//! `malformed_images_and_replay_preserve_paused_domain`,
+//! `rejected_late_input_and_parent_closure_invalidate_reset_plans`, among related boundary cases.
+//! The file is grouped under `crates/of_runtime/tests/isolation` beside `runtime_isolation`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 use of_core::{BookLevel, BookSnapshot};
 

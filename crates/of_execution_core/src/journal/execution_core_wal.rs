@@ -1,3 +1,14 @@
+//! Defines execution-core journal records and write-ahead log framing.
+//!
+//! The WAL types encode ordered execution events for durable recovery and expose integrity
+//! information to higher persistence layers. Order-state policy remains in the OMS; this module
+//! supplies the lower-level record contract and validation.
+//!
+//! Key declarations and helpers are `EXECUTION_WAL_CHECKSUM_OFFSET`, `FNV_OFFSET_BASIS`,
+//! `FNV_PRIME`, `WalSyncPolicy`, `WalRecordHeader`, plus related private support code. The file is
+//! grouped under `crates/of_execution_core/src/journal`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
+
 use super::*;
 
 const EXECUTION_WAL_CHECKSUM_OFFSET: usize = 72;

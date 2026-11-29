@@ -1,4 +1,9 @@
 //! Deterministic runtime fault injection and canonical state validation.
+//!
+//! Key declarations and helpers are `RUNTIME_STATE_HASH_SCHEMA_VERSION`, `RuntimeFault`,
+//! `RuntimeFaultPlanError`, `RuntimeFaultPlan`, `validate_fault_schedule`, plus related private
+//! support code. The file is grouped under `crates/of_runtime/src/validation`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
 
 use std::collections::BTreeMap;
 use std::error::Error;

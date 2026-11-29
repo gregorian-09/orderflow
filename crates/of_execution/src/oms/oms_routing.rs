@@ -1,3 +1,14 @@
+//! Routes OMS keys to bounded execution shards.
+//!
+//! [`ShardRouter`] maps stable route identities to shard assignments so related order work can be
+//! processed consistently. The routing decision is local bookkeeping; venue selection and adapter
+//! submission are handled by the execution engine.
+//!
+//! Key declarations and helpers are `ShardKey`, `ShardRouter`, `StableHasher`, `OrderThrottle`,
+//! `ReplayDecision`, plus related private support code. The file is grouped under
+//! `crates/of_execution/src/oms` beside `oms`, `oms_allocation`; the enclosing directory separates
+//! this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Route sharding key.

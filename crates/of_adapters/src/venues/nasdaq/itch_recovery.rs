@@ -1,9 +1,9 @@
 //! Atomic sequence admission and displayed-order recovery for Nasdaq ITCH.
 //!
-//! [`ItchOrderBookRecovery`] composes the transport-neutral recovery controller
-//! with the fixed-capacity ITCH order table. It deliberately does not retain
-//! decoded payloads or own a snapshot transport; callers choose those storage
-//! and session policies while this type keeps sequence and book state aligned.
+//! [`ItchOrderBookRecovery`] composes the transport-neutral recovery controller with the
+//! fixed-capacity ITCH order table. It deliberately does not retain decoded payloads or own a
+//! snapshot transport; callers choose those storage and session policies while this type keeps
+//! sequence and book state aligned.
 
 use std::error::Error;
 use std::fmt;

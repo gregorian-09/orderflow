@@ -1,4 +1,8 @@
 //! Explicit sequence-domain classification for market-data delivery.
+//!
+//! Key declarations and helpers are `SequenceDomain`, `SequenceObservation`, `SequenceTracker`. The
+//! file is grouped under `crates/of_adapters/src/recovery` beside `recovery`, `recovery_deadline`;
+//! the enclosing directory separates this responsibility from adjacent module concerns.
 
 /// Sequence domain used by a feed or recovery channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

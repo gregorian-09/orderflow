@@ -1,3 +1,15 @@
+//! Errors and result types for market-data Parquet exports.
+//!
+//! The error model distinguishes invalid configuration, conversion/schema failures, and
+//! filesystem/Parquet writer errors for callers. Export implementation details remain in the
+//! storage modules, while this contract provides stable diagnostic categories.
+//!
+//! Key declarations and helpers are `MarketDataParquetResult`, `MarketDataParquetError`,
+//! `MarketDataParquetCompression`, `MarketDataParquetExportConfig`,
+//! `MarketDataParquetPartitionKey`, plus related private support code. The file is grouped under
+//! `crates/of_persist_parquet/src/contracts`; the enclosing directory separates this responsibility
+//! from adjacent module concerns.
+
 use super::*;
 
 /// Result type for verified Parquet export operations.

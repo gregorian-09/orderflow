@@ -1,10 +1,9 @@
 //! Cursor-based SBE repeating-group traversal.
 //!
-//! [`crate::SbeRepeatingGroup`] is the fast view for groups whose entries are
-//! fixed-width and contiguous. SBE also permits nested groups and variable
-//! data after an entry's fixed block. In that layout the next entry does not
-//! begin at `block_length * index`, so this module provides an explicit cursor
-//! that lets a schema decoder consume each entry's tail before advancing.
+//! [`crate::SbeRepeatingGroup`] is the fast view for groups whose entries are fixed-width and
+//! contiguous. SBE also permits nested groups and variable data after an entry's fixed block. In
+//! that layout the next entry does not begin at `block_length * index`, so this module provides an
+//! explicit cursor that lets a schema decoder consume each entry's tail before advancing.
 
 use std::error::Error;
 use std::fmt;

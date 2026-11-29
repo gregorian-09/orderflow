@@ -1,3 +1,10 @@
+//! Tests CME runtime normalization from schema-bound state into raw events.
+//!
+//! The fixtures construct instrument identity, definitions, and MBP recovery state, then verify
+//! exact price/quantity conversion, event ordering, and publication readiness. They cover the
+//! adapter bridge's local semantic contract; synthetic messages do not establish independent CME
+//! wire validation.
+
 use of_adapters::{
     append_cme_mdp_futures_book_snapshot_delta,
     append_cme_mdp_futures_book_snapshot_delta_through_depth, normalize_cme_mdp_futures_book_entry,

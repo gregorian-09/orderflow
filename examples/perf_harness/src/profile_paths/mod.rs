@@ -1,3 +1,14 @@
+//! Dispatches benchmark commands to venue-specific profile workloads.
+//!
+//! The module keeps CME channel-310 and Nasdaq transport setup in separate implementations while
+//! providing a small shared entry point to the harness. Each profile function owns its
+//! deterministic adapter, fixture, recovery path, and runtime composition; output serialization and
+//! command parsing remain in the binary root.
+//!
+//! Key declarations and helpers are `cme`, `nasdaq`, `run_cme`, `run_nasdaq`. The file is grouped
+//! under `examples/perf_harness/src/profile_paths` beside `cme`, `nasdaq`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 pub(super) mod cme;
 pub(super) mod nasdaq;
 

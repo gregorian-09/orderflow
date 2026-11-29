@@ -1,3 +1,10 @@
+//! Nonblocking UDP and multicast socket operations.
+//!
+//! [`DatagramTransport`] applies validated [`DatagramConfig`](super::DatagramConfig) and reports
+//! explicit pending, complete, closed, and failed states for bounded packet I/O. Socket creation
+//! and multicast membership are established from the configuration module; venue protocol parsing
+//! and sequence recovery are intentionally left to higher adapter layers.
+
 use super::{
     datagram_config::Membership, DatagramConfig, TransportControl, TransportError,
     TransportErrorKind,

@@ -1,3 +1,13 @@
+//! C ABI exports for order submission and execution lifecycle operations.
+//!
+//! This module translates C-compatible order values into execution-core requests and maps typed
+//! execution results back to stable status codes. Pointer and handle validation is delegated to
+//! shared support helpers; the installed C header is the consumer-facing ABI reference.
+//!
+//! Key declarations and helpers are `create_execution_engine_from_routes`. The file is grouped
+//! under `crates/of_ffi_c/src/exports` beside `analytics`, `lifecycle`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Returns ABI version (`major << 16 | minor` style encoding).

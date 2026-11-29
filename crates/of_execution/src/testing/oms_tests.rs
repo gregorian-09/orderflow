@@ -1,3 +1,15 @@
+/// Tests OMS allocation, identity, recovery, reconciliation, and safety rules.
+///
+/// The cases cover state transitions and persistence boundaries across the OMS modules using
+/// controlled order records. They protect the contracts that the execution engine composes rather
+/// than testing network behavior.
+///
+/// Test cases include `fanout_drops_when_subscriber_queue_is_full`,
+/// `file_journal_replays_commands_and_events`, `wal_journal_replays_commands_and_events`,
+/// `wal_journal_fails_closed_on_corruption`, among related boundary cases. The file is grouped
+/// under `crates/of_execution/src/testing` beside `execution_tests`; the enclosing directory
+/// separates this responsibility from adjacent module concerns.
+
 #[cfg(test)]
 mod tests {
     use super::*;

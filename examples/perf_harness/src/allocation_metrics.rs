@@ -1,3 +1,14 @@
+//! Optional allocation counters used by the standalone performance harness.
+//!
+//! The feature-gated allocator wrapper records allocation, reallocation, deallocation, byte, and
+//! failure counts around a separately replayed benchmark workload. Keeping measurement in this
+//! binary avoids changing library allocators or adding instrumentation overhead to normal
+//! adapter/runtime builds.
+//!
+//! Key declarations and helpers are `AllocationCounts`, `enabled`, `measure_if_requested`. The file
+//! is grouped under `examples/perf_harness/src` beside `main`; the enclosing directory separates
+//! this responsibility from adjacent module concerns.
+
 /// Allocation activity observed during one separate benchmark replay.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct AllocationCounts {

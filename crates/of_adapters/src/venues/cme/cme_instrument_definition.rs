@@ -1,8 +1,8 @@
 //! CME Security Definition contracts, pricing, wire decoding, and reference state.
 //!
-//! The public declarations are re-exported here to preserve the established
-//! crate-root API. Implementation units separate borrowed definition contracts,
-//! exact price normalization, schema-13 decoding, and fixed-capacity state.
+//! The public declarations are re-exported here to preserve the established crate-root API.
+//! Implementation units separate borrowed definition contracts, exact price normalization,
+//! schema-13 decoding, and fixed-capacity state.
 
 #[path = "cme_instrument_definition/contracts.rs"]
 mod contracts;

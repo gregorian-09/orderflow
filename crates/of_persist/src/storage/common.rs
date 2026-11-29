@@ -1,3 +1,9 @@
+//! Shared persistence errors, sequence identities, and record framing values.
+//!
+//! These foundational types are used by the crate's storage, WAL, checkpoint, and replay
+//! implementations to report filesystem failures and identify ordered records. Keeping them in one
+//! module gives every persistence format the same error and sequence vocabulary.
+
 use super::*;
 
 /// Persistence-layer errors.

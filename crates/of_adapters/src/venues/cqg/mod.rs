@@ -1,3 +1,10 @@
+//! CQG market-data adapter assembled from protocol, transport, and state modules.
+//!
+//! The parent module owns the provider lifecycle and coordinates logon, subscription commands,
+//! incoming messages, sequence tracking, and event polling. Sibling modules isolate protobuf wire
+//! values, WebSocket transport, configuration, field mapping, metrics, session transitions,
+//! subscription queue bounds, and per-contract book sequencing.
+
 mod book;
 mod config;
 mod mapper;

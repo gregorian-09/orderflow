@@ -1,4 +1,10 @@
 //! Generalized OMS reconciliation across ordered recovery evidence.
+//!
+//! Key declarations and helpers are `RECONCILIATION_SOURCE_COUNT`, `RECONCILIATION_ISSUE_COUNT`,
+//! `OmsReconciliationSource`, `OmsReconciliationSourceSet`, `OmsEvidenceStatus`, plus related
+//! private support code. The file is grouped under `crates/of_execution/src/state` beside
+//! `drop_copy`, `idempotency`; the enclosing directory separates this responsibility from adjacent
+//! module concerns.
 
 use std::collections::{HashMap, HashSet};
 use std::error::Error;

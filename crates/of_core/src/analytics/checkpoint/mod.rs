@@ -1,4 +1,9 @@
 //! Native accumulator checkpoint capture and reconstruction.
+//!
+//! Key declarations and helpers are `contracts`, `validation`, `wire`, `copy_rows`. The file is
+//! grouped under `crates/of_core/src/analytics/checkpoint` beside `contracts`, `validation`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 mod contracts;
 mod validation;
 mod wire;

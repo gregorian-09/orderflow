@@ -1,3 +1,14 @@
+//! Defines OMS identifiers and shared order/request foundation types.
+//!
+//! These types provide validated command, request, client-order, and venue-order identities
+//! consumed by routing, journaling, reconciliation, and recovery. They establish canonical identity
+//! without owning the lifecycle or persistence of an order.
+//!
+//! Key declarations and helpers are `CommandId`, `RequestId`, `CommandIdGenerator`,
+//! `CommandCorrelation`, `ExecutionEventSubscriber`, plus related private support code. The file is
+//! grouped under `crates/of_execution/src/oms` beside `oms`, `oms_allocation`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Monotonic command identifier assigned before a command enters an OMS queue.

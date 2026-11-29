@@ -1,4 +1,9 @@
 //! Copied provenance snapshots and owner-bound readiness handoff barriers.
+//!
+//! Key declarations and helpers are `ItchMetadataSnapshot`, `ItchMetadataReadyBarrier`. The file is
+//! grouped under `crates/of_adapters/src/venues/nasdaq/itch_metadata` beside `admission`,
+//! `contracts`; the enclosing directory separates this responsibility from adjacent module
+//! concerns.
 
 use super::*;
 use crate::{

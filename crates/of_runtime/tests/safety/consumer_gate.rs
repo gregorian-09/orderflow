@@ -1,4 +1,13 @@
 //! Public signal-to-execution journeys, including final queued dispatch fencing.
+//!
+//! Test cases include
+//! `signal_to_oms_requires_current_epoch_and_rejections_preserve_order_side_effects`,
+//! `invalidation_covers_scoped_quality_batches_global_reconnect_staleness_and_stop`,
+//! `queued_pre_recovery_intent_is_rechecked_by_the_execution_worker`,
+//! `callback_revocation_and_unwind_cannot_publish_a_fresh_signal`. The file is grouped under
+//! `crates/of_runtime/tests/safety`; the enclosing directory separates this responsibility from
+//! adjacent module concerns.
+
 use of_adapters::MockAdapter;
 use of_core::{
     AnalyticsSnapshot, DataQualityFlags, Side, SignalSnapshot, SignalState, SymbolId, TradePrint,

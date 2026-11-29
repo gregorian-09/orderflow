@@ -1,4 +1,10 @@
 //! Explicit history-loss policy, trusted metadata and bounded poll diagnostics.
+//!
+//! Key declarations and helpers are `BinanceRecoveryMetadata`, `BinanceRuntimeRecoveryError`,
+//! `BinanceRecoveryPollReport`. The file is grouped under
+//! `crates/of_runtime/src/isolation/binance_recovery` beside `polling`, `tests`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Trusted host metadata and permissions for one pinned instrument profile.

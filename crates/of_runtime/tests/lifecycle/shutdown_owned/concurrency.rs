@@ -1,4 +1,14 @@
 //! Cancellation, deadlines and destruction across actual owned worker threads.
+//!
+//! Test cases include
+//! `cancelled_blocking_callback_remains_pending_and_cannot_apply_its_late_batch`,
+//! `dropping_a_pending_task_detaches_without_waiting_and_requests_cancellation`,
+//! `deadline_returns_an_unfinished_report_while_a_source_callback_is_blocked`,
+//! `immediate_deadline_admits_no_source_callback_and_stopped_engines_stay_stopped`, among related
+//! boundary cases. The file is grouped under `crates/of_runtime/tests/lifecycle/shutdown_owned`
+//! beside `durability`, `support`; the enclosing directory separates this responsibility from
+//! adjacent module concerns.
+
 use super::*;
 
 #[test]

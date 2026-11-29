@@ -1,4 +1,9 @@
 //! Staged control-plane changes for live audit and JSONL retention settings.
+//!
+//! Key declarations and helpers are `ConfigReloadField`, `ConfigReloadError`, `ConfigReloadPlan`,
+//! `ConfigReloadReport`, `credential_refs`. The file is grouped under
+//! `crates/of_runtime/src/config` beside `config`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
 
 use std::{error::Error, fmt, sync::Arc};
 

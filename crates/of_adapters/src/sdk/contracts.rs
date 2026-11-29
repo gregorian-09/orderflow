@@ -1,3 +1,11 @@
+//! Public contracts for custom adapter transports and venue processors.
+//!
+//! The types here define SDK errors, resource limits, lifecycle states, input views, and the two
+//! extension traits that separate byte transport from venue-specific decoding and recovery.
+//! [`AdapterBuilder`](super::AdapterBuilder) composes these contracts into the existing
+//! [`MarketDataAdapter`](crate::MarketDataAdapter) interface, keeping custom venue code independent
+//! of built-in provider enums.
+
 use super::{AdapterCommands, AdapterEvents};
 use crate::{
     transport::{TransportControl, TransportError},

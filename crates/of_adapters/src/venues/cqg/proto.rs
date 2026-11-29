@@ -1,3 +1,10 @@
+//! CQG protobuf message model and wire encoding helpers.
+//!
+//! The inbound and outbound enums represent the supported CQG protocol subset; encode/decode
+//! helpers translate those values to bounded protobuf frames for the WebSocket session layer. Venue
+//! event normalization is handled by `mapper`, while connection ownership and backpressure belong
+//! to `transport`.
+
 /// Outbound messages supported by the CQG transport protocol.
 #[derive(Debug, Clone)]
 pub enum CqgOutbound {

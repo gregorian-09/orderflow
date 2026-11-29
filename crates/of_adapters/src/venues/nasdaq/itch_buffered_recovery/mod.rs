@@ -1,4 +1,9 @@
 //! Owned bounded payload retention paired with one ITCH recovery generation.
+//!
+//! Key declarations and helpers are `storage`, `transaction`, `ItchBufferedRecoveryError`,
+//! `ItchBufferedReplayDecision`, `ItchBufferedOrderBookRecovery`. The file is grouped under
+//! `crates/of_adapters/src/venues/nasdaq/itch_buffered_recovery` beside `storage`, `transaction`;
+//! the enclosing directory separates this responsibility from adjacent module concerns.
 
 use std::{error::Error, fmt, time::Instant};
 

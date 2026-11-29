@@ -1,3 +1,14 @@
+//! Runtime engine for composing adapters, analytics, signals, persistence, and safety.
+//!
+//! The crate owns lifecycle and orchestration across provider-neutral market events, analytics
+//! state, signal evaluation, recovery, and operational controls. Adapter and signal implementations
+//! are supplied through their public contracts; this crate coordinates them but does not own venue
+//! sockets or exchange credentials.
+//!
+//! Key declarations and helpers are `config`, `engine`, `wire_discovery`. The file is grouped under
+//! `crates/of_runtime/src`; the enclosing directory separates this responsibility from adjacent
+//! module concerns.
+
 #![doc = include_str!("../README.md")]
 
 #[path = "config/config.rs"]

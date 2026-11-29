@@ -1,3 +1,14 @@
+//! Computes rolling price statistics and volatility estimates for core snapshots.
+//!
+//! The estimators retain a bounded bar/sample history and update derived values as observations
+//! arrive. They are used by the accumulator's analytics state, while market-data validation and
+//! external analytics packages remain separate.
+//!
+//! Key declarations and helpers are `checkpoint_state`, `VolatilitySnapshot`,
+//! `VolatilityEstimator`, `NoiseSnapshot`, `MicrostructureNoise`, plus related private support
+//! code. The file is grouped under `crates/of_core/src/analytics` beside `accumulator`, `patterns`;
+//! the enclosing directory separates this responsibility from adjacent module concerns.
+
 #[path = "owner_state/statistics.rs"]
 mod checkpoint_state;
 use super::*;

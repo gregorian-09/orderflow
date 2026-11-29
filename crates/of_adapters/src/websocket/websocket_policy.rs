@@ -1,10 +1,9 @@
 //! Bounded WebSocket connection-lifetime and control-plane policy.
 //!
-//! This module intentionally does not own a socket. It provides the small
-//! deterministic state machine that a synchronous or asynchronous transport
-//! can use to avoid provider connection-lifetime, control-message, and stream
-//! limits. Network I/O, ping-frame handling, credentials, and reconnect
-//! scheduling remain transport or adapter responsibilities.
+//! This module intentionally does not own a socket. It provides the small deterministic state
+//! machine that a synchronous or asynchronous transport can use to avoid provider
+//! connection-lifetime, control-message, and stream limits. Network I/O, ping-frame handling,
+//! credentials, and reconnect scheduling remain transport or adapter responsibilities.
 
 use std::error::Error;
 use std::fmt;

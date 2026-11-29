@@ -1,3 +1,9 @@
+//! Tests decoding and state handling for Nasdaq ITCH Reg SHO messages.
+//!
+//! The cases cover all supported action codes, locate-number ordering, repeated and stale updates,
+//! and symbol changes. They protect the decoded market metadata path without coupling it to
+//! order-book replay or runtime bridging.
+
 #![cfg(feature = "nasdaq_itch")]
 
 use of_adapters::itch::{decode_itch5, ItchMessage, ItchMessageType, ItchRegShoRestriction};

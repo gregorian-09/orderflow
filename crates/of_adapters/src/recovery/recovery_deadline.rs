@@ -1,4 +1,8 @@
 //! Immutable monotonic deadlines for one host-owned recovery attempt.
+//!
+//! Key declarations and helpers are `RecoveryDeadlineError`, `RecoveryDeadline`. The file is
+//! grouped under `crates/of_adapters/src/recovery` beside `recovery`, `rest_snapshot`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
 
 use std::{
     error::Error,

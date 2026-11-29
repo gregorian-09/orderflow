@@ -1,4 +1,8 @@
 //! Additive Engine diagnostics; legacy snapshot/export contracts remain intact.
+//!
+//! It contains the implementation helpers for this module responsibility. The file is grouped under
+//! `crates/of_runtime/src/observability/source_metrics` beside `contracts`, `export`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
 
 use super::*;
 

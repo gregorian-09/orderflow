@@ -1,4 +1,12 @@
 //! Read-only bounded snapshots reject corrupt and untrusted WAL prefixes.
+//!
+//! Test cases include `complete_chain_limits_and_retained_segment_anchors`,
+//! `all_bytes_and_incomplete_frames_are_verified_before_returning_records`,
+//! `empty_selection_still_checks_integrity_and_missing_paths_are_not_created`,
+//! `checkpoint_payload_lengths_are_bounded_before_allocation_and_checksum_copying`, among related
+//! boundary cases. The file is grouped under `crates/of_persist/tests/recovery`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use of_persist::*;
 use std::{
     fs,

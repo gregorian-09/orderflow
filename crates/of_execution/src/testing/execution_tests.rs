@@ -1,3 +1,16 @@
+/// Tests execution-engine routing, risk, journaling, and adapter behavior.
+///
+/// Deterministic adapters and risk/journal fixtures exercise order submission and lifecycle events
+/// through the public engine boundary. The suite verifies how failures and accepted commands appear
+/// to consumers without external venue connectivity.
+///
+/// Test cases include `simulated_engine_submits_and_fills`,
+/// `runbook_snapshot_marks_killed_routes_without_mutating_engine`,
+/// `audit_bundle_manifest_counts_journal_and_runbook_inputs`,
+/// `risk_rejects_duplicate_client_order_id`, among related boundary cases. The file is grouped
+/// under `crates/of_execution/src/testing` beside `oms_tests`; the enclosing directory separates
+/// this responsibility from adjacent module concerns.
+
 #[cfg(test)]
 mod tests {
     use super::*;

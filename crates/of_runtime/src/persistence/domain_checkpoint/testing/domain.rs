@@ -1,4 +1,11 @@
 //! Exhaustive runtime ownership composition, including owners not fed by ordinary ticks.
+//!
+//! Test cases include `all_twenty_five_auxiliary_owners_survive_runtime_publication`,
+//! `panic_or_invalid_native_replay_stays_inside_the_independent_candidate`,
+//! `publication_failures_preserve_the_complete_live_domain`. The file is grouped under
+//! `crates/of_runtime/src/persistence/domain_checkpoint/testing` beside `codec`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 use of_signals::DeltaMomentumSignal;
 use std::sync::atomic::{AtomicUsize, Ordering};

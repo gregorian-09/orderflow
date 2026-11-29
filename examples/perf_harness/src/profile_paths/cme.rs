@@ -1,4 +1,9 @@
 //! Full channel-310 packet, book, normalization, and polling benchmark.
+//!
+//! Key declarations and helpers are `CME_PROFILE`, `CME_BASELINE_PACKET`, `run_cme`,
+//! `apply_cme_packet`, `cme_adapter`, plus related private support code. The file is grouped under
+//! `examples/perf_harness/src/profile_paths` beside `nasdaq`; the enclosing directory separates
+//! this responsibility from adjacent module concerns.
 
 use super::super::*;
 use of_adapters::{

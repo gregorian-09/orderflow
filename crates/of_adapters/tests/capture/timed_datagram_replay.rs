@@ -1,3 +1,9 @@
+//! Tests time-aware replay of captured UDP packets.
+//!
+//! The fixtures verify scheduled waits, late delivery, bursts, empty packets, end-of-file, stable
+//! packet ordering, and payload preservation under bounded receives. This validates deterministic
+//! timing behavior for capture replay; it does not model operating-system multicast scheduling.
+
 use std::{error::Error as _, time::Duration};
 
 use of_adapters::{

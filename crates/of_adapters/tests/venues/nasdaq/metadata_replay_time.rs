@@ -1,4 +1,12 @@
 //! Replay preserves first-receipt age independently of monotonic host admission.
+//!
+//! Test cases include `application_order_can_have_reversed_receipts_without_refreshing_metadata`,
+//! `future_receipts_and_regressing_admission_errors_preserve_state_and_barriers`,
+//! `expiry_uses_required_observations_and_handles_clock_range_without_wrapping`. The file is
+//! grouped under `crates/of_adapters/tests/venues/nasdaq` beside `itch_atomic_replay`,
+//! `itch_buffered_recovery`; the enclosing directory separates this responsibility from adjacent
+//! module concerns.
+
 use super::*;
 
 #[test]

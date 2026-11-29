@@ -1,3 +1,10 @@
+//! Configuration for verified TLS connections used by stream transports.
+//!
+//! The configuration captures peer verification and client identity material without exposing
+//! certificate or key bytes through `Debug`. It is consumed by
+//! [`StreamTransport`](super::StreamTransport) during connection setup; this module does not open
+//! sockets or manage transport lifecycle itself.
+
 use super::{TransportError, TransportErrorKind};
 use std::{fmt, net::IpAddr};
 

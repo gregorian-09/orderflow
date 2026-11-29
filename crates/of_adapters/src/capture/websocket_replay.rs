@@ -1,4 +1,10 @@
 //! Scheduled replay of complete, typed WebSocket application messages.
+//!
+//! Key declarations and helpers are `WEBSOCKET_FIXTURE_MAX_CONTROL_PAYLOAD_LEN`,
+//! `WebSocketFixtureMessageKind`, `TimedWebSocketReplayDecision`, `WebSocketFixtureReplayError`,
+//! `validate_websocket_fixture_payload`, plus related private support code. The file is grouped
+//! under `crates/of_adapters/src/capture` beside `capture_container`, `datagram_capture`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
 
 use std::{error::Error, fmt, str::Utf8Error, time::Duration};
 

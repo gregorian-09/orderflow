@@ -1,3 +1,15 @@
+/// Integration-style tests for the analytics crate's public measurements.
+///
+/// The cases exercise market and execution quality, liquidity, and derived metrics using controlled
+/// domain values. They verify observable result semantics across modules rather than testing
+/// private helper implementation details.
+///
+/// Test cases include `market_quality_computes_spreads_and_improvement`,
+/// `market_quality_flags_stale_quote`, `execution_quality_scores_buy_fill_against_benchmarks`,
+/// `execution_quality_scores_sell_price_improvement`, among related boundary cases. The file is
+/// grouped under `crates/of_analytics/src/testing`; the enclosing directory separates this
+/// responsibility from adjacent module concerns.
+
 #[cfg(test)]
 mod tests {
     use super::*;

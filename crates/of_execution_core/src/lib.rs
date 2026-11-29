@@ -1,4 +1,9 @@
 //! Low-latency execution-domain primitives for Orderflow.
+//!
+//! Key declarations and helpers are `foundation`, `orders`, `risk`, `wal`. The file is grouped
+//! under `crates/of_execution_core/src`; the enclosing directory separates this responsibility from
+//! adjacent module concerns.
+
 #![doc = include_str!("../README.md")]
 
 pub(crate) use std::error::Error;

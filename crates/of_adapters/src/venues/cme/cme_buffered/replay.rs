@@ -1,4 +1,8 @@
 //! Complete candidate snapshot/replay batches; no partial publication or byte release.
+//!
+//! It contains the implementation helpers for this module responsibility. The file is grouped under
+//! `crates/of_adapters/src/venues/cme/cme_buffered` beside `application`, `contracts`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
 
 use super::*;
 use crate::CmeMdpMbpRecoveryDecision;

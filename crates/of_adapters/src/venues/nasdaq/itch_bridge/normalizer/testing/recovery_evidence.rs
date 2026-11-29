@@ -1,4 +1,11 @@
 //! Evidence publication, rollback and owner/revision invariants without transport.
+//!
+//! Test cases include `candidate_evidence_is_independent_and_never_visible_before_finish`,
+//! `evidence_ownership_and_revision_exhaustion_do_not_alias_or_wrap`,
+//! `invalid_configuration_preserves_an_accepted_projection_and_default_has_no_evidence_buffers`.
+//! The file is grouped under `crates/of_adapters/src/venues/nasdaq/itch_bridge/normalizer/testing`;
+//! the enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 fn baseline() -> (Normalizer, ItchOrderBook) {

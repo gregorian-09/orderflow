@@ -1,3 +1,14 @@
+//! Selects an execution route from supplied venue and order context.
+//!
+//! The smart-order-routing strategy ranks or chooses among caller-provided candidates and returns
+//! an intent for the execution engine. It does not discover venues, submit orders, or override
+//! route safety and risk policy.
+//!
+//! Key declarations and helpers are `SorRouteStatus`, `SorRouteCapability`, `SorRouteMetrics`,
+//! `SorRouteCandidate`, `SorScoreWeights`, plus related private support code. The file is grouped
+//! under `crates/of_execution_algos/src/strategies` beside `liquidity_seeking`, `market_making`;
+//! the enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Route availability state used by [`SorPlanner`].

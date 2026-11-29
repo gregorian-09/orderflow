@@ -1,4 +1,14 @@
 //! Public native-owner continuation and untrusted archive failure journeys.
+//!
+//! Test cases include
+//! `effective_owner_configuration_compares_all_windows_and_exact_scalar_parameters`,
+//! `framing_types_and_aggregate_budgets_fail_atomically`,
+//! `floating_point_payloads_and_disabled_windows_are_preserved`,
+//! `mismatched_futures_histories_cannot_reach_native_eviction`, among related boundary cases. The
+//! file is grouped under `crates/of_core/tests/persistence` beside `accumulator_state`,
+//! `pattern_replay`; the enclosing directory separates this responsibility from adjacent module
+//! concerns.
+
 use of_core::*;
 
 fn journey<T: AnalyticsOwnerCheckpoint>(mut original: T, event: impl Fn(&mut T, i64)) {

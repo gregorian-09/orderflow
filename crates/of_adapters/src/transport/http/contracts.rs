@@ -1,3 +1,10 @@
+//! Public types and limits for the adapter crate's bounded HTTP/1 client.
+//!
+//! This module defines request methods, endpoints, headers, responses, parser limits, and
+//! structured errors shared by request encoding, response parsing, and network execution. It owns
+//! validation contracts, while `request`, `parser`, and `client` implement serialization, framing,
+//! and I/O respectively.
+
 use super::invalid;
 use crate::transport::{TransportError, TransportTlsConfig};
 use std::{fmt, net::SocketAddr};

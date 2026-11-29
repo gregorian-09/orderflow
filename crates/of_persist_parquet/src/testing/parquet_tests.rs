@@ -1,3 +1,15 @@
+/// Tests Parquet schema, record conversion, and export failure guarantees.
+///
+/// The suite writes controlled trade/book records to temporary roots and verifies readable output,
+/// schema identity, bounded batching, and cleanup/publication behavior on errors. It validates the
+/// export contract independently from the source WAL's recovery tests.
+///
+/// Test cases include `export_is_partitioned_verified_and_retention_safe`,
+/// `corruption_invalidates_existing_proof`, `metadata_and_ordering_fail_before_publication`,
+/// `single_and_segmented_wal_export_paths_replay_filters`, among related boundary cases. The file
+/// is grouped under `crates/of_persist_parquet/src/testing`; the enclosing directory separates this
+/// responsibility from adjacent module concerns.
+
 #[cfg(test)]
 mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};

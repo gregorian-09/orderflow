@@ -1,4 +1,10 @@
 //! Transport-injected FIX execution adapter.
+//!
+//! Key declarations and helpers are `DEFAULT_MAX_FRAME_BYTES`, `DEFAULT_MAX_FRAMES_PER_POLL`,
+//! `DEFAULT_MAX_PENDING_GAP_FRAMES`, `DEFAULT_MAX_WORKING_ORDERS`, `DEFAULT_MAX_RESEND_SEQUENCES`,
+//! plus related private support code. The file is grouped under
+//! `crates/of_execution_adapters/src/fix` beside `certification`, `fix_mapping`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
 
 use super::{
     encode_amend_request, encode_cancel_request, encode_order_request, encode_stop_amend_request,

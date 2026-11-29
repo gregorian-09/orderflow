@@ -1,4 +1,10 @@
 //! Bounded deterministic eviction and native counter failure boundaries.
+//!
+//! Test cases include `stable_eviction_uses_key_order_for_scalar_and_side_qualified_maps`,
+//! `stall_counter_and_negative_delta_overflow_are_nonmutating`. The file is grouped under
+//! `crates/of_core/src/analytics/patterns/testing`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
+
 use super::*;
 
 #[test]

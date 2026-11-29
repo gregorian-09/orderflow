@@ -1,4 +1,12 @@
 //! Owned shutdown proves drain/durability and reports unfinished callbacks honestly.
+//!
+//! Test cases include `budgets_reject_whole_unapplied_batches_and_report_unobserved_eof`,
+//! `poll_budget_preserves_confirmed_work_without_claiming_a_complete_drain`,
+//! `shutdown_does_not_bypass_the_engines_existing_per_poll_limit`,
+//! `adapter_errors_counts_and_panics_never_admit_an_unvalidated_prefix`. The file is grouped under
+//! `crates/of_runtime/tests/lifecycle`; the enclosing directory separates this responsibility from
+//! adjacent module concerns.
+
 use of_adapters::*;
 use of_core::*;
 use of_persist::*;

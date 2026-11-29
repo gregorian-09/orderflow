@@ -1,4 +1,9 @@
 //! Accepted source tails are the only input admitted to native processing.
+//!
+//! Key declarations and helpers are `event_symbol`. The file is grouped under
+//! `crates/of_runtime/src/isolation/nasdaq_recovery` beside `contracts`, `metadata`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 impl<C: ItchTradeClassifier> NasdaqRecoveryDriver<C> {

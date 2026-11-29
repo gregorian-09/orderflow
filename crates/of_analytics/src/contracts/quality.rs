@@ -1,3 +1,14 @@
+//! Represents feed-quality conditions that affect analytics confidence.
+//!
+//! [`FeedQualityFlags`] encodes conditions such as sequence gaps and out-of-order observations for
+//! efficient propagation with measurements. Producers set the flags and analytics consumers decide
+//! how they affect a result; the flags do not repair source data.
+//!
+//! Key declarations and helpers are `FeedQualityFlags`, `FeedQualityConfig`, `FeedQualityEvent`,
+//! `FeedQualitySnapshot`, `FeedQualityTracker`, plus related private support code. The file is
+//! grouped under `crates/of_analytics/src/contracts` beside `error`, `features`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Feed-quality degradation flags.

@@ -1,4 +1,11 @@
 //! Schema-13 CME Security Definition wire templates and bounded group decoding.
+//!
+//! Key declarations and helpers are `CME_MDP_FUTURES_DEFINITION_TEMPLATE_ID`,
+//! `CME_MDP_OPTION_DEFINITION_TEMPLATE_ID`, `CME_MDP_SPREAD_DEFINITION_TEMPLATE_ID`,
+//! `CME_MDP_FIXED_INCOME_DEFINITION_TEMPLATE_ID`, `CME_MDP_REPO_DEFINITION_TEMPLATE_ID`, plus
+//! related private support code. The file is grouped under
+//! `crates/of_adapters/src/venues/cme/cme_instrument_definition` beside `contracts`, `pricing`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
 
 use super::*;
 use crate::{

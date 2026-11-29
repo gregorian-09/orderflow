@@ -1,4 +1,9 @@
 //! Controlled local SoupBinTCP snapshots and independent UDP endpoints.
+//!
+//! It contains test-only fixtures and assertions for this layer. The file is grouped under
+//! `crates/of_adapters/tests/support` beside `binance_snapshot_fixture`, `cme`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use of_adapters::{
     soupbintcp::{encode_soupbintcp_packet, SoupBinTcpPacketType as Kind},
     transport::{DatagramConfig, TransportCancellation},

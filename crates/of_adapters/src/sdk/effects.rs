@@ -1,3 +1,10 @@
+//! Bounded command and event buffers shared with SDK processors.
+//!
+//! This module validates symbols, sizes bounded storage, and implements the sinks processors use to
+//! propose subscriptions and publish normalized events. The adapter builder stages these effects
+//! before exposing them to the runtime, so rejected input cannot partially mutate caller-visible
+//! output or accepted adapter state.
+
 use super::{AdapterLimits, SdkError, SdkErrorKind};
 use crate::{RawEvent, SymbolId};
 use std::{fmt, net::SocketAddr, ops::Range};

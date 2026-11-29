@@ -1,3 +1,14 @@
+//! Tracks bounded price/volume pattern observations and snapshots.
+//!
+//! [`PatternSnapshot`] and its tracker state expose pattern-oriented measurements derived from
+//! accepted trades and book context. History limits and shared bounded collection helpers come from
+//! the core support module; consumers decide how these signals affect decisions.
+//!
+//! Key declarations and helpers are `checkpoint_state`, `replay`, `PatternSnapshot`,
+//! `PatternDetector`. The file is grouped under `crates/of_core/src/analytics` beside
+//! `accumulator`, `quality`; the enclosing directory separates this responsibility from adjacent
+//! module concerns.
+
 #[path = "owner_state/patterns.rs"]
 mod checkpoint_state;
 use super::*;

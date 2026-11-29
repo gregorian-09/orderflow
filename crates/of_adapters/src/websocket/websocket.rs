@@ -1,4 +1,10 @@
 //! Bounded synchronous WebSocket transport shared by live market-data adapters.
+//!
+//! Key declarations and helpers are `OUTBOUND_QUEUE_CAPACITY`, `INBOUND_QUEUE_CAPACITY`,
+//! `MAX_MESSAGE_BYTES`, `MAX_OUTBOUND_MESSAGE_BYTES`, `CONNECT_TIMEOUT`, plus related private
+//! support code. The file is grouped under `crates/of_adapters/src/websocket` beside
+//! `websocket_close`, `websocket_policy`; the enclosing directory separates this responsibility
+//! from adjacent module concerns.
 
 use std::io;
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};

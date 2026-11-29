@@ -1,3 +1,10 @@
+//! Selects a built-in market-data adapter from legacy factory configuration.
+//!
+//! [`create_adapter`] validates the configured provider and constructs the matching in-memory,
+//! Rithmic, CQG, or Binance adapter. Provider discovery metadata is maintained separately in
+//! `adapter_discovery`; this factory is the runtime construction path and preserves the established
+//! configuration contract.
+
 use super::*;
 
 /// Creates a provider adapter from configuration.

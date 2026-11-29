@@ -1,3 +1,9 @@
+//! Unit tests for UDP transport state, validation, and bounded I/O behavior.
+//!
+//! The suite exercises packet send/receive outcomes, cancellation, multicast setup errors, and
+//! unchanged caller buffers on failure. It protects the low-level datagram implementation used by
+//! venue adapters; sequencing and protocol recovery are covered by separate tests.
+
 use super::*;
 
 fn source() -> SocketAddr {

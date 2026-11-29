@@ -1,4 +1,10 @@
 //! Validated reservations and lifecycle contracts for the scoped runtime.
+//!
+//! Key declarations and helpers are `IsolationError`, `IsolationSequencePolicy`, `IsolationBudget`,
+//! `IsolationScopeLimits`, `IsolationState`, plus related private support code. The file is grouped
+//! under `crates/of_runtime/src/isolation` beside `handles`, `native`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use std::{error::Error, fmt};
 
 /// Scoped ingress, registration or recovery failure. Errors never name credentials.

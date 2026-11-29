@@ -1,3 +1,14 @@
+//! Represents sampled lead/lag relationships between two traded instruments.
+//!
+//! [`CrossAssetSample`] stores the paired prices and timestamps used by higher-level analytics to
+//! compare a leader and follower. It supplies contextual inputs rather than subscribing to
+//! instruments or estimating a relationship by itself; callers provide aligned observations.
+//!
+//! Key declarations and helpers are `CrossAssetSample`, `CrossAssetConfig`, `CrossAssetSnapshot`,
+//! `CrossAssetTracker`, `CrossAssetDiagnosticConfig`, plus related private support code. The file
+//! is grouped under `crates/of_analytics/src/context` beside `derivatives`, `patterns`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Cross-asset paired price sample.

@@ -1,4 +1,14 @@
 //! HTTP/HTTPS journeys against bounded local servers; no external network traffic.
+//!
+//! Test cases include
+//! `fragmented_length_response_and_authenticated_post_are_complete_and_redacted`,
+//! `chunked_interim_response_and_trailer_complete_without_server_eof`,
+//! `close_delimited_status_and_head_semantics_are_preserved`,
+//! `redirect_status_is_returned_without_connecting_to_location`, among related boundary cases. The
+//! file is grouped under `crates/of_adapters/tests/transport` beside `datagram_transport`,
+//! `stream_end_of_input`; the enclosing directory separates this responsibility from adjacent
+//! module concerns.
+
 use of_adapters::transport::{
     HttpEndpoint, HttpErrorKind, HttpLimits, HttpMethod, HttpRequest, HttpTransport,
     TransportCancellation, TransportControl, TransportErrorKind,

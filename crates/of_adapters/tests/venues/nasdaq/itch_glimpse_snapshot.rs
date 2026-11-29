@@ -1,3 +1,9 @@
+//! Tests decoding and applying Nasdaq GLIMPSE snapshot records.
+//!
+//! The cases cover snapshot framing, symbol/sequence metadata, order contents, and
+//! malformed/truncated records before admission to the buffered recovery path. GLIMPSE acquisition
+//! itself remains an external transport responsibility.
+
 #![cfg(feature = "nasdaq_itch")]
 
 use of_adapters::itch::decode_itch5;

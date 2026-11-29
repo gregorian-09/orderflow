@@ -1,3 +1,14 @@
+//! Defines canonical order requests, identifiers, and lifecycle event data.
+//!
+//! The order contracts are shared across the OMS, execution adapters, and C ABI, so their
+//! validation and identity semantics form an important compatibility boundary. This module does not
+//! dispatch or persist orders.
+//!
+//! Key declarations and helpers are `ExecutionSymbol`, `OrderQty`, `OrderPrice`, `OrderSide`,
+//! `OrderType`, plus related private support code. The file is grouped under
+//! `crates/of_execution_core/src/contracts` beside `execution_core_foundation`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Execution symbol in venue-native format.

@@ -1,4 +1,8 @@
 //! Runtime coordination types for durable market-data checkpoints.
+//!
+//! Key declarations and helpers are `RuntimeCheckpointReport`. The file is grouped under
+//! `crates/of_runtime/src/persistence`; the enclosing directory separates this responsibility from
+//! adjacent module concerns.
 
 use of_persist::{MarketDataCheckpointManifest, MarketDataWalSequence};
 

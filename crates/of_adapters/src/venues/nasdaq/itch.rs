@@ -1,9 +1,8 @@
 //! Borrowed Nasdaq TotalView-ITCH 5.0 payload decoding.
 //!
-//! This module deliberately stops at the ITCH payload boundary. SoupBinTCP,
-//! MoldUDP64, session recovery, stock-locate mapping, and order-book
-//! reconstruction are separate contracts and must not be inferred from a
-//! successfully decoded payload.
+//! This module deliberately stops at the ITCH payload boundary. SoupBinTCP, MoldUDP64, session
+//! recovery, stock-locate mapping, and order-book reconstruction are separate contracts and must
+//! not be inferred from a successfully decoded payload.
 
 use std::error::Error;
 use std::fmt;

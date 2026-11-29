@@ -1,4 +1,8 @@
 //! Runtime clock sources used for supervision and deterministic tests.
+//!
+//! Key declarations and helpers are `RuntimeClock`, `SystemRuntimeClock`, `ManualRuntimeClock`. The
+//! file is grouped under `crates/of_runtime/src/engine` beside `engine`, `engine_core`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;

@@ -1,10 +1,9 @@
 //! Bounded MoldUDP64 packet, retransmission, and sequence primitives.
 //!
-//! This module implements the protocol envelope from MoldUDP64 Version 1.00.
-//! It does not open multicast sockets, join groups, issue network requests, or
-//! interpret the higher-level message bytes. Those responsibilities remain in
-//! the host transport and venue profile so the packet path can stay borrowed,
-//! deterministic, and independent of an async runtime.
+//! This module implements the protocol envelope from MoldUDP64 Version 1.00. It does not open
+//! multicast sockets, join groups, issue network requests, or interpret the higher-level message
+//! bytes. Those responsibilities remain in the host transport and venue profile so the packet path
+//! can stay borrowed, deterministic, and independent of an async runtime.
 
 use std::error::Error;
 use std::fmt;

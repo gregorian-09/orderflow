@@ -1,4 +1,12 @@
 //! Pricing integration tests for CME definitions.
+//!
+//! Test cases include `decimal_price_scale_applies_display_factor_without_rounding`,
+//! `decimal_price_scale_preserves_negative_prices_and_optional_ticks`,
+//! `decimal_price_scale_rejects_unsupported_or_inexact_values`,
+//! `price_display_decoder_reports_fractional_decimal_and_unknown_formats`, among related boundary
+//! cases. The file is grouped under `crates/of_adapters/tests/venues/cme/cme_instrument_definition`
+//! beside `decoding`, `fixtures`; the enclosing directory separates this responsibility from
+//! adjacent module concerns.
 
 use super::fixtures::*;
 use super::*;

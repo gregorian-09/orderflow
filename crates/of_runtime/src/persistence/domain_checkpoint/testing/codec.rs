@@ -1,4 +1,11 @@
 //! Malformed schema cases independent of complete-frame integrity validation.
+//!
+//! Test cases include `canonical_maps_reject_duplicate_and_reversed_keys`,
+//! `forged_counts_tags_and_identifiers_fail_before_materialization`,
+//! `collection_and_heap_quotas_reject_valid_encodings`. The file is grouped under
+//! `crates/of_runtime/src/persistence/domain_checkpoint/testing` beside `domain`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 use of_core::SymbolId;
 

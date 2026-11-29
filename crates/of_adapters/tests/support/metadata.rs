@@ -1,4 +1,8 @@
 //! Concrete R/H/Y/S/V/W and nonmetadata wire fixtures for composed metadata tests.
+//!
+//! It contains test-only fixtures and assertions for this layer. The file is grouped under
+//! `crates/of_adapters/tests/support` beside `binance_snapshot_fixture`, `cme`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
 
 pub fn header(kind: u8, locate: u16) -> Vec<u8> {
     let mut bytes = vec![0; 11];

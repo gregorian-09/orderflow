@@ -1,3 +1,15 @@
+//! Calibrates signal confidence and tracks changes in observed outcomes.
+//!
+//! The configuration and calibration state define bounded confidence bins, minimum evidence, and
+//! drift thresholds for validation workflows. Calibration consumes recorded signal outcomes; it
+//! does not modify a live model's outputs unless a caller explicitly applies the result.
+//!
+//! Key declarations and helpers are `SignalCalibrationConfig`, `SignalConfidenceCalibrator`,
+//! `IdentitySignalCalibrator`, `SignalCalibrationPoint`, `SignalCalibrationCurve`, plus related
+//! private support code. The file is grouped under `crates/of_signals/src/evaluation` beside
+//! `explanation`, `shadow`; the enclosing directory separates this responsibility from adjacent
+//! module concerns.
+
 use super::*;
 
 /// Configuration for confidence calibration reports.

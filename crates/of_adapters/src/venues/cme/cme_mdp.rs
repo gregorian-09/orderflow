@@ -1,10 +1,9 @@
 //! Bounded packet and arbitration primitives for CME MDP 3.0.
 //!
-//! This module stops before venue-template semantics. It validates the CME UDP
-//! technical header, exposes borrowed size-prefixed SBE messages, and provides
-//! the packet-sequence arbitration required when Incremental Feed A and Feed B
-//! are consumed together. It does not own sockets, multicast membership,
-//! recovery connections, credentials, or a market-by-price/order book.
+//! This module stops before venue-template semantics. It validates the CME UDP technical header,
+//! exposes borrowed size-prefixed SBE messages, and provides the packet-sequence arbitration
+//! required when Incremental Feed A and Feed B are consumed together. It does not own sockets,
+//! multicast membership, recovery connections, credentials, or a market-by-price/order book.
 
 use std::error::Error;
 use std::fmt;

@@ -1,4 +1,9 @@
 //! Admission before risk, journaling, OMS, output or adapter side effects.
+//!
+//! It contains the implementation helpers for this module responsibility. The file is grouped under
+//! `crates/of_execution/src/safety`; the enclosing directory separates this responsibility from
+//! adjacent module concerns.
+
 use super::*;
 use of_readiness::{ReadinessError, ReadinessScope, ReadinessStamp};
 

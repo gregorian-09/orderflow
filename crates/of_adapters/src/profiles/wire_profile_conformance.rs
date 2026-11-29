@@ -1,9 +1,9 @@
 //! Evidence gates for exact adapter wire profiles.
 //!
-//! A profile descriptor says what the implementation intends to support. This
-//! module adds a control-plane audit that checks whether the descriptor carries
-//! enough evidence for a requested maturity level. It does not connect to a
-//! venue and cannot turn local tests into provider certification.
+//! A profile descriptor says what the implementation intends to support. This module adds a
+//! control-plane audit that checks whether the descriptor carries enough evidence for a requested
+//! maturity level. It does not connect to a venue and cannot turn local tests into provider
+//! certification.
 
 use crate::{AdapterEvidenceKind, AdapterProtocolProfileDescriptor, AdapterQualityLevel};
 

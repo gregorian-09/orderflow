@@ -1,4 +1,10 @@
 //! Fixed-size native payloads, exact configuration binding and checked evaluation.
+//!
+//! Key declarations and helpers are `MAGIC`, `VERSION`, `config_hash`, `encode`, `decode`, plus
+//! related private support code. The file is grouped under
+//! `crates/of_signals/src/persistence/builtin_checkpoint` beside `independent`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 const MAGIC: &[u8; 8] = b"OFSIGS\0\0";
 const VERSION: u16 = 1;

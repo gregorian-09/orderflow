@@ -1,4 +1,10 @@
 //! Bounded native-owner frames and transactional decode accounting.
+//!
+//! Key declarations and helpers are `ANALYTICS_OWNER_STATE_SCHEMA_VERSION`,
+//! `AnalyticsOwnerStateError`, `AnalyticsOwnerStateLimits`, `AnalyticsOwnerStateBudget`. The file
+//! is grouped under `crates/of_core/src/analytics/owner_state` beside `codec`, `configuration`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use std::{error::Error, fmt};
 
 /// Current format version for auxiliary analytics owner state.

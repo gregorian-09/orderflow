@@ -1,3 +1,9 @@
+//! Tests timed replay of stream chunks through partial reads.
+//!
+//! The tests verify offsets, ordering, wait/burst behavior, late delivery, and retry after
+//! destination or clock errors without losing the partial-read cursor. These guarantees let
+//! deterministic stream fixtures reproduce transport timing while remaining independent of sockets.
+
 use std::{error::Error as _, time::Duration};
 
 use of_adapters::{

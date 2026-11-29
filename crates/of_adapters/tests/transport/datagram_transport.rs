@@ -1,4 +1,13 @@
 //! Native bounded UDP/multicast journeys. All test traffic stays on the local host.
+//!
+//! Test cases include `udp_exact_bound_empty_datagrams_and_reply_preserve_sources`,
+//! `maximum_portable_udp_payload_is_delivered_without_truncation`,
+//! `small_buffer_cancellation_and_expiry_do_not_consume_queued_datagram`,
+//! `consumed_oversize_is_explicit_loss_followed_by_intact_next_packet`, among related boundary
+//! cases. The file is grouped under `crates/of_adapters/tests/transport` beside `http_transport`,
+//! `stream_end_of_input`; the enclosing directory separates this responsibility from adjacent
+//! module concerns.
+
 use of_adapters::transport::{
     DatagramConfig, DatagramReceive, DatagramSend, DatagramState, DatagramTransport,
     MulticastMembership, TransportCancellation, TransportControl, TransportErrorKind,

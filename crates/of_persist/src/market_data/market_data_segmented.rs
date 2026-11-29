@@ -1,4 +1,10 @@
 //! Segmented normalized market-data WAL and bounded writer ownership.
+//!
+//! Key declarations and helpers are `SEGMENT_PREFIX`, `SEGMENT_SUFFIX`, `SEGMENT_MANIFEST`,
+//! `SEGMENT_MANIFEST_TEMP`, `SEGMENT_MANIFEST_MAGIC`, plus related private support code. The file
+//! is grouped under `crates/of_persist/src/market_data` beside `market_data_writer`,
+//! `normalized_codec`; the enclosing directory separates this responsibility from adjacent module
+//! concerns.
 
 use super::{
     create_dir_all, encode_market_data_wal_frame_into, read_u32, scan_market_data_wal_into_from,

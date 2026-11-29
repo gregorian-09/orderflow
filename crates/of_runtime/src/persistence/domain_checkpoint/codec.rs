@@ -1,4 +1,9 @@
 //! Bounded little-endian fields for the runtime-owned schema, independent of serde.
+//!
+//! Key declarations and helpers are `Field`, `Key`, `Writer`, `Reader`. The file is grouped under
+//! `crates/of_runtime/src/persistence/domain_checkpoint` beside `contracts`, `domain_wire`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 #[cfg(test)]
 #[path = "testing/codec.rs"]
 mod tests;

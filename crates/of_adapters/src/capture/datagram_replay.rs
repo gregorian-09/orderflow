@@ -1,4 +1,9 @@
 //! Deterministic replay of bounded, caller-owned datagram fixtures.
+//!
+//! Key declarations and helpers are `DatagramReplayBufferError`, `DatagramFixtureReplay`. The file
+//! is grouped under `crates/of_adapters/src/capture` beside `capture_container`,
+//! `datagram_capture`; the enclosing directory separates this responsibility from adjacent module
+//! concerns.
 
 use std::{error::Error, fmt};
 

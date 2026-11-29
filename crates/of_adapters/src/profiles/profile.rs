@@ -1,4 +1,10 @@
 //! Static protocol-profile capability and evidence descriptors.
+//!
+//! Key declarations and helpers are `AdapterEvidenceKind`, `AdapterEvidence`,
+//! `AdapterProfileDescriptor`, `MOCK_MESSAGE_TYPES`, `RITHMIC_MESSAGE_TYPES`, plus related private
+//! support code. The file is grouped under `crates/of_adapters/src/profiles` beside
+//! `profile_conformance_matrix`, `wire_profile`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
 
 use super::*;
 

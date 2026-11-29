@@ -1,4 +1,10 @@
 //! Atomic snapshot-plus-increment recovery, without a visible intermediate snapshot.
+//!
+//! Key declarations and helpers are `MAX_REPLAY_MESSAGES`, `MAX_REPLAY_BYTES`,
+//! `BinanceDepthReplayMessage`, `check_deadline`. The file is grouped under
+//! `crates/of_adapters/src/venues/binance/reconciled`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
+
 use super::*;
 
 const MAX_REPLAY_MESSAGES: usize = 8192;

@@ -1,4 +1,12 @@
 //! Public CME MarketDataAdapter bridge lifecycle and failure guarantees.
+//!
+//! Test cases include `recovery_snapshot_exports_exact_subscribed_baseline_with_host_receipt_time`,
+//! `recovery_snapshot_rejects_out_of_range_receipt_time_without_mutating_adapter`,
+//! `complete_event_flows_from_definition_and_baseline_to_polled_runtime_event`,
+//! `unsorted_recovery_snapshots_remain_joined_to_their_instrument_definitions`, among related
+//! boundary cases. The file is grouped under `crates/of_adapters/tests/venues/cme` beside
+//! `cme_buffered`, `cme_instrument_definition`; the enclosing directory separates this
+//! responsibility from adjacent module concerns.
 
 use of_adapters::{
     AdapterError, CmeMdpDecimalPriceScale, CmeMdpFeed, CmeMdpMatchEventLimits, CmeMdpMbpLevel,

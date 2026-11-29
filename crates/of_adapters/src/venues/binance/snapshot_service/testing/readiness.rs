@@ -1,4 +1,12 @@
 //! Source-local loss detection closes real consumer stamps before scheduling.
+//!
+//! Test cases include `gap_revokes_target_before_http_scheduling_and_keeps_peer_stamp_available`,
+//! `invalid_binding_and_new_symbols_preserve_existing_scope_state`,
+//! `malformed_trade_and_shared_cancellation_revoke_at_the_source`,
+//! `source_drop_revokes_owned_scopes_without_a_runtime_controller`. The file is grouped under
+//! `crates/of_adapters/src/venues/binance/snapshot_service/testing` beside `strict_trades`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 use of_readiness::{
     ReadinessAction as Action, ReadinessAuthority, ReadinessEvidence, ReadinessScope,

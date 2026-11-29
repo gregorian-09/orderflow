@@ -1,4 +1,8 @@
 //! Async delivery ownership and lock-free per-source queue measurements.
+//!
+//! Key declarations and helpers are `AsyncQueueTelemetry`, `add`, `TimedSupervisedEvent`. The file
+//! is grouped under `crates/of_runtime/src/observability/source_metrics` beside `contracts`,
+//! `engine`; the enclosing directory separates this responsibility from adjacent module concerns.
 
 use super::*;
 use crate::{

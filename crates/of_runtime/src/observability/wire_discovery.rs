@@ -1,4 +1,8 @@
 //! Versioned JSON discovery for the exact wire-profile registry.
+//!
+//! Key declarations and helpers are `wire_profile_inventory_json`, `wire_profile_json`,
+//! `profile_value`. The file is grouped under `crates/of_runtime/src/observability` beside
+//! `metrics`; the enclosing directory separates this responsibility from adjacent module concerns.
 
 use of_adapters::{
     adapter_protocol_profile_descriptors, describe_adapter_protocol_profile, AdapterEvidenceKind,

@@ -1,3 +1,14 @@
+//! Defines model identity, output kinds, metadata, and descriptors.
+//!
+//! These values describe a signal implementation's stable name, version, and output contract for
+//! discovery, audit, and checkpoint compatibility. They separate model metadata from model
+//! evaluation logic and runtime registration.
+//!
+//! Key declarations and helpers are `SignalModelKind`, `SignalModelOutputKind`,
+//! `SignalModelMetadata`, `SignalModelInputBinding`, `SignalModelOutput`, plus related private
+//! support code. The file is grouped under `crates/of_signals/src/models` beside `builtin`,
+//! `ensemble`; the enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Supported model artifact/runtime family.

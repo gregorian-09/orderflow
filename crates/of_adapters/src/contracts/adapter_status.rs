@@ -1,3 +1,10 @@
+//! Subscription, health, and operational status contracts for adapters.
+//!
+//! These types describe requested subscriptions and observable connection, quality, and runtime
+//! state, while helper functions redact sensitive endpoint details for diagnostics. Implementations
+//! populate this model and the runtime consumes it for status reporting; it does not itself drive
+//! connection or recovery transitions.
+
 use super::*;
 
 /// Subscription request forwarded to adapters.

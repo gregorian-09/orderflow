@@ -1,3 +1,15 @@
+/// Integration tests for exported C symbols and ownership/error behavior.
+///
+/// The suite loads the built library and exercises foreign-call paths, callback handling, buffer
+/// negotiation, and invalid inputs under serialized test access. These tests verify the compiled
+/// ABI surface alongside the canonical C header and export manifest.
+///
+/// Test cases include `maps_runtime_backpressure_to_c_status`,
+/// `analytics_snapshot_matches_golden_payload`, `signal_snapshot_matches_golden_payload`,
+/// `session_candle_snapshot_matches_golden_payload`, among related boundary cases. The file is
+/// grouped under `crates/of_ffi_c/src/testing`; the enclosing directory separates this
+/// responsibility from adjacent module concerns.
+
 #[cfg(test)]
 mod tests {
     use super::*;

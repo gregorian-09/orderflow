@@ -1,4 +1,9 @@
 //! Schema-bound match-event staging and packet-atomic publication.
+//!
+//! Key declarations and helpers are `application`, `contracts`, `decoder`, `ingest`, `reserve`,
+//! plus related private support code. The file is grouped under
+//! `crates/of_adapters/src/venues/cme/cme_match_event` beside `application`, `contracts`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
 
 mod application;
 mod contracts;

@@ -1,4 +1,9 @@
 //! Trade evidence is distinct from the required core-side classification.
+//!
+//! Key declarations and helpers are `Trade`. The file is grouped under
+//! `crates/of_adapters/src/venues/nasdaq/itch_bridge/normalizer` beside `book`, `publication`; the
+//! enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 use crate::itch::ItchMessage;
 struct Trade {

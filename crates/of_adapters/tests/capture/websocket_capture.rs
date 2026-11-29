@@ -1,3 +1,9 @@
+//! Tests the binary container format for captured WebSocket messages.
+//!
+//! Golden bytes and round-trip cases cover owned text/binary payloads, empty messages, validation,
+//! and feeding captured data into timed replay. The tests pin the capture container contract; they
+//! do not open a live WebSocket connection or certify venue message content.
+
 use std::{
     io::{self, Cursor, Write},
     time::Duration,

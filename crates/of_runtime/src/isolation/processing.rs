@@ -1,4 +1,9 @@
 //! Bounded ingress, native admission and round-robin work scheduling.
+//!
+//! Key declarations and helpers are `numeric`, `apply`. The file is grouped under
+//! `crates/of_runtime/src/isolation` beside `contracts`, `handles`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use super::*;
 use of_core::{BookAction, Side};
 use std::panic::{catch_unwind, AssertUnwindSafe};

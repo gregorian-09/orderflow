@@ -1,3 +1,9 @@
+//! Shared HTTP token, field-value, and request-target syntax checks.
+//!
+//! These helpers validate the byte-level grammar used by the request encoder and response parser,
+//! including header delimiters and forbidden trailer names. Keeping syntax rules centralized
+//! prevents the client from accepting values that the parser interprets differently.
+
 use super::{malformed, HttpError, HttpHeader};
 
 pub(super) fn token(byte: u8) -> bool {

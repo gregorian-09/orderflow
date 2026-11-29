@@ -1,4 +1,9 @@
 //! Opt-in deterministic inputs, eviction and reductions for native pattern replay.
+//!
+//! Key declarations and helpers are `PatternReplayError`, `prune`, `reserve_entry`, `reserve_push`.
+//! The file is grouped under `crates/of_core/src/analytics/patterns`; the enclosing directory
+//! separates this responsibility from adjacent module concerns.
+
 use super::*;
 use std::{collections::HashMap, error::Error, fmt, hash::Hash};
 

@@ -1,3 +1,14 @@
+//! Combines multiple signal outputs under explicit decision and veto policies.
+//!
+//! The ensemble types define conflict resolution, vote/threshold behavior, and veto handling for
+//! composing independent models. Component signals remain individually inspectable; the ensemble
+//! does not replace the quality and stabilization gates applied by runtime consumers.
+//!
+//! Key declarations and helpers are `SignalEnsembleDecisionRule`, `SignalEnsembleConflictPolicy`,
+//! `SignalEnsembleVetoPolicy`, `SignalEnsemblePolicy`, `SignalEnsembleVote`, plus related private
+//! support code. The file is grouped under `crates/of_signals/src/models` beside `builtin`,
+//! `models`; the enclosing directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 
 /// Rule used to select an ensemble signal state from child votes.

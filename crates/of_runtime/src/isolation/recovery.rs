@@ -1,4 +1,9 @@
 //! Scoped closure generations and complete native recovery publication.
+//!
+//! Key declarations and helpers are `IsolationRecoveryTicket`, `IsolationRestorePlan`. The file is
+//! grouped under `crates/of_runtime/src/isolation` beside `contracts`, `handles`; the enclosing
+//! directory separates this responsibility from adjacent module concerns.
+
 use super::*;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 

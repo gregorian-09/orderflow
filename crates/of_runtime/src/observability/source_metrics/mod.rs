@@ -1,4 +1,8 @@
 //! Bounded source telemetry; recording never creates event-derived metric labels.
+//!
+//! Key declarations and helpers are `contracts`, `export`, `queue`, `SourceTelemetry`. The file is
+//! grouped under `crates/of_runtime/src/observability/source_metrics` beside `contracts`, `engine`;
+//! the enclosing directory separates this responsibility from adjacent module concerns.
 
 mod contracts;
 mod export;

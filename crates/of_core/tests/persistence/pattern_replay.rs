@@ -1,4 +1,13 @@
 //! Checkpoint continuation with recorded time and deterministic map policy.
+//!
+//! Test cases include `recorded_book_time_checkpoint_and_future_patterns_match`,
+//! `arithmetic_rejections_preserve_all_checkpointed_state`,
+//! `canonical_reductions_survive_distinct_hash_seeds`,
+//! `saturated_trade_maps_have_identical_post_checkpoint_eviction`, among related boundary cases.
+//! The file is grouped under `crates/of_core/tests/persistence` beside `accumulator_state`,
+//! `owner_state`; the enclosing directory separates this responsibility from adjacent module
+//! concerns.
+
 use of_core::*;
 
 fn book() -> BookSnapshot {
