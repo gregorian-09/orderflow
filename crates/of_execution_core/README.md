@@ -524,13 +524,12 @@ This crate does not:
 Use `of_execution` for routing, adapter calls, simulated execution,
 journaling, recovery, and OMS helpers.
 
-## Documentation
+## Related References
 
-Additional project documentation:
-
-- `docs/handbook/05g-of-execution-core-reference.md`
-- `docs/handbook/09-oms-architecture.md`
-- `docs/handbook/11-low-latency-design.md`
+- [`of_execution`](../of_execution/README.md) shows how these contracts are
+  consumed by routing, journals, recovery, and the execution engine.
+- [`of_execution_adapters`](../of_execution_adapters/README.md) describes how
+  venue reports map into canonical execution events.
 
 ## Source organization
 
