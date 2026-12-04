@@ -7,9 +7,11 @@ owned-WAL shutdown barrier. The native prefix must already be source-attested
 and the checkpoint store must sync files. Blocked callbacks/OS I/O remain owned
 by the worker and are reported as unfinished; timeout does not pretend to kill
 them. Existing `stop` and `shutdown_gracefully` keep their behavior. See
-[`runtime-shutdown.md`](../../docs/ops/runtime-shutdown.md).
+[`Engine::shutdown_owned`](src/lifecycle/shutdown/mod.rs#L176) and
+[`Engine::shutdown_owned_with_checkpoint`](src/lifecycle/shutdown/mod.rs#L195).
 
-The opt-in `nasdaq-recovery` feature exposes `NasdaqRecoveryDriver<C>`, which
+The opt-in `nasdaq-recovery` feature exposes
+[`NasdaqRecoveryDriver`](src/isolation/nasdaq_recovery/mod.rs#L55), which
 exclusively owns a connected Nasdaq adapter and its metadata state. Continuous
 retransmission preserves native analytics and queued verified input. Cold start,
 explicit restart and snapshot-covered history gaps deliberately reset analytics
@@ -18,9 +20,10 @@ bindings close consumers before source/metadata changes; native coverage, actual
 metadata identity/freshness and independent host permissions gate reopening.
 Native resource faults do not reset during continuous recovery, parent fences
 remain explicit, and cached signals need a fresh subsequent trade. Existing
-runtime/adapter defaults are unchanged. See
-[`nasdaq-runtime-recovery.md`](../../docs/ops/nasdaq-runtime-recovery.md) for
-ownership, clocks, metadata rebuild and history-loss policy.
+runtime/adapter defaults are unchanged. Its implementation lives in the
+[`nasdaq_recovery` module](src/isolation/nasdaq_recovery/mod.rs), which owns the
+recovery lifecycle, clock handling, metadata rebuild and explicit history-loss
+policy.
 
 `of_runtime` is the orchestration layer for live, replay, and external-ingest workflows.
 It wires adapter events into book state and analytics, applies quality-aware signal logic, and exposes snapshots plus health/metrics payloads.
@@ -53,21 +56,22 @@ fences and revokes consumer stamps. It reports discarded history and requires
 fresh evidence and a fresh signal. Source-specific orchestration is separate
 from this staging primitive.
 
-With `binance-recovery`, `BinanceRecoveryDriver` owns an already connected and
+With `binance-recovery`, [`BinanceRecoveryDriver`](src/isolation/binance_recovery/mod.rs#L43) owns an already connected and
 subscribed snapshot adapter and drives actual REST/stream recovery into fixed
 scopes. `new_resetting_analytics` explicitly acknowledges unrecovered trade history;
 fresh validated book images reset analytics before independently checked metadata
 and permission publish scoped readiness. Peers continue live processing. A fresh
-trade must then evaluate a new signal. See the repository's
-`docs/ops/binance-runtime-recovery.md` for bounds, lifecycle and history-loss policy.
+trade must then evaluate a new signal. Its implementation documents bounds,
+lifecycle and history-loss policy in
+[`binance_recovery`](src/isolation/binance_recovery/mod.rs).
 
-With `cme-recovery`, `CmeMdpRecoveryDriver<C, S>` owns a configured channel-310
+With `cme-recovery`, [`CmeMdpRecoveryDriver`](src/isolation/cme_recovery/mod.rs#L34) owns a configured channel-310
 bridge and binds every subscribed CME instrument to fixed isolated scopes. A
 trusted complete-event baseline resets the native book with explicit analytics
 loss; source gaps close the channel's consumers, and a newer baseline plus
 matching definition metadata is required before readiness can reopen. Hosts
-retain multicast, snapshot acquisition, credentials and WAL ownership. See
-[`cme-runtime-recovery.md`](../../docs/ops/cme-runtime-recovery.md).
+retain multicast, snapshot acquisition, credentials and WAL ownership. See the
+[`cme_recovery` implementation](src/isolation/cme_recovery/mod.rs).
 
 ```rust
 use of_adapters::RawEvent;
@@ -116,7 +120,7 @@ overhead and transport callbacks require separate host budgets.
 Derived deployment identities bind the complete leaf policy, and recovery checks
 each auxiliary owner's effective parameters before replay starts.
 
-See the [scoped resource runbook](https://github.com/gregorian-09/orderflow/blob/main/docs/ops/runtime-isolation.md)
+See [`IsolatedRuntime`](src/isolation/mod.rs#L99) and its configuration types
 for numeric input limits, hierarchy sizing, work fairness and recovery controls.
 Legacy `Engine`, adapter polling, public event layouts and C bindings retain their
 existing defaults and signatures.
@@ -151,8 +155,11 @@ admission. Transport, permissions, clocks and persistence handles are never
 restored. Failed native ingestion closes checkpoint eligibility until restoration;
 existing ungated defaults and public layouts retain their contracts.
 
-The [runtime checkpoint runbook](https://github.com/gregorian-09/orderflow/blob/main/docs/ops/runtime-checkpoints.md)
-documents framing, trust boundaries, quotas, replay batch semantics and recovery.
+[`capture_runtime_state`](src/persistence/domain_checkpoint/engine.rs#L92),
+[`prepare_runtime_restore`](src/persistence/domain_checkpoint/engine.rs#L203),
+and [`commit_runtime_restore`](src/persistence/domain_checkpoint/engine.rs#L517)
+define checkpoint framing, trust boundaries, quotas, replay semantics and
+recovery behavior.
 
 ## Source latency and recovery telemetry
 
@@ -1300,8 +1307,8 @@ scales, a source-midnight epoch anchor, and a trade-classification policy, then
 pass it to the existing generic `Engine::new`. The provider factory and default
 feature set remain unchanged. Native composition tests verify quotes, classified
 trade volume/delta, and signal state through the unchanged engine contract.
-See [Nasdaq canonical runtime bridge](https://github.com/gregorian-09/orderflow/blob/main/docs/ops/nasdaq-canonical-bridge.md)
-for classification provenance, snapshot-covered trade gaps, and failure bounds.
+See the [`nasdaq_recovery` implementation](src/isolation/nasdaq_recovery/mod.rs)
+for classification provenance, snapshot-covered trade gaps and failure bounds.
 
 ## Opt-in scoped consumer readiness
 
