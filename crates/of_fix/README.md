@@ -98,41 +98,75 @@ The codec is designed for execution hot paths:
 
 ## Public API Meaning
 
-`FixFieldView`, `FixMessageView`, `FixTag`, and the decoder facade represent a
-borrowed view over one validated FIX frame. They avoid allocating field names
-or values and are valid only while the source bytes remain alive. Encoder
-functions write into caller-owned buffers and calculate `BodyLength(9)` and
-`CheckSum(10)` as part of final frame construction.
+[`FixFieldView`](src/contracts/foundation.rs#L481),
+[`FixMessageView`](src/contracts/foundation.rs#L618), [`FixTag`](src/contracts/foundation.rs#L19),
+and [`FixDecoder`](src/contracts/profile.rs#L149) represent a borrowed view over
+one validated FIX frame. They avoid allocating field names or values and are
+valid only while the source bytes remain alive. [`encode_message`](src/codec/codec.rs#L174)
+and [`FixEncoder`](src/contracts/profile.rs#L174) write into caller-owned
+buffers and calculate `BodyLength(9)` and `CheckSum(10)` as part of final frame
+construction.
 
-`FixDictionary` and profile rules validate message-specific required, optional,
-and disallowed tags. Session identity, header, sequence, and action types model
-administrative protocol state independently from a socket. The session engine
-consumes inbound views and emits explicit actions such as send, resend, gap
-fill, reject, ready, or disconnect for the host transport to carry out.
+[`FixDictionary`](src/contracts/profile.rs#L83) and
+[`FixMessageRule`](src/contracts/profile.rs#L16) validate message-specific
+required, optional, and disallowed tags. [`FixSessionId`](src/session/sequence.rs#L122),
+[`FixSessionHeader`](src/contracts/profile.rs#L270), sequence, and action types
+model administrative protocol state independently from a socket. The
+[`FixSessionEngine`](src/session/session.rs#L495) consumes inbound views and
+emits explicit [`FixSessionAction`](src/session/session.rs#L229) values such
+as send, resend, gap fill, reject, ready, or disconnect for the host transport
+to carry out.
 
-Sequence trackers, snapshots, resend stores, replay plans, and transcript
-capture are restart and certification surfaces. They make gaps, duplicate
-messages, possible-duplicate replay, and persistence boundaries observable;
-they do not create a scheduler or transmit bytes. Order builders provide typed
-FIX entry messages, while the execution adapter remains responsible for
-mapping those messages to the OMS.
+[`FixSequenceTracker`](src/session/resend.rs#L239),
+[`FixSequenceSnapshot`](src/session/sequence.rs#L188),
+[`FixResendStore`](src/session/resend.rs#L19),
+[`FixResendAction`](src/session/sequence.rs#L1155), and
+[`FixTranscriptCapture`](src/session/transcript.rs#L336) provide restart and
+certification surfaces. They make gaps, duplicate messages, possible-duplicate
+replay, and persistence boundaries observable; they do not create a scheduler
+or transmit bytes. Typed order builders such as
+[`FixNewOrderSingle`](src/contracts/profile.rs#L316) provide FIX entry
+messages, while the execution adapter remains responsible for mapping those
+messages to the OMS.
 
-`FixRepeatingGroupDefinition` describes one flat repeating group: its count
-tag, the delimiter tag that begins every entry, and the tags allowed within an
-entry. `FixMessageView::repeating_group` interprets that definition over the
-already parsed field array. The returned `FixRepeatingGroupView` and
-`FixRepeatingGroup` values borrow the original message and use caller-owned
-`FixRepeatingGroupEntry` scratch for boundaries; they do not allocate or copy
-tag values. This supports venue party, allocation, instrument-leg, and
-routing groups on a latency-sensitive path while keeping ownership explicit.
+[`FixRepeatingGroupDefinition`](src/contracts/foundation.rs#L506) describes one
+flat repeating group: its count tag, the delimiter tag that begins every
+entry, and the tags allowed within an entry.
+[`FixMessageView::repeating_group`](src/contracts/foundation.rs#L712)
+interprets that definition over the already parsed field array. The returned
+[`FixRepeatingGroupView`](src/contracts/foundation.rs#L584) and
+[`FixRepeatingGroup`](src/contracts/foundation.rs#L563) values borrow the
+original message and use caller-owned
+[`FixRepeatingGroupEntry`](src/contracts/foundation.rs#L544) scratch for
+boundaries; they do not allocate or copy tag values. This supports venue party,
+allocation, instrument-leg, and routing groups on a latency-sensitive path
+while keeping ownership explicit.
 
-The matching `encode_message_with_repeating_group` function and
-`FixEncoder::encode_with_repeating_group` method generate the count field and
-validate each entry before writing it. They append one flat group after the
-ordinary body fields and retain the existing `BodyLength(9)` and `CheckSum(10)`
-behavior. Nested groups, automatic data-dictionary loading, and venue
-certification scenarios remain responsibilities of a profile or adapter
-layer.
+The matching [`encode_message_with_repeating_group`](src/codec/codec.rs#L195)
+function and [`FixEncoder::encode_with_repeating_group`](src/contracts/profile.rs#L218)
+method generate the count field and validate each entry before writing it. They
+append one flat group after the ordinary body fields and retain the existing
+`BodyLength(9)` and `CheckSum(10)` behavior. Nested groups, automatic
+data-dictionary loading, and venue certification scenarios remain
+responsibilities of a profile or adapter layer.
+
+## Public API Reference
+
+Every linked public type and function opens its declaration. Important methods
+link to their implementation. Types from one source module share a row so
+related contracts stay together.
+
+| API area | Public declarations | Main operations |
+| --- | --- | --- |
+| Frame codec | [`parse_message`](src/codec/codec.rs#L25), [`parse_session_reject`](src/codec/codec.rs#L126), [`parse_business_message_reject`](src/codec/codec.rs#L147), [`encode_message`](src/codec/codec.rs#L174), [`encode_message_with_repeating_group`](src/codec/codec.rs#L195), [`encode_poss_dup_replay`](src/codec/codec.rs#L227), [`encode_logon`](src/codec/codec.rs#L293), [`encode_heartbeat`](src/codec/codec.rs#L318), [`encode_test_request`](src/codec/codec.rs#L345), [`encode_resend_request`](src/codec/codec.rs#L360), [`encode_sequence_reset_gap_fill`](src/codec/codec.rs#L382), [`encode_logout`](src/codec/codec.rs#L402), [`encode_new_order_single`](src/codec/codec.rs#L432), [`encode_order_cancel_request`](src/codec/codec.rs#L491), [`encode_order_cancel_replace_request`](src/codec/codec.rs#L533), [`encode_order_status_request`](src/codec/codec.rs#L593), [`encode_order_mass_cancel_request`](src/codec/codec.rs#L622), [`encode_order_mass_status_request`](src/codec/codec.rs#L681), [`checksum`](src/codec/codec.rs#L885), [`debug_render`](src/codec/codec.rs#L1316) | Parse and encode operations use caller-owned fields and byte buffers; message encoders finalize body length and checksum. |
+| Errors and reject diagnostics | [`FixGroupError`](src/contracts/errors.rs#L17), [`FixParseError`](src/contracts/errors.rs#L77), [`FixEncodeError`](src/contracts/errors.rs#L143), [`FixProfileError`](src/contracts/errors.rs#L212), [`FixRejectParseError`](src/contracts/errors.rs#L273), [`FixSessionRejectView`](src/contracts/errors.rs#L296), [`FixBusinessMessageRejectView`](src/contracts/errors.rs#L333) | [`parse_session_reject`](src/codec/codec.rs#L126) and [`parse_business_message_reject`](src/codec/codec.rs#L147) return borrowed diagnostics. |
+| FIX wire primitives | [`SOH`](src/contracts/foundation.rs#L15), [`FixTag`](src/contracts/foundation.rs#L19), [`FixVersion`](src/contracts/foundation.rs#L139), [`FixMsgType`](src/contracts/foundation.rs#L193), [`FixOrderSide`](src/contracts/foundation.rs#L298), [`FixOrdType`](src/contracts/foundation.rs#L331), [`FixTimeInForce`](src/contracts/foundation.rs#L368), [`FixMassCancelRequestType`](src/contracts/foundation.rs#L409), [`FixMassStatusReqType`](src/contracts/foundation.rs#L444), [`FixFieldView`](src/contracts/foundation.rs#L481), [`FixMessageView`](src/contracts/foundation.rs#L618) | [`FixVersion::from_bytes`](src/contracts/foundation.rs#L168), [`FixMsgType::from_bytes`](src/contracts/foundation.rs#L238), [`FixMessageView::get`](src/contracts/foundation.rs#L635), [`FixMessageView::repeating_group`](src/contracts/foundation.rs#L712) |
+| Repeating groups | [`FixRepeatingGroupDefinition`](src/contracts/foundation.rs#L506), [`FixRepeatingGroupEntry`](src/contracts/foundation.rs#L544), [`FixRepeatingGroup`](src/contracts/foundation.rs#L563), [`FixRepeatingGroupView`](src/contracts/foundation.rs#L584) | [`FixRepeatingGroupDefinition::new`](src/contracts/foundation.rs#L514), [`FixRepeatingGroupView::get`](src/contracts/foundation.rs#L601), [`FixRepeatingGroup::get`](src/contracts/foundation.rs#L574), [`encode_message_with_repeating_group`](src/codec/codec.rs#L195) |
+| Dictionary, encoder, and typed builders | [`FixMessageRule`](src/contracts/profile.rs#L16), [`FixDictionary`](src/contracts/profile.rs#L83), [`FixDecoder`](src/contracts/profile.rs#L149), [`FixEncoder`](src/contracts/profile.rs#L174), [`FixSessionHeader`](src/contracts/profile.rs#L270), [`FixNewOrderSingle`](src/contracts/profile.rs#L316), [`FixOrderCancelRequest`](src/contracts/profile.rs#L380), [`FixOrderCancelReplaceRequest`](src/contracts/profile.rs#L417), [`FixOrderStatusRequest`](src/contracts/profile.rs#L484), [`FixOrderMassCancelRequest`](src/contracts/profile.rs#L507), [`FixOrderMassStatusRequest`](src/contracts/profile.rs#L578) | [`FixDictionary::validate`](src/contracts/profile.rs#L122), [`FixDecoder::parse`](src/contracts/profile.rs#L163), [`FixEncoder::encode`](src/contracts/profile.rs#L197), [`FixEncoder::encode_typed`](src/contracts/profile.rs#L243) |
+| Session state machine | [`FixSessionState`](src/session/sequence.rs#L17), [`FixSessionEngineConfig`](src/session/session.rs#L29), [`FixSessionConfigError`](src/session/session.rs#L163), [`FixSessionSendKind`](src/session/session.rs#L197), [`FixSessionDisconnectReason`](src/session/session.rs#L213), [`FixSessionAction`](src/session/session.rs#L229), [`FixSessionMetrics`](src/session/session.rs#L297), [`FixSessionError`](src/session/session.rs#L347), [`FixSessionEngine`](src/session/session.rs#L495) | [`FixSessionEngine::with_sequences`](src/session/session.rs#L516), [`FixSessionEngine::on_transport_connected`](src/session/session.rs#L590), [`FixSessionEngine::on_timer`](src/session/session.rs#L722), [`FixSessionEngine::on_inbound`](src/session/session.rs#L805), [`FixSessionEngine::assign_application_sequence`](src/session/session.rs#L905) |
+| Sequence tracking and snapshots | [`FixResendRange`](src/session/sequence.rs#L41), [`FixSequenceAction`](src/session/sequence.rs#L51), [`FixSequenceError`](src/session/sequence.rs#L88), [`FixSessionId`](src/session/sequence.rs#L122), [`FixSequenceSnapshot`](src/session/sequence.rs#L188), [`FixOwnedSessionId`](src/session/sequence.rs#L240), [`FixOwnedSequenceSnapshot`](src/session/sequence.rs#L334), [`FixSequenceStoreConfig`](src/session/sequence.rs#L428), [`FixSequenceSnapshotManifest`](src/session/sequence.rs#L462), [`FixSequenceStoreError`](src/session/sequence.rs#L478), [`FixSequenceSnapshotStore`](src/session/sequence.rs#L531), [`FileFixSequenceSnapshotStore`](src/session/sequence.rs#L553) | [`FixSequenceTracker::observe_message`](src/session/resend.rs#L292), [`FixSequenceTracker::snapshot`](src/session/resend.rs#L375), [`FixSequenceTracker::from_snapshot`](src/session/resend.rs#L389), [`FileFixSequenceSnapshotStore::open`](src/session/sequence.rs#L563) |
+| Resend planning and durable retention | [`FixResendStore`](src/session/resend.rs#L19), [`FixSequenceTracker`](src/session/resend.rs#L239), [`FixSentMessageKind`](src/session/sequence.rs#L634), [`FixResendStoreConfig`](src/session/sequence.rs#L653), [`FixResendStoreError`](src/session/sequence.rs#L693), [`FixDurableResendStoreConfig`](src/session/sequence.rs#L726), [`FixDurableResendAppend`](src/session/sequence.rs#L760), [`FixDurableResendReplayReport`](src/session/sequence.rs#L776), [`FixDurableResendStoreError`](src/session/sequence.rs#L796), [`FixDurableResendMessageStore`](src/session/sequence.rs#L882), [`FileFixDurableResendStore`](src/session/sequence.rs#L909), [`FixStoredMessage`](src/session/sequence.rs#L1042), [`FixResendRetention`](src/session/sequence.rs#L1072), [`FixResendStoreMetrics`](src/session/sequence.rs#L1097), [`FixResendAction`](src/session/sequence.rs#L1155), [`FixResendPlanSummary`](src/session/sequence.rs#L1174) | [`FixResendStore::record_sent`](src/session/resend.rs#L78), [`FixResendStore::plan_resend_range`](src/session/resend.rs#L146), [`FixDurableResendMessageStore::load_into`](src/session/sequence.rs#L901), [`FileFixDurableResendStore::open`](src/session/sequence.rs#L928) |
+| Transcript capture | [`FixTranscriptDirection`](src/session/transcript.rs#L17), [`FixTranscriptMsgType`](src/session/transcript.rs#L35), [`FixTranscriptConfig`](src/session/transcript.rs#L89), [`FixTranscriptError`](src/session/transcript.rs#L138), [`FixTranscriptRecord`](src/session/transcript.rs#L163), [`FixTranscriptRetention`](src/session/transcript.rs#L231), [`FixTranscriptMetrics`](src/session/transcript.rs#L262), [`FixTranscriptCapture`](src/session/transcript.rs#L336) | [`FixTranscriptCapture::record_message`](src/session/transcript.rs#L386), [`FixTranscriptCapture::record_frame`](src/session/transcript.rs#L408), [`FixTranscriptCapture::metrics`](src/session/transcript.rs#L485) |
 
 ## Repeating Group Support
 
@@ -788,10 +822,20 @@ codec.
 
 ## Source organization
 
-`src/lib.rs` preserves the existing module hierarchy and public re-exports.
-Related files are grouped by responsibility:
+[`src/lib.rs`](src/lib.rs) preserves the public re-exports and includes the
+crate's shared test module. This API reference links each public declaration to
+its source; the table below maps implementation areas to their behavior and
+representative tests.
 
-- `src/codec/`: `codec`.
-- `src/contracts/`: `errors`, `foundation`, `profile`.
-- `src/session/`: `resend`, `sequence`, `session`, `transcript`.
-- `src/testing/`: `tests`.
+| Area | Source and Tests | Responsibility |
+| --- | --- | --- |
+| Crate facade | [`src/lib.rs`](src/lib.rs); shared test module in [`src/testing/tests.rs`](src/testing/tests.rs) | Declares module boundaries, re-exports the public API, and includes the crate-level test suite. |
+| FIX frame codec | [`src/codec/codec.rs`](src/codec/codec.rs); [`frame validation tests`](src/testing/tests.rs#L17), [`encoder/decoder round-trip`](src/testing/tests.rs#L88), [`possible-duplicate replay tests`](src/testing/tests.rs#L910) | Parses borrowed tag-value frames, validates body length/checksum, and encodes admin/order messages into caller-owned buffers. |
+| Wire and profile errors | [`src/contracts/errors.rs`](src/contracts/errors.rs); [`reject parser tests`](src/testing/tests.rs#L1007), [`group validation tests`](src/testing/tests.rs#L153) | Defines typed parse, encode, profile, repeating-group, and reject-diagnostic errors and views. |
+| FIX values and borrowed views | [`src/contracts/foundation.rs`](src/contracts/foundation.rs); [`message and repeating-group tests`](src/testing/tests.rs#L111) | Defines tags, versions, message types, order enums, field/message views, and flat repeating-group views without copying field values. |
+| Dictionaries and typed builders | [`src/contracts/profile.rs`](src/contracts/profile.rs); [`dictionary tests`](src/testing/tests.rs#L293), [`order builder tests`](src/testing/tests.rs#L1327) | Validates message profiles and provides reusable decoder, encoder, session-header, and typed order-entry builder contracts. |
+| Session state machine | [`src/session/session.rs`](src/session/session.rs); admin-message construction is covered by [`Logon and Heartbeat tests`](src/testing/tests.rs#L1100) | Coordinates transport lifecycle, identity checks, heartbeats, TestRequest, logout, and typed actions without owning a socket or scheduler. |
+| Sequence tracking and snapshots | [`src/session/sequence.rs`](src/session/sequence.rs), [`src/session/resend.rs`](src/session/resend.rs); [`sequence tracker tests`](src/testing/tests.rs#L379), [`snapshot persistence tests`](src/testing/tests.rs#L482) | Tracks inbound/outbound counters, detects gaps and duplicates, and defines checksummed storage-neutral and file-backed restart snapshots. |
+| Resend planning and durable storage | [`src/session/resend.rs`](src/session/resend.rs), [`src/session/sequence.rs`](src/session/sequence.rs); [`resend planner tests`](src/testing/tests.rs#L602), [`durable resend tests`](src/testing/tests.rs#L779) | Retains original frames under bounds, plans replay/gap-fill actions, and supports append-only durable resend records. |
+| Transcript capture | [`src/session/transcript.rs`](src/session/transcript.rs); [`transcript bounds and retention tests`](src/testing/tests.rs#L1137) | Captures bounded transcript metadata, optional raw frames, retention metrics, and rolling hashes for host certification/audit workflows. |
+| Unit-test suite | [`src/testing/tests.rs`](src/testing/tests.rs) | Exercises codec contracts, validation failures, builders, sequence tracking, storage, resend planning, replay rewriting, and transcript bounds. |
