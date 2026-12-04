@@ -99,6 +99,19 @@ to any exchange or transport implementation.
 - [`MarketDataBackpressureDecision`](src/storage/policy.rs#L380) - evaluated action and flags.
 - [`PersistError`](src/storage/common.rs#L11) / [`PersistResult<T>`](src/storage/common.rs#L39) - persistence error contract.
 
+## What's New in the 0.6.0 Candidate
+
+The candidate adds bounded, read-only recovery reads for immutable WAL
+snapshots and checkpoint files. Callers set scan-byte, selected-record, and
+copied-payload limits; every WAL frame and sequence/checksum link is verified,
+including records outside the selection. These readers return validated
+storage evidence. Domain reconstruction and readiness publication remain
+runtime responsibilities.
+
+See [`read_market_data_wal_bounded`](src/recovery/bounded_replay.rs#L127) and
+[`FileMarketDataCheckpointStore::load_checkpoint_bounded`](src/recovery/checkpoint.rs#L312)
+for their contracts.
+
 ### What the public persistence items mean
 
 [`RollingStore`](src/storage/rolling.rs#L21) is the compatibility JSONL store: it appends book/trade records,
@@ -122,7 +135,7 @@ moved to a colder format. None of these maintenance operations should run on a
 feed or execution hot thread. [`PersistError`](src/storage/common.rs#L11) identifies failures that callers
 must handle, retry, quarantine, or surface as degraded health.
 
-## New In 0.5.0
+## Persistence Features Introduced in 0.5.0
 
 `0.5.0` keeps the existing market-data persistence API stable and adds the
 production normalized/raw WAL, bounded writer, checkpoint, recovery, cold
@@ -182,8 +195,11 @@ What changes for persistence users:
 
 Version policy:
 
-- `of_persist` publishes as `0.5.0`;
-- `of_execution` publishes as `0.2.0` and owns execution journaling helpers.
+- `of_persist` is part of the coordinated `0.6.0` candidate;
+- `of_execution` retains its independent `0.2.1` candidate version.
+
+See the [release notes](../../RELEASE_NOTES.md) for the candidate package
+matrix and status.
 
 ## Public API Reference
 

@@ -1,12 +1,18 @@
-# of_runtime
+# `of_runtime`
 
-`Engine::shutdown_owned` consumes the engine into a task with bounded caller
+[![Crates.io](https://img.shields.io/crates/v/of_runtime.svg)](https://crates.io/crates/of_runtime)
+[![Docs.rs](https://docs.rs/of_runtime/badge.svg)](https://docs.rs/of_runtime)
+[![CI](https://github.com/gregorian-09/orderflow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gregorian-09/orderflow/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-MIT-green.svg)](https://opensource.org/license/mit)
+
+[`Engine::shutdown_owned`](src/lifecycle/shutdown/mod.rs#L176) consumes the engine into a task with bounded caller
 waits, cooperative cancellation and explicit drain/durability/resource reports.
-`shutdown_owned_with_checkpoint` adds complete native capture after one actual
+[`Engine::shutdown_owned_with_checkpoint`](src/lifecycle/shutdown/mod.rs#L195) adds complete native capture after one actual
 owned-WAL shutdown barrier. The native prefix must already be source-attested
 and the checkpoint store must sync files. Blocked callbacks/OS I/O remain owned
 by the worker and are reported as unfinished; timeout does not pretend to kill
-them. Existing `stop` and `shutdown_gracefully` keep their behavior. See
+them. Existing [`Engine::stop`](src/engine/engine_core.rs#L485) and
+[`Engine::shutdown_gracefully`](src/engine/engine_core.rs#L527) keep their behavior. See
 [`Engine::shutdown_owned`](src/lifecycle/shutdown/mod.rs#L176) and
 [`Engine::shutdown_owned_with_checkpoint`](src/lifecycle/shutdown/mod.rs#L195).
 
@@ -30,17 +36,17 @@ It wires adapter events into book state and analytics, applies quality-aware sig
 
 ## Runtime Responsibilities
 
-1. Connect and supervise a [`MarketDataAdapter`](of_adapters::MarketDataAdapter).
-2. Process normalized [`RawEvent`](of_adapters::RawEvent) streams.
+1. Connect and supervise a [`MarketDataAdapter`](../of_adapters/src/contracts/adapter_contract.rs#L49).
+2. Process normalized [`RawEvent`](../of_adapters/src/contracts/adapter_contract.rs#L12) streams.
 3. Materialize book snapshots from normalized book updates.
 4. Update analytics using `of_core`.
 5. Evaluate signal modules from `of_signals`.
-6. Gate risk-sensitive output using [`DataQualityFlags`](of_core::DataQualityFlags).
+6. Gate risk-sensitive output using [`DataQualityFlags`](../of_core/src/analytics/quality.rs#L43).
 7. Optionally persist event streams via `of_persist`.
 
 ## Scoped runtime resource isolation
 
-`IsolatedRuntime` consumes explicitly source/partition-bound normalized input
+[`IsolatedRuntime`](src/isolation/mod.rs#L99) consumes explicitly source/partition-bound normalized input
 below a shared adapter. Register sources, partitions and instruments, then call
 `start` to freeze topology. Parent `IsolationBudget` values reserve each child's
 complete compact queue, native-state allowance and per-drain work quota. A hot
@@ -122,24 +128,24 @@ each auxiliary owner's effective parameters before replay starts.
 
 See [`IsolatedRuntime`](src/isolation/mod.rs#L99) and its configuration types
 for numeric input limits, hierarchy sizing, work fairness and recovery controls.
-Legacy `Engine`, adapter polling, public event layouts and C bindings retain their
+Legacy [`Engine`](src/engine/engine_core.rs#L47), adapter polling, public event layouts and C bindings retain their
 existing defaults and signatures.
 
 ## Complete native runtime checkpoints
 
-Enable `Engine::configure_runtime_checkpoints` while stopped, before the first
+Enable [`Engine::configure_runtime_checkpoints`](src/persistence/domain_checkpoint/engine.rs#L48) while stopped, before the first
 event, with a host-validated deployment identity and `RuntimeCheckpointLimits`.
 The six sealed `NativeCheckpointSignal` models support independent construction;
 custom and composite models have no complete-runtime restore API.
 
 After an explicit successful `mark_market_data_ready` attests a complete native
-prefix, `capture_runtime_state` captures books, accumulators, all 25 auxiliary
+prefix, [`capture_runtime_state`](src/persistence/domain_checkpoint/engine.rs#L92) captures books, accumulators, all 25 auxiliary
 owners, signal state/cached outputs, sequence tracking and pending tickbars.
 The frame binds exact configuration, deployment identity and a trusted WAL
 anchor. `save_runtime_state_checkpoint` instead derives that anchor from one
 durability barrier on an engine-owned normalized WAL.
 
-Prepare with `prepare_runtime_restore`, or use
+Prepare with [`prepare_runtime_restore`](src/persistence/domain_checkpoint/engine.rs#L203), or use
 `prepare_stored_runtime_restore_from_wal_segments` with bounded checkpoint loading
 and immutable durable WAL snapshots. Preparation validates schema, integrity,
 identity/configuration, native state, budgets and contiguous replay in detached
@@ -147,7 +153,7 @@ owners without live adapter callbacks or I/O writes. Empty storage segment seals
 advance WAL sequence without becoming market events. Other control/raw records
 require a separately validated source snapshot rather than being skipped.
 
-`commit_runtime_restore` requires the same unchanged engine revision, an active
+[`commit_runtime_restore`](src/persistence/domain_checkpoint/engine.rs#L517) requires the same unchanged engine revision, an active
 recovery state and healthy transport. It replaces native state only after all
 fallible checks and revokes every saved consumer admission stamp. Fresh scoped
 profile/metadata/recovery evidence and a fresh signal are required to resume
@@ -163,7 +169,7 @@ recovery behavior.
 
 ## Source latency and recovery telemetry
 
-`Engine::source_metrics()` and `AdapterSupervisor::source_metrics()` expose
+[`Engine::source_metrics`](src/observability/source_metrics/engine.rs#L26)() and [`AdapterSupervisor::source_metrics`](src/supervision/supervisor.rs#L650)() expose
 fixed-memory histograms for adapter polling, synchronous batch waiting,
 receive-to-ingest age, processing, explicit market-data recovery, transport
 recovery and async delivery. Each registered adapter has a numeric slot;
@@ -191,7 +197,7 @@ assert!(prometheus.contains("source_slot=\"0\""));
 
 Receive-age measurement defaults to disabled. Enable it through
 `with_receive_latency_metrics(true)` only when event receive timestamps and the
-injected `RuntimeClock` share a time origin and nanosecond scale. Disabled or
+injected [`RuntimeClock`](src/engine/clock.rs#L17) share a time origin and nanosecond scale. Disabled or
 missing timestamps increment an unavailable counter. Future/reversed timestamps
 increment an invalid-observation counter rather than adding zero-latency samples.
 Queue and processing measurements use the runtime clock directly.
@@ -222,20 +228,21 @@ instants. Scrape requests allocate; histogram/counter recording does not build
 maps, labels or strings. The actor reuses a batch-sized envelope vector.
 
 Use `source_metrics_prometheus` for the new source series. Existing
-`RuntimeMetricsSnapshot`, `RuntimeMetricsExporter`, `metrics_prometheus()`,
+[`RuntimeMetricsSnapshot`](src/observability/metrics.rs#L54), [`RuntimeMetricsExporter`](src/observability/metrics.rs#L70), `metrics_prometheus()`,
 health/metrics JSON fields, public event layouts, Cargo defaults and C/binding
 APIs retain their contracts. These are measurements of runtime-owned stages;
 provider-internal decoder sub-stages need separate venue instrumentation.
 
-## New In 0.5.0
+## What's New in the 0.6.0 Candidate
 
-`0.5.0` keeps `of_runtime` focused on market-data orchestration while adding
-opt-in bounded WAL ownership, explicit flush/shutdown barriers, failure-policy
-gating, quality-preserving replay, and event-time persistence health. Execution
-and OMS state are intentionally separate in `of_execution`, so existing
-runtime users do not inherit order-entry behavior or new lifecycle obligations.
+The `0.6.0` candidate adds scoped consumer readiness, complete native runtime
+checkpoints, owned shutdown tasks, and provider recovery coordination. These
+features let hosts close signal admission during recovery, restore runtime state
+from validated storage evidence, and report unfinished shutdown work without
+changing the existing engine lifecycle contract. Execution and OMS state remain
+separate in `of_execution`.
 
-What changes for runtime users:
+Runtime capabilities and integration:
 
 - existing lifecycle, subscription, polling, ingest, snapshot, health, and
   metrics APIs remain stable;
@@ -248,238 +255,241 @@ What changes for runtime users:
   in the host application;
 - the recommended live architecture is now two explicit planes: market-data
   runtime for analytics and execution engine for orders;
-- the handbook documents how to gate execution intent using signal snapshots,
-  `DataQualityFlags`, risk limits, and route capabilities;
+- the [signal guide](../../docs_v1/guides/evaluate-a-signal.md) shows how to gate execution intent using signal snapshots,
+  [`DataQualityFlags`](../of_core/src/analytics/quality.rs#L43), risk limits, and route capabilities;
 - dashboard and metrics workflows continue to observe market-data health while
   execution health is exposed through the execution APIs.
 - runtime-coordinated checkpoints can flush an engine-owned normalized WAL,
   anchor the checkpoint to its actual durable sequence, and save through the
   existing atomic `of_persist` checkpoint store.
-- multi-venue hosts can use the additive synchronous `AdapterSupervisor` to
+- multi-venue hosts can use the additive synchronous [`AdapterSupervisor`](src/supervision/supervisor.rs#L383) to
   connect and poll several adapters while applying one explicit minimum-health
   gate to downstream consumers.
 - Rust hosts can opt into the `async-supervisor` feature for a Tokio-backed,
-  bounded command/event control plane around `AdapterSupervisor`; Tokio remains
+  bounded command/event control plane around [`AdapterSupervisor`](src/supervision/supervisor.rs#L383); Tokio remains
   absent from the default dependency graph and existing sync users are unchanged.
 - hosts can read typed fixed-bucket poll and event-processing latency metrics
   through `runtime_metrics()`, or export the same snapshot through a custom
-  `RuntimeMetricsExporter` or the built-in Prometheus text exporter. Metric
+  [`RuntimeMetricsExporter`](src/observability/metrics.rs#L70) or the built-in Prometheus text exporter. Metric
   recording is bounded and label-free on the event path.
 
- - Rust replay and recovery harnesses can install a RuntimeFaultPlan for
+- Rust replay and recovery harnesses can install a [`RuntimeFaultPlan`](src/validation/validation.rs#L84) for
    deterministic adapter, ordering, quality, queue, and persistence failures;
    the plan is empty by default and never changes live behavior unless a host
    explicitly installs it.
 
 Version policy:
 
-- `of_runtime` publishes as `0.5.0`;
-- `of_execution` publishes as `0.2.0`;
+- `of_runtime` is part of the coordinated `0.6.0` candidate;
+- `of_execution` retains its independent `0.2.1` candidate version;
 - keeping those versions separate preserves the non-breaking runtime API while
   allowing execution traits to mature independently.
+See the [release notes](../../RELEASE_NOTES.md) for the package matrix and
+candidate status.
 
 ## Main Types
 
-- [`EngineConfig`] - runtime, adapter, audit, and retention config.
-- [`ConfigReloadPlan`] / [`ConfigReloadReport`] - staged live audit/JSONL policy changes.
-- [`Engine<A, S>`] - generic runtime over adapter and signal module.
-- [`DefaultEngine`] - boxed adapter + default delta signal.
-- [`RuntimeError`] - lifecycle/config/adapter/io errors.
-- [`RuntimeReadiness`] - explicit market-data synchronization and recovery state.
-- [`RuntimeCheckpointReport`] - result of a runtime durability barrier and checkpoint save.
-- [`AdapterSupervisor`] - synchronous owner for multiple boxed market-data adapters.
-- [`AdapterSupervisorConfig`] - minimum healthy-adapter policy.
-- [`AdapterSupervisorSnapshot`] - aggregate and per-adapter health view.
-- [`AdapterRestartStatus`] - per-adapter reconnect budget state in a snapshot.
-- [`AdapterSupervisorError`] - adapter-registration validation error.
-- [`AdapterRestartPolicy`] - bounded, non-blocking reconnect budget and backoff.
-- [`AsyncAdapterSupervisor`] - optional Tokio actor around the synchronous supervisor.
-- [`AsyncAdapterSupervisorConfig`] - bounded async poll, command, and event-channel settings.
-- [`AsyncAdapterSupervisorHandle`] - cloneable asynchronous control-plane handle.
-- [`AsyncSupervisorShutdownReport`] - actor poll, delivery, abandonment, and final-health report.
-- [`AsyncSupervisorError`] - asynchronous runtime, channel, adapter, and task failure.
-- [`AsyncEventPollError`] - nonblocking event-receive result.
-- [`AdapterHandle`] - stable adapter slot identifier for routed events.
-- [`SupervisedAdapterEvent`] - normalized event tagged with its adapter handle.
-- [`SupervisedAdapterState`] - per-adapter lifecycle and health state.
-- [`AdapterAggregateHealth`] - aggregate available/degraded/unavailable state.
-- [`SupervisedAdapterStatus`] - per-adapter counters and typed status.
-- [`IngressPolicy`] - explicit overload action for bounded adapter polling.
-- [`RuntimeClock`] - injectable nanosecond time source for supervision decisions.
-- [`SystemRuntimeClock`] - monotonic high-water-mark system clock used by default.
-- [`ManualRuntimeClock`] - atomic virtual clock for deterministic tests and replay.
-- [`ExternalFeedPolicy`] - stale and sequence policy for non-adapter ingest mode.
-- [`RuntimeAdapterStatus`] - active adapter descriptor, compatibility health,
+- [`EngineConfig`](src/engine/engine_types.rs#L24) - runtime, adapter, audit, and retention config.
+- [`ConfigReloadPlan`](src/config/config_reload.rs#L128) / [`ConfigReloadReport`](src/config/config_reload.rs#L162) - staged live audit/JSONL policy changes.
+- [`Engine<A, S>`](src/engine/engine_core.rs#L47) - generic runtime over adapter and signal module.
+- [`DefaultEngine`](src/engine/engine_core.rs#L80) - boxed adapter + default delta signal.
+- [`RuntimeError`](src/engine/engine_types.rs#L74) - lifecycle/config/adapter/io errors.
+- [`RuntimeReadiness`](src/engine/engine_types.rs#L119) - explicit market-data synchronization and recovery state.
+- [`RuntimeCheckpointReport`](src/persistence/checkpoint.rs#L19) - result of a runtime durability barrier and checkpoint save.
+- [`AdapterSupervisor`](src/supervision/supervisor.rs#L383) - synchronous owner for multiple boxed market-data adapters.
+- [`AdapterSupervisorConfig`](src/supervision/supervisor.rs#L116) - minimum healthy-adapter policy.
+- [`AdapterSupervisorSnapshot`](src/supervision/supervisor.rs#L308) - aggregate and per-adapter health view.
+- [`AdapterRestartStatus`](src/supervision/supervisor.rs#L291) - per-adapter reconnect budget state in a snapshot.
+- [`AdapterSupervisorError`](src/supervision/supervisor.rs#L34) - adapter-registration validation error.
+- [`AdapterRestartPolicy`](src/supervision/supervisor.rs#L160) - bounded, non-blocking reconnect budget and backoff.
+- [`AsyncAdapterSupervisor`](src/supervision/async_supervisor.rs#L239) - optional Tokio actor around the synchronous supervisor.
+- [`AsyncAdapterSupervisorConfig`](src/supervision/async_supervisor.rs#L23) - bounded async poll, command, and event-channel settings.
+- [`AsyncAdapterSupervisorHandle`](src/supervision/async_supervisor.rs#L162) - cloneable asynchronous control-plane handle.
+- [`AsyncSupervisorShutdownReport`](src/supervision/async_supervisor.rs#L146) - actor poll, delivery, abandonment, and final-health report.
+- [`AsyncSupervisorError`](src/supervision/async_supervisor.rs#L84) - asynchronous runtime, channel, adapter, and task failure.
+- [`AsyncEventPollError`](src/supervision/async_supervisor.rs#L125) - nonblocking event-receive result.
+- [`AdapterHandle`](src/supervision/supervisor.rs#L22) - stable adapter slot identifier for routed events.
+- [`SupervisedAdapterEvent`](src/supervision/supervisor.rs#L258) - normalized event tagged with its adapter handle.
+- [`SupervisedAdapterState`](src/supervision/supervisor.rs#L57) - per-adapter lifecycle and health state.
+- [`AdapterAggregateHealth`](src/supervision/supervisor.rs#L84) - aggregate available/degraded/unavailable state.
+- [`SupervisedAdapterStatus`](src/supervision/supervisor.rs#L267) - per-adapter counters and typed status.
+- [`IngressPolicy`](src/engine/engine_types.rs#L162) - explicit overload action for bounded adapter polling.
+- [`RuntimeClock`](src/engine/clock.rs#L17) - injectable nanosecond time source for supervision decisions.
+- [`SystemRuntimeClock`](src/engine/clock.rs#L24) - monotonic high-water-mark system clock used by default.
+- [`ManualRuntimeClock`](src/engine/clock.rs#L60) - atomic virtual clock for deterministic tests and replay.
+- [`ExternalFeedPolicy`](src/engine/engine_types.rs#L182) - stale and sequence policy for non-adapter ingest mode.
+- [`RuntimeAdapterStatus`](src/engine/engine_types.rs#L192) - active adapter descriptor, compatibility health,
   and typed operational snapshot.
-- [`RuntimeMetricsSnapshot`] - typed counters and fixed-bucket latency snapshots.
-- [`RuntimeLatencyHistogramSnapshot`] - cumulative latency observations with
+- [`RuntimeMetricsSnapshot`](src/observability/metrics.rs#L54) - typed counters and fixed-bucket latency snapshots.
+- [`RuntimeLatencyHistogramSnapshot`](src/observability/metrics.rs#L29) - cumulative latency observations with
   count, sum, maximum, and fixed nanosecond buckets.
-- [`RuntimeMetricsExporter`] - extension point for monitoring backends.
-- [`PrometheusTextExporter`] - label-free Prometheus text exposition exporter.
-- [`RUNTIME_LATENCY_BUCKETS_NS`] - finite nanosecond bounds shared by the
+- [`RuntimeMetricsExporter`](src/observability/metrics.rs#L70) - extension point for monitoring backends.
+- [`PrometheusTextExporter`](src/observability/metrics.rs#L77) - label-free Prometheus text exposition exporter.
+- [`RUNTIME_LATENCY_BUCKETS_NS`](src/observability/metrics.rs#L14) - finite nanosecond bounds shared by the
   latency snapshots and exporters.
-- RuntimeFault - one deterministic poll-boundary failure or delivery
+- [`RuntimeFault`](src/validation/validation.rs#L22) - one deterministic poll-boundary failure or delivery
   distortion used by replay and recovery validation.
-- RuntimeFaultPlan - validated one-based schedule of runtime faults.
-- RuntimeFaultReport - cumulative evidence of injected fault actions.
-- RuntimeStateHash - versioned SHA-256 digest of canonical replay state.
-- RUNTIME_STATE_HASH_SCHEMA_VERSION - encoding version for state hashes.
+- [`RuntimeFaultPlan`](src/validation/validation.rs#L84) - validated one-based schedule of runtime faults.
+- [`RuntimeFaultPlanError`](src/validation/validation.rs#L56) - rejected fault schedules.
+- [`RuntimeFaultReport`](src/validation/validation.rs#L144) - cumulative evidence of injected fault actions.
+- [`RuntimeStateHash`](src/validation/validation.rs#L165) - versioned SHA-256 digest of canonical replay state.
+- [`RUNTIME_STATE_HASH_SCHEMA_VERSION`](src/validation/validation.rs#L17) - encoding version for state hashes.
 - Snapshot accessors:
-  - [`Engine::book_snapshot`]
-  - [`Engine::analytics_snapshot`]
-  - [`Engine::derived_analytics_snapshot`]
-  - [`Engine::session_candle_snapshot`]
-  - [`Engine::interval_candle_snapshot`]
-  - [`Engine::signal_snapshot`]
+  - [`Engine::book_snapshot`](src/engine/engine_core.rs#L831)
+  - [`Engine::analytics_snapshot`](src/engine/engine_core.rs#L768)
+  - [`Engine::derived_analytics_snapshot`](src/engine/engine_core.rs#L776)
+  - [`Engine::session_candle_snapshot`](src/engine/engine_core.rs#L787)
+  - [`Engine::interval_candle_snapshot`](src/engine/engine_core.rs#L795)
+  - [`Engine::signal_snapshot`](src/engine/engine_core.rs#L1192)
 
 ## Public API Inventory
 
 Public types:
 
-- [`EngineConfig`]
-- [`RuntimeError`]
-- [`RuntimeReadiness`]
-- [`IngressPolicy`]
-- [`RuntimeClock`]
-- [`SystemRuntimeClock`]
-- [`ManualRuntimeClock`]
-- [`ExternalFeedPolicy`]
-- [`RuntimeAdapterStatus`]
-- [`Engine<A, S>`]
-- [`DefaultEngine`]
-- [`ConfigCompatibilityMode`]
-- [`ConfigLoadReport`]
+- [`EngineConfig`](src/engine/engine_types.rs#L24)
+- [`RuntimeError`](src/engine/engine_types.rs#L74)
+- [`RuntimeReadiness`](src/engine/engine_types.rs#L119)
+- [`IngressPolicy`](src/engine/engine_types.rs#L162)
+- [`RuntimeClock`](src/engine/clock.rs#L17)
+- [`SystemRuntimeClock`](src/engine/clock.rs#L24)
+- [`ManualRuntimeClock`](src/engine/clock.rs#L60)
+- [`ExternalFeedPolicy`](src/engine/engine_types.rs#L182)
+- [`RuntimeAdapterStatus`](src/engine/engine_types.rs#L192)
+- [`Engine<A, S>`](src/engine/engine_core.rs#L47)
+- [`DefaultEngine`](src/engine/engine_core.rs#L80)
+- [`ConfigCompatibilityMode`](src/config/config.rs#L25)
+- [`ConfigLoadReport`](src/config/config.rs#L34)
 
 Public top-level functions:
 
-- [`build_default_engine`]
-- [`load_engine_config_from_path`]
-- [`load_engine_config_report_from_path`]
-- [`validate_startup_config`]
-- [`adapter_inventory_json`]
-- [`signal_descriptor_inventory_json`]
+- [`build_default_engine`](src/engine/engine_core.rs#L2560)
+- [`load_engine_config_from_path`](src/config/config.rs#L53)
+- [`load_engine_config_report_from_path`](src/config/config.rs#L58)
+- [`validate_startup_config`](src/config/config.rs#L72)
+- [`adapter_inventory_json`](src/engine/engine_core.rs#L83)
+- [`signal_descriptor_inventory_json`](src/engine/engine_core.rs#L88)
 
 Feature-gated `async-supervisor` types:
 
-- [`AsyncAdapterSupervisor`]
-- [`AsyncAdapterSupervisorConfig`]
-- [`AsyncAdapterSupervisorHandle`]
-- [`AsyncSupervisorError`]
-- [`AsyncEventPollError`]
-- [`AsyncSupervisorShutdownReport`]
+- [`AsyncAdapterSupervisor`](src/supervision/async_supervisor.rs#L239)
+- [`AsyncAdapterSupervisorConfig`](src/supervision/async_supervisor.rs#L23)
+- [`AsyncAdapterSupervisorHandle`](src/supervision/async_supervisor.rs#L162)
+- [`AsyncSupervisorError`](src/supervision/async_supervisor.rs#L84)
+- [`AsyncEventPollError`](src/supervision/async_supervisor.rs#L125)
+- [`AsyncSupervisorShutdownReport`](src/supervision/async_supervisor.rs#L146)
 
-Public `ConfigLoadReport` method:
+Public [`ConfigLoadReport`](src/config/config.rs#L34) method:
 
-- [`ConfigLoadReport::used_legacy_fallback`]
+- [`ConfigLoadReport::used_legacy_fallback`](src/config/config.rs#L47)
 
-Public `Engine<A, S>` methods:
+Public [`Engine<A, S>`](src/engine/engine_core.rs#L47) methods:
 
-- [`Engine::new`]
-- [`Engine::with_persistence`]
-- [`Engine::with_market_data_wal_producer`]
-- [`Engine::set_market_data_wal_producer`]
-- [`Engine::configure_market_data_wal`]
-- [`Engine::flush_market_data_persistence`]
-- [`Engine::shutdown_market_data_persistence`]
-- [`Engine::market_data_writer_metrics`]
-- [`Engine::market_data_persistence_health`]
-- [`Engine::market_data_persistence_policy`]
-- [`Engine::market_data_persistence_blocks_trading`]
-- [`Engine::market_data_persistence_health_json`]
-- [`Engine::save_market_data_checkpoint`]
-- [`Engine::last_checkpoint`]
-- [`Engine::replay_normalized_wal_record`]
-- [`Engine::start`]
-- [`Engine::stop`]
-- [`Engine::readiness`]
-- [`Engine::begin_recovery`]
-- [`Engine::mark_market_data_ready`]
-- [`Engine::fail_closed`]
-- [`Engine::subscribe`]
-- [`Engine::unsubscribe`]
-- [`Engine::reset_symbol_session`]
-- [`Engine::configure_external_feed`]
-- [`Engine::set_external_reconnecting`]
-- [`Engine::external_health_tick`]
-- [`Engine::ingest_trade`]
-- [`Engine::ingest_book`]
-- [`Engine::poll_once`]
-- [`Engine::with_poll_buffer_retention`]
-- [`Engine::set_poll_buffer_retention`]
-- [`Engine::poll_buffer_retention`]
-- [`Engine::poll_buffer_capacity`]
-- [`Engine::analytics_snapshot`]
-- [`Engine::derived_analytics_snapshot`]
-- [`Engine::session_candle_snapshot`]
-- [`Engine::interval_candle_snapshot`]
-- [`Engine::book_snapshot`]
-- [`Engine::signal_snapshot`]
-- [`Engine::signal_explanation_json`]
-- [`Engine::signal_metrics_json`]
-- [`Engine::adapter_descriptor`]
-- [`Engine::adapter_status`]
-- [`Engine::adapter_inventory_json`]
-- [`Engine::active_adapter_status_json`]
-- [`Engine::signal_descriptor_inventory_json`]
-- [`Engine::metrics_json`]
-- [`Engine::runtime_metrics`]
-- [`Engine::export_metrics`]
-- [`Engine::metrics_prometheus`]
-- [`Engine::health_seq`]
-- [`Engine::health_json`]
-- [`Engine::last_events`]
-- [`Engine::current_quality_flags_bits`]
-- [`Engine::with_max_events_per_poll`]
-- [`Engine::with_ingress_policy`]
-- [`Engine::ingress_policy`]
-- [`Engine::with_clock`]
-- [`Engine::with_circuit_breaker`]
+- [`Engine::new`](src/engine/engine_core.rs#L95)
+- [`Engine::with_persistence`](src/engine/engine_core.rs#L176)
+- [`Engine::with_market_data_wal_producer`](src/engine/engine_core.rs#L188)
+- [`Engine::set_market_data_wal_producer`](src/engine/engine_core.rs#L198)
+- [`Engine::configure_market_data_wal`](src/engine/engine_core.rs#L226)
+- [`Engine::flush_market_data_persistence`](src/engine/engine_core.rs#L258)
+- [`Engine::shutdown_market_data_persistence`](src/engine/engine_core.rs#L280)
+- [`Engine::market_data_writer_metrics`](src/engine/engine_core.rs#L378)
+- [`Engine::market_data_persistence_health`](src/engine/engine_core.rs#L385)
+- [`Engine::market_data_persistence_policy`](src/engine/engine_core.rs#L393)
+- [`Engine::market_data_persistence_blocks_trading`](src/engine/engine_core.rs#L401)
+- [`Engine::market_data_persistence_health_json`](src/engine/engine_core.rs#L408)
+- [`Engine::save_market_data_checkpoint`](src/engine/engine_core.rs#L322)
+- [`Engine::last_checkpoint`](src/engine/engine_core.rs#L348)
+- [`Engine::replay_normalized_wal_record`](src/engine/engine_core.rs#L1593)
+- [`Engine::start`](src/engine/engine_core.rs#L457)
+- [`Engine::stop`](src/engine/engine_core.rs#L485)
+- [`Engine::readiness`](src/engine/engine_core.rs#L534)
+- [`Engine::begin_recovery`](src/engine/engine_core.rs#L543)
+- [`Engine::mark_market_data_ready`](src/engine/engine_core.rs#L563)
+- [`Engine::fail_closed`](src/engine/engine_core.rs#L603)
+- [`Engine::subscribe`](src/engine/engine_core.rs#L614)
+- [`Engine::unsubscribe`](src/engine/engine_core.rs#L624)
+- [`Engine::reset_symbol_session`](src/engine/engine_core.rs#L631)
+- [`Engine::configure_external_feed`](src/engine/engine_core.rs#L658)
+- [`Engine::set_external_reconnecting`](src/engine/engine_core.rs#L680)
+- [`Engine::external_health_tick`](src/engine/engine_core.rs#L696)
+- [`Engine::ingest_trade`](src/engine/engine_core.rs#L707)
+- [`Engine::ingest_book`](src/engine/engine_core.rs#L716)
+- [`Engine::poll_once`](src/engine/engine_poll.rs#L95)
+- [`Engine::with_poll_buffer_retention`](src/engine/engine_poll.rs#L54)
+- [`Engine::set_poll_buffer_retention`](src/engine/engine_poll.rs#L63)
+- [`Engine::poll_buffer_retention`](src/engine/engine_poll.rs#L71)
+- [`Engine::poll_buffer_capacity`](src/engine/engine_poll.rs#L79)
+- [`Engine::analytics_snapshot`](src/engine/engine_core.rs#L768)
+- [`Engine::derived_analytics_snapshot`](src/engine/engine_core.rs#L776)
+- [`Engine::session_candle_snapshot`](src/engine/engine_core.rs#L787)
+- [`Engine::interval_candle_snapshot`](src/engine/engine_core.rs#L795)
+- [`Engine::book_snapshot`](src/engine/engine_core.rs#L831)
+- [`Engine::signal_snapshot`](src/engine/engine_core.rs#L1192)
+- [`Engine::signal_explanation_json`](src/engine/engine_core.rs#L1204)
+- [`Engine::signal_metrics_json`](src/engine/engine_core.rs#L1284)
+- [`Engine::adapter_descriptor`](src/engine/engine_core.rs#L1212)
+- [`Engine::adapter_status`](src/engine/engine_core.rs#L1217)
+- [`Engine::adapter_inventory_json`](src/engine/engine_core.rs#L1269)
+- [`Engine::active_adapter_status_json`](src/engine/engine_core.rs#L1274)
+- [`Engine::signal_descriptor_inventory_json`](src/engine/engine_core.rs#L1279)
+- [`Engine::metrics_json`](src/engine/engine_core.rs#L1334)
+- [`Engine::runtime_metrics`](src/engine/engine_core.rs#L1419)
+- [`Engine::export_metrics`](src/engine/engine_core.rs#L1427)
+- [`Engine::metrics_prometheus`](src/engine/engine_core.rs#L1432)
+- [`Engine::health_seq`](src/engine/engine_core.rs#L1508)
+- [`Engine::health_json`](src/engine/engine_core.rs#L1513)
+- [`Engine::last_events`](src/engine/engine_core.rs#L1584)
+- [`Engine::current_quality_flags_bits`](src/engine/engine_core.rs#L1634)
+- [`Engine::with_max_events_per_poll`](src/engine/engine_core.rs#L424)
+- [`Engine::with_ingress_policy`](src/engine/engine_core.rs#L435)
+- [`Engine::ingress_policy`](src/engine/engine_core.rs#L441)
+- [`Engine::with_clock`](src/engine/engine_core.rs#L142)
+- [`Engine::with_circuit_breaker`](src/engine/engine_core.rs#L451)
 
 Public validation methods:
 
-- Engine::with_fault_plan
-- Engine::set_fault_plan
-- Engine::fault_plan
-- Engine::fault_injection_report
-- Engine::state_hash
-- Engine::state_hash_hex
+- [`Engine::with_fault_plan`](src/engine/engine_core.rs#L153)
+- [`Engine::set_fault_plan`](src/engine/engine_core.rs#L159)
+- [`Engine::fault_plan`](src/engine/engine_core.rs#L164)
+- [`Engine::fault_injection_report`](src/engine/engine_core.rs#L169)
+- [`Engine::state_hash`](src/engine/engine_core.rs#L1443)
+- [`Engine::state_hash_hex`](src/engine/engine_core.rs#L1503)
 
 Public supervisor methods:
 
-- [`AdapterSupervisor::new`]
-- [`AdapterSupervisor::with_config`]
-- [`AdapterSupervisor::add_adapter`]
-- [`AdapterSupervisor::connect_all`]
-- [`AdapterSupervisor::poll_all`]
-- [`AdapterSupervisor::snapshot`]
-- [`AdapterSupervisor::adapter_count`]
-- [`AdapterSupervisor::adapter_id`]
-- [`AdapterSupervisor::with_restart_policy`]
-- [`AdapterSupervisor::set_restart_policy`]
-- [`AdapterSupervisor::restart_policy`]
-- [`AdapterSupervisor::with_clock`]
+- [`AdapterSupervisor::new`](src/supervision/supervisor.rs#L404)
+- [`AdapterSupervisor::with_config`](src/supervision/supervisor.rs#L409)
+- [`AdapterSupervisor::add_adapter`](src/supervision/supervisor.rs#L432)
+- [`AdapterSupervisor::connect_all`](src/supervision/supervisor.rs#L518)
+- [`AdapterSupervisor::poll_all`](src/supervision/supervisor.rs#L540)
+- [`AdapterSupervisor::snapshot`](src/supervision/supervisor.rs#L631)
+- [`AdapterSupervisor::adapter_count`](src/supervision/supervisor.rs#L472)
+- [`AdapterSupervisor::adapter_id`](src/supervision/supervisor.rs#L477)
+- [`AdapterSupervisor::with_restart_policy`](src/supervision/supervisor.rs#L482)
+- [`AdapterSupervisor::set_restart_policy`](src/supervision/supervisor.rs#L488)
+- [`AdapterSupervisor::restart_policy`](src/supervision/supervisor.rs#L499)
+- [`AdapterSupervisor::with_clock`](src/supervision/supervisor.rs#L505)
 
 Optional `async-supervisor` methods:
 
-- [`AsyncAdapterSupervisor::start`]
-- [`AsyncAdapterSupervisor::handle`]
-- [`AsyncAdapterSupervisor::recv_event`]
-- [`AsyncAdapterSupervisor::try_recv_event`]
-- [`AsyncAdapterSupervisor::shutdown`]
-- [`AsyncAdapterSupervisorHandle::add_adapter`]
-- [`AsyncAdapterSupervisorHandle::connect_all`]
-- [`AsyncAdapterSupervisorHandle::snapshot`]
+- [`AsyncAdapterSupervisor::start`](src/supervision/async_supervisor.rs#L254)
+- [`AsyncAdapterSupervisor::handle`](src/supervision/async_supervisor.rs#L279)
+- [`AsyncAdapterSupervisor::recv_event`](src/supervision/async_supervisor.rs#L284)
+- [`AsyncAdapterSupervisor::try_recv_event`](src/supervision/async_supervisor.rs#L289)
+- [`AsyncAdapterSupervisor::shutdown`](src/supervision/async_supervisor.rs#L303)
+- [`AsyncAdapterSupervisorHandle::add_adapter`](src/supervision/async_supervisor.rs#L168)
+- [`AsyncAdapterSupervisorHandle::connect_all`](src/supervision/async_supervisor.rs#L189)
+- [`AsyncAdapterSupervisorHandle::snapshot`](src/supervision/async_supervisor.rs#L220)
 
 ### What the public runtime items mean
 
-`Engine<A, S>` owns the deterministic orchestration loop for one adapter and
-signal module. `EngineConfig` configures lifecycle, limits, persistence,
-external-feed policy, and supervision; `DefaultEngine` is the convenient boxed
-configuration for common hosts. `RuntimeError` reports failures at those
-boundaries, while `ExternalFeedPolicy` applies stale and sequence rules when a
+[`Engine<A, S>`](src/engine/engine_core.rs#L47) owns the deterministic orchestration loop for one adapter and
+signal module. [`EngineConfig`](src/engine/engine_types.rs#L24) configures lifecycle, limits, persistence,
+external-feed policy, and supervision; [`DefaultEngine`](src/engine/engine_core.rs#L80) is the convenient boxed
+configuration for common hosts. [`RuntimeError`](src/engine/engine_types.rs#L74) reports failures at those
+boundaries, while [`ExternalFeedPolicy`](src/engine/engine_types.rs#L182) applies stale and sequence rules when a
 host injects events instead of using an adapter.
 
-`RuntimeReadiness` is the explicit consumer safety boundary. `start()` places
+[`RuntimeReadiness`](src/engine/engine_types.rs#L119) is the explicit consumer safety boundary. `start()` places
 the engine in `Synchronizing`; a connected adapter is not automatically a
 ready market-data source. After an adapter or external bridge has established
 an authoritative snapshot and replayed all required increments, the host calls
@@ -502,43 +512,43 @@ degradation should be observed, block trading, or fail the runtime.
 what happens when that bound is exceeded; circuit-breaker configuration limits
 reconnect storms and exposes degraded state rather than hiding failure.
 
-`RuntimeClock` isolates supervision time from the operating system. The default
-`SystemRuntimeClock` retains the greatest Unix-epoch nanosecond value it has
+[`RuntimeClock`](src/engine/clock.rs#L17) isolates supervision time from the operating system. The default
+[`SystemRuntimeClock`](src/engine/clock.rs#L24) retains the greatest Unix-epoch nanosecond value it has
 observed, so wall-clock corrections cannot make a feed appear younger or a
-circuit-breaker deadline move backward. `ManualRuntimeClock` shares an atomic
+circuit-breaker deadline move backward. [`ManualRuntimeClock`](src/engine/clock.rs#L60) shares an atomic
 counter across clones and is useful for replay and tests that must advance
 stale-feed or cooldown deadlines without sleeping. Custom clocks must return
 nondecreasing nanoseconds.
 
-`RuntimeCheckpointReport` acknowledges a durable checkpoint boundary. Its
+[`RuntimeCheckpointReport`](src/persistence/checkpoint.rs#L19) acknowledges a durable checkpoint boundary. Its
 manifest is the file-store record, `wal_sequence` is the exact sequence
 represented by that record, and `persistence_flushed` tells the host whether
 an engine-owned normalized WAL was flushed first. The payload remains caller
 owned and versioned because providers and hosts may need different book,
 analytics, sequence, or signal-state encodings.
 
-`AdapterSupervisor` is the additive multi-venue runtime owner. It does not
-change the existing `Engine<A, S>` generic shape or the C/Python/Java binding
+[`AdapterSupervisor`](src/supervision/supervisor.rs#L383) is the additive multi-venue runtime owner. It does not
+change the existing [`Engine<A, S>`](src/engine/engine_core.rs#L47) generic shape or the C/Python/Java binding
 surface. A host registers adapters before connecting them, receives a stable
-`AdapterHandle` for each registration, and uses the handle on each
-`SupervisedAdapterEvent` to route events into the appropriate engine or symbol
-partition. `AdapterSupervisorSnapshot` distinguishes a fully healthy group
+[`AdapterHandle`](src/supervision/supervisor.rs#L22) for each registration, and uses the handle on each
+[`SupervisedAdapterEvent`](src/supervision/supervisor.rs#L258) to route events into the appropriate engine or symbol
+partition. [`AdapterSupervisorSnapshot`](src/supervision/supervisor.rs#L308) distinguishes a fully healthy group
 from a partially available group and from a group below its configured
 minimum. The supervisor records per-adapter poll failures and discards partial
 failed batches so one broken venue cannot silently inject an incomplete batch.
 Restart details are exposed separately through `restart_statuses`, aligned with
-the snapshot's `adapters` vector, so the original `SupervisedAdapterStatus`
+the snapshot's `adapters` vector, so the original [`SupervisedAdapterStatus`](src/supervision/supervisor.rs#L267)
 layout remains source-compatible for existing hosts.
 
 The supervisor deliberately never sleeps. Hosts that want in-process
-reconnection can opt into [`AdapterRestartPolicy`] with
-`AdapterSupervisor::with_restart_policy`. The policy uses a bounded
+reconnection can opt into [`AdapterRestartPolicy`](src/supervision/supervisor.rs#L160) with
+[`AdapterSupervisor::with_restart_policy`](src/supervision/supervisor.rs#L482). The policy uses a bounded
 exponential delay, optional deterministic jitter, and a finite attempt budget;
-`poll_all` checks deadlines against the configured [`RuntimeClock`] and only
+`poll_all` checks deadlines against the configured [`RuntimeClock`](src/engine/clock.rs#L17) and only
 calls `connect` when an attempt is due. The default policy is disabled, so
 existing hosts retain observation-only behavior. A successful reconnect clears
 the episode budget, while an exhausted budget remains visible in
-`AdapterSupervisorSnapshot::restart_exhausted_adapters` for an outer circuit
+[`AdapterSupervisorSnapshot::restart_exhausted_adapters`](src/supervision/supervisor.rs#L326) for an outer circuit
 breaker or operator action. A failed adapter is recorded while other adapters
 continue to be polled, which keeps the failure domain explicit and avoids
 turning a local provider failure into a synchronous cascade.
@@ -546,8 +556,8 @@ turning a local provider failure into a synchronous cascade.
 The restart policy is control-plane state, not an event-loop sleep mechanism.
 The adapter poll path still reuses its scratch buffer, discards partial failed
 batches, and returns immediately when a reconnect deadline has not arrived.
-Use [`ManualRuntimeClock`] in deterministic tests and replay harnesses; the
-default [`SystemRuntimeClock`] supplies production deadlines.
+Use [`ManualRuntimeClock`](src/engine/clock.rs#L60) in deterministic tests and replay harnesses; the
+default [`SystemRuntimeClock`](src/engine/clock.rs#L24) supplies production deadlines.
 
 The optional asynchronous layer is a control-plane adapter, not a replacement
 for the synchronous engine and not a blocking-call adapter. It invokes the
@@ -559,10 +569,10 @@ Language bindings remain synchronous and do not acquire a Tokio dependency.
 
 ## EngineConfig Field Reference
 
-[`EngineConfig`] is the runtime control plane.
+[`EngineConfig`](src/engine/engine_types.rs#L24) is the runtime control plane.
 
 - `instance_id`: logical engine name used in audit/metrics output.
-- `enable_persistence`: enables JSONL persistence through [`RollingStore`](of_persist::RollingStore).
+- `enable_persistence`: enables JSONL persistence through [`RollingStore`](../of_persist/src/storage/rolling.rs#L21).
 - `data_root`: persistence root directory when persistence is enabled.
 - `audit_log_path`: audit log file path used by runtime audit output.
 - `audit_max_bytes`: max bytes before audit rotation.
@@ -570,41 +580,41 @@ Language bindings remain synchronous and do not acquire a Tokio dependency.
 - `audit_redact_tokens`: case-insensitive token list scrubbed from audit text.
 - `data_retention_max_bytes`: persisted-data byte cap; `0` disables the limit.
 - `data_retention_max_age_secs`: persisted-data age cap in seconds; `0` disables the limit.
-- `adapter`: provider configuration forwarded to [`of_adapters`].
-- `signal_threshold`: default threshold used by [`build_default_engine`].
+- `adapter`: provider configuration forwarded to [`of_adapters`](../of_adapters/README.md).
+- `signal_threshold`: default threshold used by [`build_default_engine`](src/engine/engine_core.rs#L2560).
 
 ## Lifecycle Contract
 
 The runtime has a simple state machine:
 
-1. Build an [`Engine`] with [`Engine::new`] or [`build_default_engine`].
-2. Optionally attach persistence with [`Engine::with_persistence`].
-3. Call [`Engine::start`] before subscribe, poll, or external-ingest operations.
+1. Build an [`Engine`](src/engine/engine_core.rs#L47) with [`Engine::new`](src/engine/engine_core.rs#L95) or [`build_default_engine`](src/engine/engine_core.rs#L2560).
+2. Optionally attach persistence with [`Engine::with_persistence`](src/engine/engine_core.rs#L176).
+3. Call [`Engine::start`](src/engine/engine_core.rs#L457) before subscribe, poll, or external-ingest operations.
 4. Wait for the provider snapshot and sequence barrier, then call
-   [`Engine::mark_market_data_ready`].
+   [`Engine::mark_market_data_ready`](src/engine/engine_core.rs#L563).
 5. Use either adapter polling or external ingest.
 6. Read snapshots and health/metrics as needed.
-7. Call [`Engine::stop`] when done.
+7. Call [`Engine::stop`](src/engine/engine_core.rs#L485) when done.
 
 Operational rules:
 
-- [`Engine::start`] validates config and connects the adapter.
-- [`Engine::start`] leaves readiness in `Synchronizing`; connection alone does
+- [`Engine::start`](src/engine/engine_core.rs#L457) validates config and connects the adapter.
+- [`Engine::start`](src/engine/engine_core.rs#L457) leaves readiness in `Synchronizing`; connection alone does
   not authorize signal or execution consumers.
-- [`Engine::subscribe`] and [`Engine::unsubscribe`] require a started engine.
-- [`Engine::poll_once`] is for adapter-driven mode.
-- [`Engine::ingest_trade`] and [`Engine::ingest_book`] are for externally-fed mode.
+- [`Engine::subscribe`](src/engine/engine_core.rs#L614) and [`Engine::unsubscribe`](src/engine/engine_core.rs#L624) require a started engine.
+- [`Engine::poll_once`](src/engine/engine_poll.rs#L95) is for adapter-driven mode.
+- [`Engine::ingest_trade`](src/engine/engine_core.rs#L707) and [`Engine::ingest_book`](src/engine/engine_core.rs#L716) are for externally-fed mode.
 - Snapshot getters return `Option<_>` and remain `None` until enough symbol data has been observed.
-- [`Engine::reset_symbol_session`] clears session analytics for one symbol without dropping the subscription itself.
+- [`Engine::reset_symbol_session`](src/engine/engine_core.rs#L631) clears session analytics for one symbol without dropping the subscription itself.
 
 ## External Ingest Contract
 
 Use external ingest when a separate bridge, broker API, or custom parser already owns transport.
 
-- [`Engine::configure_external_feed`] enables stale/sequence supervision rules.
-- [`Engine::set_external_reconnecting`] lets a bridge tell the runtime it is currently degraded/reconnecting.
-- [`Engine::external_health_tick`] advances stale-feed supervision when no data has arrived recently.
-- [`Engine::ingest_trade`] and [`Engine::ingest_book`] accept caller-supplied [`DataQualityFlags`](of_core::DataQualityFlags) so upstream bridges can forward their own quality judgments.
+- [`Engine::configure_external_feed`](src/engine/engine_core.rs#L658) enables stale/sequence supervision rules.
+- [`Engine::set_external_reconnecting`](src/engine/engine_core.rs#L680) lets a bridge tell the runtime it is currently degraded/reconnecting.
+- [`Engine::external_health_tick`](src/engine/engine_core.rs#L696) advances stale-feed supervision when no data has arrived recently.
+- [`Engine::ingest_trade`](src/engine/engine_core.rs#L707) and [`Engine::ingest_book`](src/engine/engine_core.rs#L716) accept caller-supplied [`DataQualityFlags`](../of_core/src/analytics/quality.rs#L43) so upstream bridges can forward their own quality judgments.
 
 The runtime still applies its own sequence and stale checks on top of caller-supplied flags.
 
@@ -612,12 +622,12 @@ The runtime still applies its own sequence and stale checks on top of caller-sup
 
 All snapshot getters are additive and side-effect free.
 
-- [`Engine::analytics_snapshot`] returns the base analytics payload for one symbol.
-- [`Engine::derived_analytics_snapshot`] returns the additive totals view for one symbol.
-- [`Engine::session_candle_snapshot`] returns one session candle for one symbol.
-- [`Engine::interval_candle_snapshot`] computes one rolling-window candle for one symbol using the provided `window_ns`.
-- [`Engine::book_snapshot`] returns the materialized book when book updates have been seen.
-- [`Engine::signal_snapshot`] returns the latest evaluated signal state for one symbol.
+- [`Engine::analytics_snapshot`](src/engine/engine_core.rs#L768) returns the base analytics payload for one symbol.
+- [`Engine::derived_analytics_snapshot`](src/engine/engine_core.rs#L776) returns the additive totals view for one symbol.
+- [`Engine::session_candle_snapshot`](src/engine/engine_core.rs#L787) returns one session candle for one symbol.
+- [`Engine::interval_candle_snapshot`](src/engine/engine_core.rs#L795) computes one rolling-window candle for one symbol using the provided `window_ns`.
+- [`Engine::book_snapshot`](src/engine/engine_core.rs#L831) returns the materialized book when book updates have been seen.
+- [`Engine::signal_snapshot`](src/engine/engine_core.rs#L1192) returns the latest evaluated signal state for one symbol.
 
 Return behavior:
 
@@ -626,49 +636,49 @@ Return behavior:
 
 ## Health and Metrics Reference
 
-- [`Engine::health_seq`] is the cheap monotonic change counter for external polling loops.
-- [`Engine::health_json`] is the user-facing operational snapshot and includes connectivity, degradation, quality flags, supervision metadata, and tracked symbol counts.
+- [`Engine::health_seq`](src/engine/engine_core.rs#L1508) is the cheap monotonic change counter for external polling loops.
+- [`Engine::health_json`](src/engine/engine_core.rs#L1513) is the user-facing operational snapshot and includes connectivity, degradation, quality flags, supervision metadata, and tracked symbol counts.
 - `health_json()` and `metrics_json()` add the stable `runtime_readiness` field;
   existing fields remain unchanged.
-- [`Engine::metrics_json`] is the counter-oriented metrics payload and includes processed event counts, quality flag detail, subsystem counts, and a low-cardinality `adapters` array with active adapter descriptor/health metadata.
-- [`Engine::runtime_metrics`] returns a typed, copyable metrics snapshot with
+- [`Engine::metrics_json`](src/engine/engine_core.rs#L1334) is the counter-oriented metrics payload and includes processed event counts, quality flag detail, subsystem counts, and a low-cardinality `adapters` array with active adapter descriptor/health metadata.
+- [`Engine::runtime_metrics`](src/engine/engine_core.rs#L1419) returns a typed, copyable metrics snapshot with
   poll/error counters and fixed-bucket nanosecond histograms for adapter polls
   and normalized event processing. The snapshot is intended for control-plane
   sampling; it does not expose symbol, order, provider, or sequence labels.
-- [`Engine::export_metrics`] passes that typed snapshot to any implementation
-  of [`RuntimeMetricsExporter`]. Exporters own formatting and transport, so a
+- [`Engine::export_metrics`](src/engine/engine_core.rs#L1427) passes that typed snapshot to any implementation
+  of [`RuntimeMetricsExporter`](src/observability/metrics.rs#L70). Exporters own formatting and transport, so a
   host can integrate another monitoring system without changing the runtime or
   adding a backend dependency to the hot path.
-- [`Engine::metrics_prometheus`] uses [`PrometheusTextExporter`] to produce
+- [`Engine::metrics_prometheus`](src/engine/engine_core.rs#L1432) uses [`PrometheusTextExporter`](src/observability/metrics.rs#L77) to produce
   scrape-ready Prometheus text. It emits counters and cumulative histograms
   using only fixed metric names and the required numeric `le` bucket label.
-- [`RUNTIME_LATENCY_BUCKETS_NS`] defines the finite histogram bounds. Values
+- [`RUNTIME_LATENCY_BUCKETS_NS`](src/observability/metrics.rs#L14) defines the finite histogram bounds. Values
   above the final bound remain represented by the implicit `+Inf` bucket, so
   recording never grows a map or allocates for a new label/value.
-- [`adapter_inventory_json`] returns known adapter descriptors for the current
+- [`adapter_inventory_json`](src/engine/engine_core.rs#L83) returns known adapter descriptors for the current
   build without requiring an engine, including additive capability flags for
   backpressure, raw capture, fixture replay, stale detection, and latency
   metrics when a provider supports them.
-- [`Engine::adapter_inventory_json`] returns the same descriptor inventory with
+- [`Engine::adapter_inventory_json`](src/engine/engine_core.rs#L1269) returns the same descriptor inventory with
   the configured provider marked active.
-- [`Engine::active_adapter_status_json`] returns the configured adapter
+- [`Engine::active_adapter_status_json`](src/engine/engine_core.rs#L1274) returns the configured adapter
   descriptor, current health, typed operational state, health sequence, and
   circuit-breaker state. Operational fields are `mode`, `connection_state`,
   `endpoint_redacted`, `app_name`, `reconnect_attempt`, subscription inventory,
   queue depth/capacity, drop/gap counters, stale state, raw-capture utilization,
   and optional message/market-data ages.
-- [`signal_descriptor_inventory_json`] and
-  [`Engine::signal_descriptor_inventory_json`] expose built-in signal metadata
+- [`signal_descriptor_inventory_json`](src/engine/engine_core.rs#L88) and
+  [`Engine::signal_descriptor_inventory_json`](src/engine/engine_core.rs#L1279) expose built-in signal metadata
   as read-only JSON for dashboards, config tools, and bindings.
-- [`Engine::signal_explanation_json`] returns the latest per-symbol signal
+- [`Engine::signal_explanation_json`](src/engine/engine_core.rs#L1204) returns the latest per-symbol signal
   explanation JSON when the configured signal module exposes one.
-- [`Engine::signal_metrics_json`] summarizes current signal state counts,
+- [`Engine::signal_metrics_json`](src/engine/engine_core.rs#L1284) summarizes current signal state counts,
   average confidence, quality flags, and explanation coverage.
-- [`Engine::adapter_status`] returns the typed Rust form for hosts that do not
+- [`Engine::adapter_status`](src/engine/engine_core.rs#L1217) returns the typed Rust form for hosts that do not
   need JSON.
-- [`Engine::current_quality_flags_bits`] exposes the current runtime quality bitset directly for low-allocation callers.
-- [`Engine::last_events`] exposes the last processed raw event batch for inspection/testing.
-- [`Engine::with_max_events_per_poll`] optionally enables a per-poll drain limit
+- [`Engine::current_quality_flags_bits`](src/engine/engine_core.rs#L1634) exposes the current runtime quality bitset directly for low-allocation callers.
+- [`Engine::last_events`](src/engine/engine_core.rs#L1584) exposes the last processed raw event batch for inspection/testing.
+- [`Engine::with_max_events_per_poll`](src/engine/engine_core.rs#L424) optionally enables a per-poll drain limit
   for hosts that need explicit backpressure. The same limit can be set for
   default engines with `OF_RUNTIME_MAX_EVENTS_PER_POLL`.
 
@@ -792,27 +802,27 @@ leaving unsupported counters at zero or `null`.
 
 ## Config Loading and Validation Reference
 
-- [`load_engine_config_from_path`] returns only the parsed [`EngineConfig`].
-- [`load_engine_config_report_from_path`] also returns file format, compatibility mode, and optional warning text.
-- [`validate_startup_config`] checks required env vars, retention settings, adapter endpoint rules, and signal/audit sanity before going live.
-- [`ConfigCompatibilityMode::Strict`] means typed TOML/JSON parsing succeeded directly.
-- [`ConfigCompatibilityMode::LegacyFallback`] means an older flat-key config was accepted through the compatibility loader.
-- [`ConfigLoadReport::used_legacy_fallback`] is the simplest check for surfacing upgrade guidance in hosts or CLIs.
+- [`load_engine_config_from_path`](src/config/config.rs#L53) returns only the parsed [`EngineConfig`](src/engine/engine_types.rs#L24).
+- [`load_engine_config_report_from_path`](src/config/config.rs#L58) also returns file format, compatibility mode, and optional warning text.
+- [`validate_startup_config`](src/config/config.rs#L72) checks required env vars, retention settings, adapter endpoint rules, and signal/audit sanity before going live.
+- [`ConfigCompatibilityMode::Strict`](src/config/config.rs#L27) means typed TOML/JSON parsing succeeded directly.
+- [`ConfigCompatibilityMode::LegacyFallback`](src/config/config.rs#L29) means an older flat-key config was accepted through the compatibility loader.
+- [`ConfigLoadReport::used_legacy_fallback`](src/config/config.rs#L47) is the simplest check for surfacing upgrade guidance in hosts or CLIs.
 
 ## Persistence Integration
 
-When persistence is enabled, the runtime writes normalized `book` and `trade` streams through [`RollingStore`](of_persist::RollingStore).
+When persistence is enabled, the runtime writes normalized `book` and `trade` streams through [`RollingStore`](../of_persist/src/storage/rolling.rs#L21).
 
 - Persistence is optional and does not change runtime snapshot semantics.
-- Retention limits are enforced through [`RetentionPolicy`](of_persist::RetentionPolicy).
+- Retention limits are enforced through [`RetentionPolicy`](../of_persist/src/storage/rolling.rs#L12).
 - The runtime persists normalized events, not provider-native wire payloads.
 - Readback and replay are handled by `of_persist` and `examples/replay_cli`.
 
 ### Production normalized WAL
 
-[`Engine::configure_market_data_wal`] is the additive production path. It opens
-and owns a [`SegmentedMarketDataWalConfig`](of_persist::SegmentedMarketDataWalConfig)
-and [`BoundedMarketDataWriterConfig`](of_persist::BoundedMarketDataWriterConfig).
+[`Engine::configure_market_data_wal`](src/engine/engine_core.rs#L226) is the additive production path. It opens
+and owns a [`SegmentedMarketDataWalConfig`](../of_persist/src/market_data/market_data_segmented.rs#L50)
+and [`BoundedMarketDataWriterConfig`](../of_persist/src/market_data/market_data_writer.rs#L99).
 The runtime moves each canonical event and its effective quality bits into a
 bounded queue; the worker performs binary encoding and filesystem writes.
 Existing `with_persistence` JSONL behavior is unchanged.
@@ -860,13 +870,13 @@ gate. Health and metrics JSON include queue depth, record/byte high-water marks,
 event-time lag, rejected/abandoned records, write/sync failures, and last
 written/durable WAL sequence.
 
-[`Engine::replay_normalized_wal_record`] validates and applies one normalized
+[`Engine::replay_normalized_wal_record`](src/engine/engine_core.rs#L1593) validates and applies one normalized
 WAL record without writing it back into the WAL. Persisted quality flags are
 restored, so signal gates match the original live path.
 
 ### Runtime checkpoint barrier
 
-Use [`Engine::save_market_data_checkpoint`] when a host needs a durable restart
+Use [`Engine::save_market_data_checkpoint`](src/engine/engine_core.rs#L322) when a host needs a durable restart
 anchor. The operation is deliberately a control-plane barrier: it can block
 while the engine-owned WAL drains and synchronizes, so it must not run from a
 feed-handler callback or other latency-sensitive event path.
@@ -969,24 +979,24 @@ assert!(health.contains("\"started\":true"));
 
 ## Snapshot Contracts
 
-- [`Engine::book_snapshot`] returns the materialized book state for a symbol when book updates have been observed.
+- [`Engine::book_snapshot`](src/engine/engine_core.rs#L831) returns the materialized book state for a symbol when book updates have been observed.
 - Book snapshots contain `bids` and `asks` arrays, each ordered by `level`.
-- [`Engine::analytics_snapshot`] and [`Engine::signal_snapshot`] retain their current payload semantics.
-- [`Engine::derived_analytics_snapshot`] exposes additive session metrics without changing the original analytics snapshot contract.
-- [`Engine::session_candle_snapshot`] exposes additive candle-style session state with `open`, `high`, `low`,
+- [`Engine::analytics_snapshot`](src/engine/engine_core.rs#L768) and [`Engine::signal_snapshot`](src/engine/engine_core.rs#L1192) retain their current payload semantics.
+- [`Engine::derived_analytics_snapshot`](src/engine/engine_core.rs#L776) exposes additive session metrics without changing the original analytics snapshot contract.
+- [`Engine::session_candle_snapshot`](src/engine/engine_core.rs#L787) exposes additive candle-style session state with `open`, `high`, `low`,
   `close`, `trade_count`, and first/last exchange timestamps.
-- [`Engine::interval_candle_snapshot`] exposes a rolling-window candle view for a caller-supplied `window_ns`
+- [`Engine::interval_candle_snapshot`](src/engine/engine_core.rs#L795) exposes a rolling-window candle view for a caller-supplied `window_ns`
   with `open`, `high`, `low`, `close`, `trade_count`, `total_volume`, `vwap`, and first/last exchange timestamps.
 
 ## Health and Metrics Contracts
 
-- [`Engine::metrics_json`] exposes runtime counters and adapter status.
-- [`Engine::health_json`] exposes connectivity/degradation/reconnect state and active quality flags.
-- [`Engine::health_seq`] increments on meaningful health transitions for cheap external polling.
+- [`Engine::metrics_json`](src/engine/engine_core.rs#L1334) exposes runtime counters and adapter status.
+- [`Engine::health_json`](src/engine/engine_core.rs#L1513) exposes connectivity/degradation/reconnect state and active quality flags.
+- [`Engine::health_seq`](src/engine/engine_core.rs#L1508) increments on meaningful health transitions for cheap external polling.
 - Existing JSON field names remain stable; new observability fields are added additively.
-- [`Engine::health_json`] also includes `quality_flags_detail`, `tracked_symbols`,
+- [`Engine::health_json`](src/engine/engine_core.rs#L1513) also includes `quality_flags_detail`, `tracked_symbols`,
   `processed_events`, and external supervision fields such as `external_last_ingest_ns`.
-- [`Engine::metrics_json`] also includes `health_seq`, per-subsystem symbol counts,
+- [`Engine::metrics_json`](src/engine/engine_core.rs#L1334) also includes `health_seq`, per-subsystem symbol counts,
   `quality_flags_detail`, external sequence-cache counts, aggregate adapter
   health, circuit-breaker state, `max_events_per_poll`, and
   `backpressure_dropped_events` for live diagnostics.
@@ -1033,13 +1043,13 @@ failure cleanup, burst release, and equivalent behavior with retention disabled.
 Backpressure is disabled by default to preserve existing poll behavior. When
 `with_max_events_per_poll(Some(n))` or `OF_RUNTIME_MAX_EVENTS_PER_POLL=n` is
 set, a poll that drains more than `n` adapter events applies the configured
-[`IngressPolicy`]. `LegacyDrop` is the compatibility default: it processes the
+[`IngressPolicy`](src/engine/engine_types.rs#L162). `LegacyDrop` is the compatibility default: it processes the
 first `n` events, drops the remainder from that drain, sets the
 `ADAPTER_DEGRADED` quality flag, and returns a backpressure error. The C ABI
 maps that condition to `OF_ERR_BACKPRESSURE`.
 
 For a live feed where processing a prefix is unsafe, select
-`IngressPolicy::FailClosed`:
+[`IngressPolicy::FailClosed`](src/engine/engine_types.rs#L166):
 
 ```rust
 use of_runtime::{Engine, EngineConfig, IngressPolicy};
@@ -1052,7 +1062,7 @@ let engine = Engine::new(EngineConfig::default(), adapter, signal)
 ```
 
 An over-limit batch is then not partially admitted. The runtime enters
-`RuntimeReadiness::FailedClosed`, rejects later polling and external ingest,
+[`RuntimeReadiness::FailedClosed`](src/engine/engine_types.rs#L132), rejects later polling and external ingest,
 and returns a backpressure error. The adapter or host must perform its own
 snapshot/sequence recovery and start a fresh runtime cycle. This mode is
 explicitly fail-closed because the current adapter contract transfers the
@@ -1074,21 +1084,21 @@ configured cooldown window. Polls attempted during that window return a
 
 ## Config Loading
 
-Use [`load_engine_config_from_path`] to load TOML config files, [`load_engine_config_report_from_path`]
-when you also want compatibility diagnostics, and [`validate_startup_config`] to fail fast on
+Use [`load_engine_config_from_path`](src/config/config.rs#L53) to load TOML config files, [`load_engine_config_report_from_path`](src/config/config.rs#L58)
+when you also want compatibility diagnostics, and [`validate_startup_config`](src/config/config.rs#L72) to fail fast on
 missing credentials or invalid startup settings before going live.
 
 Preferred config files use typed TOML/JSON shapes with nested `adapter` and `adapter.credentials`
 sections. Legacy flat config shapes are still accepted through a compatibility fallback so older
-deployments continue to load without source changes. `ConfigLoadReport` tells you whether strict
+deployments continue to load without source changes. [`ConfigLoadReport`](src/config/config.rs#L34) tells you whether strict
 parsing succeeded or the legacy fallback path was required.
 
 ## Operational Guidance
 
-- Call [`Engine::start`] before subscribe/poll/ingest operations.
+- Call [`Engine::start`](src/engine/engine_core.rs#L457) before subscribe/poll/ingest operations.
 - Use `configure_external_feed` + `external_health_tick` when ingesting from non-adapter bridges.
 - For deterministic simulation, pair `MockAdapter` with replayed events and fixed timestamps.
-- Prefer [`load_engine_config_report_from_path`] in user-facing CLIs or services so you can warn when a config only loaded through compatibility fallback.
+- Prefer [`load_engine_config_report_from_path`](src/config/config.rs#L58) in user-facing CLIs or services so you can warn when a config only loaded through compatibility fallback.
 
 ## Real-World Use Cases
 
@@ -1182,8 +1192,8 @@ A practical runtime-backed strategy flow is:
 6. persist the session so the same sequence can be replayed later
 # Exact wire-profile discovery
 
-`wire_profile_inventory_json()` returns schema-version-1 metadata for all exact
-wire profiles, including feature-disabled entries. `wire_profile_json(id)` returns
+[`wire_profile_inventory_json`](src/observability/wire_discovery.rs#L32)() returns schema-version-1 metadata for all exact
+wire profiles, including feature-disabled entries. [`wire_profile_json`](src/observability/wire_discovery.rs#L57)(id) returns
 the same descriptor under `profile`, or `profile: null` for an unknown exact ID.
 IDs are case-sensitive and are not trimmed. Inventory envelopes contain
 `profiles`, `total_count` and `compiled_count`.
@@ -1199,8 +1209,8 @@ inventory and `ProviderKind` remain unchanged.
 ## Staged configuration hot reload
 
 Rust hosts can reload audit size/file limits/redaction tokens and JSONL byte/age
-retention through `Engine::prepare_config_reload` followed by
-`Engine::apply_config_reload`. Both started and stopped engines support this
+retention through [`Engine::prepare_config_reload`](src/config/config_reload.rs#L227) followed by
+[`Engine::apply_config_reload`](src/config/config_reload.rs#L347). Both started and stopped engines support this
 exclusive control-plane boundary. It preserves books, sequences, analytics,
 signal state and readiness. No automatic watcher or restart is installed.
 
@@ -1218,11 +1228,11 @@ assert_eq!(report.revision(), 1);
 # }
 ```
 
-To reload a file, pass the existing `load_engine_config_report_from_path` result's
+To reload a file, pass the existing [`load_engine_config_report_from_path`](src/config/config.rs#L58) result's
 `config` into preparation and inspect its compatibility mode. Preparation owns
 the candidate, validates it without I/O, and rejects changes to identity, paths,
 persistence enablement, adapter configuration or signal threshold as
-`ConfigReloadError::RestartRequired`. Changed policies need their backend attached.
+[`ConfigReloadError::RestartRequired`](src/config/config_reload.rs#L60). Changed policies need their backend attached.
 Revision-bound plans reject stale, foreign or replaced-backend contexts before
 writing. No-op plans perform no I/O or revision increment, even at revision exhaustion.
 
@@ -1241,7 +1251,7 @@ remain unchanged; this opt-in boundary is exposed to Rust hosts.
 
 Rust hosts can use `prepare_subscription_batch` and `apply_subscription_batch`
 to validate/freeze a bounded ordered set of subscribe/unsubscribe commands before
-submitting any of them. Choose `SubscriptionBatchPolicy::StopOnError` or
+submitting any of them. Choose [`SubscriptionBatchPolicy::StopOnError`](src/engine/subscriptions.rs#L49) or
 `ContinueOnError` explicitly. Each exact venue/symbol pair may occur once, with
 nonblank components of at most 256 UTF-8 bytes and at most 1024 commands. Zero
 depth retains the selected adapter's existing meaning.
@@ -1284,27 +1294,34 @@ remain compatible, sharing the same adapter/audit execution helper.
 
 ## Source organization
 
-`src/lib.rs` preserves the existing module hierarchy and public re-exports.
-Related files are grouped by responsibility:
-
-- `src/config/`: `config`, `config_reload`.
-- `src/engine/`: `clock`, `engine`, `engine_core`, `engine_diagnostics`, `engine_poll`, `engine_types`, `subscriptions`.
-- `src/observability/`: `metrics`, `wire_discovery`.
-- `src/persistence/`: `checkpoint`.
-- `src/supervision/`: `async_supervisor`, `supervisor`.
-- `src/testing/`: `subscription_audit_tests`, `tests`.
-- `src/validation/`: `validation`.
-
-Integration tests are grouped under `tests/config/`, `tests/engine/`,
-`tests/subscriptions/`, and `tests/composition/`. Explicit `[[test]]` entries
-preserve the existing Cargo target names.
+| Area | Source and Tests | Responsibility |
+| --- | --- | --- |
+| Public facade | [`src/lib.rs`](src/lib.rs) | Re-exports the runtime engine, configuration, supervision, metrics, checkpoint, isolation, and recovery APIs; exposes `of_readiness` as `readiness`. |
+| Configuration | [`src/config/config.rs`](src/config/config.rs), [`src/config/config_reload.rs`](src/config/config_reload.rs) | Loads and validates TOML/JSON configuration, reports compatibility fallback, and stages/applies revision-bound live policy reloads. |
+| Engine lifecycle and event path | [`src/engine/engine_core.rs`](src/engine/engine_core.rs), [`src/engine/engine.rs`](src/engine/engine.rs), [`src/engine/engine_poll.rs`](src/engine/engine_poll.rs) | Owns adapter connection, readiness transitions, subscriptions, normalized ingest/polling, persistence coordination, snapshots, signal evaluation, and health. |
+| Engine contracts and diagnostics | [`src/engine/engine_types.rs`](src/engine/engine_types.rs), [`src/engine/engine_diagnostics.rs`](src/engine/engine_diagnostics.rs), [`src/engine/clock.rs`](src/engine/clock.rs) | Defines public engine/config/status contracts, diagnostics, injected clocks, and deterministic fault/hash behavior. |
+| Subscription planning | [`src/engine/subscriptions.rs`](src/engine/subscriptions.rs) | Validates and applies bounded ordered subscription batches with explicit per-command outcomes. |
+| Consumer readiness | [`src/safety/consumer_gate.rs`](src/safety/consumer_gate.rs) | Binds symbols to readiness scopes, admits signal evaluation, and exposes stamped signals for downstream execution. |
+| Isolation topology and processing | [`src/isolation/topology.rs`](src/isolation/topology.rs), [`src/isolation/handles.rs`](src/isolation/handles.rs), [`src/isolation/contracts.rs`](src/isolation/contracts.rs), [`src/isolation/processing.rs`](src/isolation/processing.rs), [`src/isolation/queue.rs`](src/isolation/queue.rs) | Defines source/partition/instrument ownership, bounded budgets, handles, and isolated normalized event processing. |
+| Isolation recovery and state | [`src/isolation/recovery.rs`](src/isolation/recovery.rs), [`src/isolation/native.rs`](src/isolation/native.rs), [`src/isolation/snapshot_reset.rs`](src/isolation/snapshot_reset.rs), [`src/isolation/testing/invariants.rs`](src/isolation/testing/invariants.rs) | Closes scopes and parents, validates native replay coverage, stages checkpoint restores and snapshot resets, and checks isolation invariants. |
+| Provider recovery drivers | [`src/isolation/binance_recovery/mod.rs`](src/isolation/binance_recovery/mod.rs), [`src/isolation/cme_recovery/mod.rs`](src/isolation/cme_recovery/mod.rs), [`src/isolation/nasdaq_recovery/mod.rs`](src/isolation/nasdaq_recovery/mod.rs) | Composes provider metadata, snapshot/replay state, and scoped readiness publication for opt-in venue features. |
+| Runtime checkpoints | [`src/persistence/checkpoint.rs`](src/persistence/checkpoint.rs), [`src/persistence/domain_checkpoint/mod.rs`](src/persistence/domain_checkpoint/mod.rs) | Captures, validates, serializes, prepares, and atomically commits complete native runtime state under explicit WAL boundaries and resource limits. |
+| Persistence tests | [`src/persistence/domain_checkpoint/testing/codec.rs`](src/persistence/domain_checkpoint/testing/codec.rs), [`src/persistence/domain_checkpoint/testing/domain.rs`](src/persistence/domain_checkpoint/testing/domain.rs) | Covers checkpoint wire encoding, bounds, validation, replay, and domain restoration. |
+| Shutdown | [`src/lifecycle/shutdown/contracts.rs`](src/lifecycle/shutdown/contracts.rs), [`src/lifecycle/shutdown/worker.rs`](src/lifecycle/shutdown/worker.rs), [`src/lifecycle/shutdown/mod.rs`](src/lifecycle/shutdown/mod.rs) | Owns bounded-wait shutdown tasks, cancellation, drain/durability phases, and completion/failure reports. |
+| Supervision | [`src/supervision/supervisor.rs`](src/supervision/supervisor.rs), [`src/supervision/async_supervisor.rs`](src/supervision/async_supervisor.rs) | Connects and polls multiple adapters, tracks health and restart budgets, and optionally exposes a bounded Tokio command/event actor. |
+| Observability and discovery | [`src/observability/metrics.rs`](src/observability/metrics.rs), [`src/observability/source_metrics/mod.rs`](src/observability/source_metrics/mod.rs), [`src/observability/wire_discovery.rs`](src/observability/wire_discovery.rs) | Records fixed-memory runtime/source metrics and exports adapter, signal, and exact wire-profile inventories. |
+| Validation and unit tests | [`src/validation/validation.rs`](src/validation/validation.rs), [`src/testing/tests.rs`](src/testing/tests.rs), [`src/testing/subscription_audit_tests.rs`](src/testing/subscription_audit_tests.rs) | Implements startup/fault/state validation and covers core lifecycle, ingest, persistence, and audit behavior. |
+| Configuration, engine, and subscription tests | [`tests/config/config_reload.rs`](tests/config/config_reload.rs), [`tests/engine/poll_buffer.rs`](tests/engine/poll_buffer.rs), [`tests/subscriptions/subscription_batch.rs`](tests/subscriptions/subscription_batch.rs) | Verifies configuration reload outcomes, poll-buffer retention/failure cleanup, and bounded subscription-plan behavior. |
+| Adapter composition tests | [`tests/composition/sdk_composition.rs`](tests/composition/sdk_composition.rs), [`tests/composition/nasdaq_composition.rs`](tests/composition/nasdaq_composition.rs) | Exercises public adapter/runtime composition, including Nasdaq canonical event flow. |
+| Isolation and recovery tests | [`tests/isolation/runtime_isolation.rs`](tests/isolation/runtime_isolation.rs), [`tests/isolation/snapshot_reset.rs`](tests/isolation/snapshot_reset.rs), [`tests/recovery/binance_recovery.rs`](tests/recovery/binance_recovery.rs), [`tests/recovery/cme_recovery.rs`](tests/recovery/cme_recovery.rs), [`tests/recovery/nasdaq_recovery.rs`](tests/recovery/nasdaq_recovery.rs) | Checks per-scope bounds, parent closure, snapshot reset, provider recovery, and readiness publication. |
+| Checkpoint, shutdown, and observability tests | [`tests/persistence/runtime_checkpoint.rs`](tests/persistence/runtime_checkpoint.rs), [`tests/lifecycle/shutdown_owned.rs`](tests/lifecycle/shutdown_owned.rs), [`tests/lifecycle/shutdown_owned/concurrency.rs`](tests/lifecycle/shutdown_owned/concurrency.rs), [`tests/lifecycle/shutdown_owned/durability.rs`](tests/lifecycle/shutdown_owned/durability.rs), [`tests/observability/source_metrics.rs`](tests/observability/source_metrics.rs), [`tests/safety/consumer_gate.rs`](tests/safety/consumer_gate.rs) | Verifies native checkpoint restore, bounded shutdown and durability reporting, runtime/source telemetry, and final consumer admission. Explicit Cargo test targets preserve their established names. |
 
 ## Nasdaq canonical adapter composition
 
 The additive `nasdaq-itch` feature forwards `of_adapters/nasdaq_itch`.
 Construct `ItchMarketDataAdapter` with explicit canonical mappings, integer
 scales, a source-midnight epoch anchor, and a trade-classification policy, then
-pass it to the existing generic `Engine::new`. The provider factory and default
+pass it to the existing generic [`Engine::new`](src/engine/engine_core.rs#L95). The provider factory and default
 feature set remain unchanged. Native composition tests verify quotes, classified
 trade volume/delta, and signal state through the unchanged engine contract.
 See the [`nasdaq_recovery` implementation](src/isolation/nasdaq_recovery/mod.rs)

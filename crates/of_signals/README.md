@@ -1,140 +1,148 @@
-# of_signals
+# `of_signals`
+
+[![Crates.io](https://img.shields.io/crates/v/of_signals.svg)](https://crates.io/crates/of_signals)
+[![Docs.rs](https://docs.rs/of_signals/badge.svg)](https://docs.rs/of_signals)
+[![CI](https://github.com/gregorian-09/orderflow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gregorian-09/orderflow/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-MIT-green.svg)](https://opensource.org/license/mit)
 
 `of_signals` contains strategy modules that transform analytics snapshots into stable directional state.
 It is intentionally separated from ingestion/runtime plumbing so strategy logic remains easy to test and evolve.
 
 ## Core API
 
-- Trait: [`SignalModule`]
-- Contextual trait: [`ContextualSignalModule`]
-- Gate result: [`SignalGateDecision`]
-- Descriptor inventory: [`built_in_signal_descriptors`] and [`describe_signal`]
-- Registry/config: [`SignalRegistry`], [`SignalConfig`], and
-  [`built_in_signal_descriptors_json`]
-- Validation: [`SignalValidationHarness`], [`SignalValidationConfig`], and
-  [`validate_signal_replay`]
-- Lifecycle helper: [`SignalLifecycle`]
-- Stabilizer: [`SignalStabilizer`]
-- Explainability: [`ExplainableSignalModule`], [`SignalExplanation`], and
-  [`SignalReasonCode`]
-- Calibration/outcomes: [`SignalOutcomeTracker`], [`SignalCalibrationReport`],
-  and [`SignalConfidenceCalibrator`]
-- Ensemble framework: [`SignalEnsemblePolicy`], [`SignalEnsembleVote`], and
-  [`evaluate_signal_ensemble`]
-- Persistence/shadow: [`SignalCheckpoint`], [`SignalRunMode`],
-  [`SignalShadowRecorder`], and [`SignalShadowComparisonReport`]
-- Feature/model support: [`FeatureSchema`], [`FeatureVectorView`],
-  [`SignalModelMetadata`], and [`ModelBackedSignal`]
-- Legacy adapter: [`LegacySignalAdapter`]
+- Trait: [`SignalModule`](src/contracts/foundation.rs#L24)
+- Contextual trait: [`ContextualSignalModule`](src/contracts/foundation.rs#L139)
+- Gate result: [`SignalGateDecision`](src/contracts/foundation.rs#L16)
+- Descriptor inventory: [`built_in_signal_descriptors`](src/models/builtin.rs#L1007) and [`describe_signal`](src/models/builtin.rs#L1017)
+- Registry/config: [`SignalRegistry`](src/models/registry.rs#L388), [`SignalConfig`](src/models/registry.rs#L214), and
+  [`built_in_signal_descriptors_json`](src/models/builtin.rs#L1024)
+- Validation: [`SignalValidationHarness`](src/evaluation/validation.rs#L409), [`SignalValidationConfig`](src/evaluation/validation.rs#L84), and
+  [`validate_signal_replay`](src/evaluation/validation.rs#L460)
+- Lifecycle helper: [`SignalLifecycle`](src/contracts/foundation.rs#L392)
+- Stabilizer: [`SignalStabilizer`](src/evaluation/stabilizer.rs#L15)
+- Explainability: [`ExplainableSignalModule`](src/evaluation/explanation.rs#L405), [`SignalExplanation`](src/evaluation/explanation.rs#L281), and
+  [`SignalReasonCode`](src/evaluation/explanation.rs#L68)
+- Calibration/outcomes: [`SignalOutcomeTracker`](src/evaluation/calibration.rs#L421), [`SignalCalibrationReport`](src/evaluation/calibration.rs#L267),
+  and [`SignalConfidenceCalibrator`](src/evaluation/calibration.rs#L61)
+- Ensemble framework: [`SignalEnsemblePolicy`](src/models/ensemble.rs#L62), [`SignalEnsembleVote`](src/models/ensemble.rs#L131), and
+  [`evaluate_signal_ensemble`](src/models/ensemble.rs#L313)
+- Persistence/shadow: [`SignalCheckpoint`](src/persistence/checkpoint.rs#L25), [`SignalRunMode`](src/evaluation/shadow.rs#L18),
+  [`SignalShadowRecorder`](src/evaluation/shadow.rs#L290), and [`SignalShadowComparisonReport`](src/evaluation/shadow.rs#L199)
+- Feature/model support: [`FeatureSchema`](src/contracts/features.rs#L182), [`FeatureVectorView`](src/contracts/features.rs#L236),
+  [`SignalModelMetadata`](src/models/models.rs#L49), and [`ModelBackedSignal`](src/models/models.rs#L199)
+- Legacy adapter: [`LegacySignalAdapter`](src/contracts/foundation.rs#L164)
 - Built-in modules:
-  - [`DeltaMomentumSignal`]
-  - [`VolumeImbalanceSignal`]
-  - [`CumulativeDeltaSignal`]
-  - [`AbsorptionSignal`]
-  - [`ExhaustionSignal`]
-  - [`SweepDetectionSignal`]
-  - [`CompositeSignal`]
+  - [`DeltaMomentumSignal`](src/models/builtin.rs#L19)
+  - [`VolumeImbalanceSignal`](src/models/builtin.rs#L106)
+  - [`CumulativeDeltaSignal`](src/models/builtin.rs#L206)
+  - [`AbsorptionSignal`](src/models/builtin.rs#L296)
+  - [`ExhaustionSignal`](src/models/builtin.rs#L403)
+  - [`SweepDetectionSignal`](src/models/builtin.rs#L502)
+  - [`CompositeSignal`](src/models/builtin.rs#L610)
 
-## New In 0.5.0
+## What's New in the 0.6.0 Candidate
 
-`0.5.0` keeps the [`SignalModule`] trait and built-in constructors stable while
-adding opt-in descriptors, registries, contextual inputs, lifecycle control,
-stabilization, explanations, replay validation, calibration, ensembles,
-checkpoint/shadow support, and model metadata.
+Built-in threshold signals now support native checkpoints. The additive
+checkpoint implementation captures exact constructor parameters and signal
+state, validates the payload before restore, and builds an independent model
+before replacing live state. This covers the six threshold signals; custom
+signals and `CompositeSignal` retain their own state contracts. See
+[Restoring native threshold signals](#restoring-native-threshold-signals).
 
 What changes for signal authors:
 
 - signal modules still consume analytics and quality state; they do not submit
   orders directly;
 - execution is an application-level decision made after signal and risk gating;
-- the strategy handbook now documents complete signal-to-execution examples in
-  Rust, Python, Java, and C-oriented flows;
+- the [signal guide](../../docs_v1/guides/evaluate-a-signal.md) explains signal evaluation, and the [language integration guide](../../docs_v1/guides/integrate-with-c-python-or-java.md) covers C, Python, and Java hosts;
 - replay parity remains the recommended validation path before a signal is
   allowed to drive an execution adapter;
 - custom signal modules remain source-compatible with the existing trait.
 
 Version policy:
 
-- `of_signals` publishes as `0.5.0`;
-- `of_execution_core` and `of_execution` publish as `0.2.0`, while algorithms
-  begin at `0.1.0` and adapter companions remain on independent `0.1.x` lines;
-  none of these changes alter this signal trait.
+- `of_signals` is part of the coordinated `0.6.0` candidate;
+- execution crates retain independent package versions because they evolve on
+  separate compatibility lines.
 
-## Additional 0.5.0 Metadata, Lifecycle, And Context APIs
+See the [release notes](../../RELEASE_NOTES.md) for the candidate package
+matrix and status.
 
-The crate now exposes production-oriented signal metadata, lifecycle helpers,
-and contextual signal evaluation without changing the existing [`SignalModule`]
-contract.
+## Metadata, Lifecycle, And Context APIs
+
+These additive APIs were introduced in 0.5.0. They expose production-oriented
+signal metadata, lifecycle helpers, and contextual signal evaluation without
+changing the existing [`SignalModule`](src/contracts/foundation.rs#L24) contract.
 
 New additive APIs:
 
-- [`SignalDescriptor`] describes a signal id, version, input requirements,
+- [`SignalDescriptor`](src/models/registry.rs#L125) describes a signal id, version, input requirements,
   warmup policy, parameters, output semantics, determinism, and checkpoint
   support.
-- [`SignalInputMask`] declares whether a signal needs analytics, data quality,
+- [`SignalInputMask`](src/contracts/foundation.rs#L240) declares whether a signal needs analytics, data quality,
   book state, advanced analytics, market-regime, position, or risk context.
-- [`SignalWarmupRequirement`] and [`SignalWarmupProgress`] define when a signal
+- [`SignalWarmupRequirement`](src/contracts/foundation.rs#L361) and [`SignalWarmupProgress`](src/contracts/foundation.rs#L329) define when a signal
   has enough observed data to become active.
-- [`SignalLifecycle`] tracks warmup progress and explicit lifecycle states such
-  as `WarmingUp`, `Active`, `Degraded`, `Blocked`, `CoolingDown`, and
-  `Disabled`.
-- [`SignalOutputSemantics`] lets dashboards and strategy hosts distinguish
+- [`SignalLifecycle`](src/contracts/foundation.rs#L392) tracks warmup progress and explicit lifecycle states such
+  as [`SignalLifecycleState::WarmingUp`](src/contracts/foundation.rs#L313), [`SignalLifecycleState::Active`](src/contracts/foundation.rs#L315), [`SignalLifecycleState::Degraded`](src/contracts/foundation.rs#L317), [`SignalLifecycleState::Blocked`](src/contracts/foundation.rs#L319), [`SignalLifecycleState::CoolingDown`](src/contracts/foundation.rs#L321), and
+  [`SignalLifecycleState::Disabled`](src/contracts/foundation.rs#L323).
+- [`SignalOutputSemantics`](src/models/registry.rs#L17) lets dashboards and strategy hosts distinguish
   directional, composite, informational, and veto-style outputs.
-- [`SignalParameterDescriptor`] and [`SignalParameterValue`] document built-in
+- [`SignalParameterDescriptor`](src/models/registry.rs#L59) and [`SignalParameterValue`](src/models/registry.rs#L31) document built-in
   signal constructor parameters.
-- [`built_in_signal_descriptors()`] returns metadata for every built-in signal.
-- [`describe_signal`] looks up one built-in descriptor by stable signal id.
-- [`SignalContext`] carries analytics, quality flags, optional symbol/book
+- [`built_in_signal_descriptors()`](src/models/builtin.rs#L1007) returns metadata for every built-in signal.
+- [`describe_signal`](src/models/builtin.rs#L1017) looks up one built-in descriptor by stable signal id.
+- [`SignalContext`](src/contracts/foundation.rs#L65) carries analytics, quality flags, optional symbol/book
   references, timestamps, lifecycle state, and host extension tags.
-- [`ContextualSignalModule`] is a richer additive trait for hosts that evaluate
+- [`ContextualSignalModule`](src/contracts/foundation.rs#L139) is a richer additive trait for hosts that evaluate
   signals with more than an analytics snapshot.
-- [`LegacySignalAdapter`] lets existing [`SignalModule`] implementations run in
+- [`LegacySignalAdapter`](src/contracts/foundation.rs#L164) lets existing [`SignalModule`](src/contracts/foundation.rs#L24) implementations run in
   contextual hosts without being rewritten.
-- [`SignalStabilizer`] applies opt-in hysteresis, debounce, and cooldown
+- [`SignalStabilizer`](src/evaluation/stabilizer.rs#L15) applies opt-in hysteresis, debounce, and cooldown
   policies to reduce signal flapping without changing built-in signal behavior.
-- [`ExplainableSignalModule`] exposes opt-in structured explanations for
-  built-in signals without requiring existing [`SignalModule`] implementations
-  to do anything. [`SignalModule::latest_explanation`] returns `None` by
+- [`ExplainableSignalModule`](src/evaluation/explanation.rs#L405) exposes opt-in structured explanations for
+  built-in signals without requiring existing [`SignalModule`](src/contracts/foundation.rs#L24) implementations
+  to do anything. [`SignalModule::latest_explanation`](src/contracts/foundation.rs#L36) returns `None` by
   default, and built-ins that support explanations override it.
-- [`SignalExplanation::to_json`] exports compact dependency-free JSON for
+- [`SignalExplanation::to_json`](src/evaluation/explanation.rs#L360) exports compact dependency-free JSON for
   bindings, dashboards, replay audit, and diagnostics.
-- [`SignalReasonCode`] adds stable machine-readable rationale codes beside the
+- [`SignalReasonCode`](src/evaluation/explanation.rs#L68) adds stable machine-readable rationale codes beside the
   existing human-readable snapshot reason strings.
-- [`SignalExplanationMode`] lets hosts emit explanations for every evaluation
+- [`SignalExplanationMode`](src/evaluation/explanation.rs#L370) lets hosts emit explanations for every evaluation
   or only when signal state transitions occur.
-- [`SignalRegistry`] supports config-time discovery, validation, construction,
+- [`SignalRegistry`](src/models/registry.rs#L388) supports config-time discovery, validation, construction,
   input filtering, and descriptor JSON export for bindings/dashboards.
-- [`SignalValidationHarness`] supports replay-based signal validation with
+- [`SignalValidationHarness`](src/evaluation/validation.rs#L409) supports replay-based signal validation with
   event-horizon markout labels, monotonic timestamp warnings, confidence
   filters, retained samples, and compact JSON summaries.
-- [`SignalOutcomeTracker`] records realized signal outcomes for calibration
+- [`SignalOutcomeTracker`](src/evaluation/calibration.rs#L421) records realized signal outcomes for calibration
   review, per-regime summaries, and baseline/current drift checks.
-- [`SignalCalibrationReport`] calculates confidence-bin accuracy and expected
+- [`SignalCalibrationReport`](src/evaluation/calibration.rs#L267) calculates confidence-bin accuracy and expected
   calibration error without adding serialization or ML dependencies.
-- [`SignalConfidenceCalibrator`] and [`SignalCalibrationCurve`] let hosts map
+- [`SignalConfidenceCalibrator`](src/evaluation/calibration.rs#L61) and [`SignalCalibrationCurve`](src/evaluation/calibration.rs#L98) let hosts map
   raw heuristic confidence into calibrated basis-point confidence before
   reporting or gating.
-- [`SignalEnsemblePolicy`] evaluates reusable weighted, quorum, majority, and
+- [`SignalEnsemblePolicy`](src/models/ensemble.rs#L62) evaluates reusable weighted, quorum, majority, and
   veto-aware ensemble decisions over child snapshots without changing
-  [`CompositeSignal`].
-- [`SignalEnsembleMetrics`] exposes vote counts, weighted scores, veto counts,
+  [`CompositeSignal`](src/models/builtin.rs#L610).
+- [`SignalEnsembleMetrics`](src/models/ensemble.rs#L218) exposes vote counts, weighted scores, veto counts,
   and aggregate quality flags for dashboards, replay review, and monitoring.
-- [`SignalEnsembleExplanation`] aggregates child explanations into one
+- [`SignalEnsembleExplanation`](src/models/ensemble.rs#L262) aggregates child explanations into one
   top-level ensemble explanation for audit and UI paths.
-- [`SignalCheckpoint`] and [`validate_signal_checkpoint_restore`] provide
+- [`SignalCheckpoint`](src/persistence/checkpoint.rs#L25) and [`validate_signal_checkpoint_restore`](src/persistence/checkpoint.rs#L325) provide
   versioned restore validation metadata without requiring a serialization
   dependency in the signal core.
-- [`SignalRunMode`] and [`SignalRunModeDecision`] define active, shadow,
+- [`SignalRunMode`](src/evaluation/shadow.rs#L18) and [`SignalRunModeDecision`](src/evaluation/shadow.rs#L33) define active, shadow,
   record-only, and disabled behavior for production hosts.
-- [`SignalShadowRecorder`] and [`SignalShadowComparisonReport`] compare
+- [`SignalShadowRecorder`](src/evaluation/shadow.rs#L290) and [`SignalShadowComparisonReport`](src/evaluation/shadow.rs#L199) compare
   production and candidate signal output for shadow deployments and A/B-style
   replay review.
-- [`FeatureSchema`] and [`FeatureVectorView`] define a standard borrowed
+- [`FeatureSchema`](src/contracts/features.rs#L182) and [`FeatureVectorView`](src/contracts/features.rs#L236) define a standard borrowed
   feature-vector contract for advanced analytics and optional model-backed
   signals.
-- [`validate_feature_vector`] validates vector length, missing values, value
+- [`validate_feature_vector`](src/contracts/features.rs#L349) validates vector length, missing values, value
   ranges, freshness, and aggregate feature quality flags.
-- [`SignalModelMetadata`] and [`ModelBackedSignal`] let optional model-backed
+- [`SignalModelMetadata`](src/models/models.rs#L49) and [`ModelBackedSignal`](src/models/models.rs#L199) let optional model-backed
   signal crates describe models and implement inference without adding heavy ML
   dependencies to `of_signals`.
 
@@ -142,9 +150,9 @@ This is intentionally metadata-first. Built-in signal behavior is unchanged:
 existing users still call `on_analytics`, `quality_gate`, and `snapshot` exactly
 as before.
 
-Custom signal authors can construct descriptors with [`SignalDescriptor::new`]
-and parameter metadata with [`SignalParameterDescriptor::new`] or
-[`SignalParameterDescriptor::integer`]. Those constructors keep the public
+Custom signal authors can construct descriptors with [`SignalDescriptor::new`](src/models/models.rs#L215)
+and parameter metadata with [`SignalParameterDescriptor::new`](src/models/registry.rs#L76) or
+[`SignalParameterDescriptor::integer`](src/models/registry.rs#L95). Those constructors keep the public
 structs future-compatible while still allowing downstream crates to describe
 their own modules.
 
@@ -152,159 +160,159 @@ their own modules.
 
 Public types:
 
-- [`SignalGateDecision`]
-- [`SignalModule`]
-- [`SignalContext`]
-- [`ContextualSignalModule`]
-- [`LegacySignalAdapter`]
-- [`SignalInputMask`]
-- [`SignalLifecycleState`]
-- [`SignalWarmupProgress`]
-- [`SignalWarmupRequirement`]
-- [`SignalLifecycle`]
-- [`SignalOutputSemantics`]
-- [`HysteresisPolicy`]
-- [`DebouncePolicy`]
-- [`CooldownPolicy`]
-- [`SignalTransitionKind`]
-- [`SignalSuppressionReason`]
-- [`StabilizedSignal`]
-- [`SignalStabilizer`]
-- [`SignalReasonCode`]
-- [`SignalInputValue`]
-- [`SignalThreshold`]
-- [`SignalConfidenceComponent`]
-- [`SignalExplanation`]
-- [`SignalExplanationMode`]
-- [`ExplainableSignalModule`]
-- [`SignalParameterKind`]
-- [`SignalParameterValue`]
-- [`SignalParameterDescriptor`]
-- [`SignalDescriptor`]
-- [`SignalConfigValue`]
-- [`SignalConfigParameter`]
-- [`SignalConfig`]
-- [`SignalRegistryError`]
-- [`SignalRegistryResult`]
-- [`SignalFactory`]
-- [`SignalRegistration`]
-- [`SignalRegistry`]
-- [`SignalMarkoutDirection`]
-- [`SignalReplayEvent`]
-- [`SignalValidationConfig`]
-- [`SignalValidationWarning`]
-- [`SignalValidationSample`]
-- [`SignalValidationReport`]
-- [`SignalValidationHarness`]
-- [`SignalCalibrationConfig`]
-- [`SignalConfidenceCalibrator`]
-- [`IdentitySignalCalibrator`]
-- [`SignalCalibrationPoint`]
-- [`SignalCalibrationCurve`]
-- [`SignalOutcomeRecord`]
-- [`SignalCalibrationBin`]
-- [`SignalRegimeSummary`]
-- [`SignalCalibrationReport`]
-- [`SignalCalibrationBinDrift`]
-- [`SignalCalibrationDriftReport`]
-- [`SignalOutcomeTracker`]
-- [`SignalEnsembleDecisionRule`]
-- [`SignalEnsembleConflictPolicy`]
-- [`SignalEnsembleVetoPolicy`]
-- [`SignalEnsemblePolicy`]
-- [`SignalEnsembleVote`]
-- [`SignalEnsembleConflict`]
-- [`SignalEnsembleMetrics`]
-- [`SignalEnsembleDecision`]
-- [`SignalEnsembleExplanation`]
-- [`SignalCheckpoint`]
-- [`SignalCheckpointRestorePolicy`]
-- [`SignalCheckpointValidationIssue`]
-- [`SignalCheckpointValidationReport`]
-- [`SignalCheckpointRestoreError`]
-- [`CheckpointableSignal`]
-- [`SignalRunMode`]
-- [`SignalRunModeDecision`]
-- [`SignalShadowSample`]
-- [`SignalShadowComparisonConfig`]
-- [`SignalShadowComparisonReport`]
-- [`SignalShadowRecorder`]
-- [`FeatureQualityFlags`]
-- [`FeatureValueKind`]
-- [`FeatureMissingPolicy`]
-- [`FeatureDescriptor`]
-- [`FeatureSchema`]
-- [`FeatureVectorView`]
-- [`FeatureVectorValidationIssue`]
-- [`FeatureVectorValidationReport`]
-- [`SignalModelKind`]
-- [`SignalModelOutputKind`]
-- [`SignalModelMetadata`]
-- [`SignalModelInputBinding`]
-- [`SignalModelOutput`]
-- [`ModelBackedSignal`]
-- [`DeltaMomentumSignal`]
-- [`VolumeImbalanceSignal`]
-- [`CumulativeDeltaSignal`]
-- [`AbsorptionSignal`]
-- [`ExhaustionSignal`]
-- [`SweepDetectionSignal`]
-- [`CompositeSignal`]
+- [`SignalGateDecision`](src/contracts/foundation.rs#L16)
+- [`SignalModule`](src/contracts/foundation.rs#L24)
+- [`SignalContext`](src/contracts/foundation.rs#L65)
+- [`ContextualSignalModule`](src/contracts/foundation.rs#L139)
+- [`LegacySignalAdapter`](src/contracts/foundation.rs#L164)
+- [`SignalInputMask`](src/contracts/foundation.rs#L240)
+- [`SignalLifecycleState`](src/contracts/foundation.rs#L309)
+- [`SignalWarmupProgress`](src/contracts/foundation.rs#L329)
+- [`SignalWarmupRequirement`](src/contracts/foundation.rs#L361)
+- [`SignalLifecycle`](src/contracts/foundation.rs#L392)
+- [`SignalOutputSemantics`](src/models/registry.rs#L17)
+- [`HysteresisPolicy`](src/contracts/foundation.rs#L510)
+- [`DebouncePolicy`](src/contracts/foundation.rs#L566)
+- [`CooldownPolicy`](src/contracts/foundation.rs#L602)
+- [`SignalTransitionKind`](src/evaluation/explanation.rs#L17)
+- [`SignalSuppressionReason`](src/evaluation/explanation.rs#L33)
+- [`StabilizedSignal`](src/evaluation/explanation.rs#L47)
+- [`SignalStabilizer`](src/evaluation/stabilizer.rs#L15)
+- [`SignalReasonCode`](src/evaluation/explanation.rs#L68)
+- [`SignalInputValue`](src/evaluation/explanation.rs#L186)
+- [`SignalThreshold`](src/evaluation/explanation.rs#L223)
+- [`SignalConfidenceComponent`](src/evaluation/explanation.rs#L260)
+- [`SignalExplanation`](src/evaluation/explanation.rs#L281)
+- [`SignalExplanationMode`](src/evaluation/explanation.rs#L370)
+- [`ExplainableSignalModule`](src/evaluation/explanation.rs#L405)
+- [`SignalParameterKind`](src/models/registry.rs#L45)
+- [`SignalParameterValue`](src/models/registry.rs#L31)
+- [`SignalParameterDescriptor`](src/models/registry.rs#L59)
+- [`SignalDescriptor`](src/models/registry.rs#L125)
+- [`SignalConfigValue`](src/models/registry.rs#L151)
+- [`SignalConfigParameter`](src/models/registry.rs#L177)
+- [`SignalConfig`](src/models/registry.rs#L214)
+- [`SignalRegistryError`](src/models/registry.rs#L247)
+- [`SignalRegistryResult`](src/models/registry.rs#L354)
+- [`SignalFactory`](src/models/registry.rs#L357)
+- [`SignalRegistration`](src/models/registry.rs#L362)
+- [`SignalRegistry`](src/models/registry.rs#L388)
+- [`SignalMarkoutDirection`](src/evaluation/validation.rs#L18)
+- [`SignalReplayEvent`](src/evaluation/validation.rs#L53)
+- [`SignalValidationConfig`](src/evaluation/validation.rs#L84)
+- [`SignalValidationWarning`](src/evaluation/validation.rs#L150)
+- [`SignalValidationSample`](src/evaluation/validation.rs#L176)
+- [`SignalValidationReport`](src/evaluation/validation.rs#L200)
+- [`SignalValidationHarness`](src/evaluation/validation.rs#L409)
+- [`SignalCalibrationConfig`](src/evaluation/calibration.rs#L18)
+- [`SignalConfidenceCalibrator`](src/evaluation/calibration.rs#L61)
+- [`IdentitySignalCalibrator`](src/evaluation/calibration.rs#L68)
+- [`SignalCalibrationPoint`](src/evaluation/calibration.rs#L79)
+- [`SignalCalibrationCurve`](src/evaluation/calibration.rs#L98)
+- [`SignalOutcomeRecord`](src/evaluation/calibration.rs#L157)
+- [`SignalCalibrationBin`](src/evaluation/calibration.rs#L231)
+- [`SignalRegimeSummary`](src/evaluation/calibration.rs#L251)
+- [`SignalCalibrationReport`](src/evaluation/calibration.rs#L267)
+- [`SignalCalibrationBinDrift`](src/evaluation/calibration.rs#L341)
+- [`SignalCalibrationDriftReport`](src/evaluation/calibration.rs#L361)
+- [`SignalOutcomeTracker`](src/evaluation/calibration.rs#L421)
+- [`SignalEnsembleDecisionRule`](src/models/ensemble.rs#L17)
+- [`SignalEnsembleConflictPolicy`](src/models/ensemble.rs#L36)
+- [`SignalEnsembleVetoPolicy`](src/models/ensemble.rs#L49)
+- [`SignalEnsemblePolicy`](src/models/ensemble.rs#L62)
+- [`SignalEnsembleVote`](src/models/ensemble.rs#L131)
+- [`SignalEnsembleConflict`](src/models/ensemble.rs#L205)
+- [`SignalEnsembleMetrics`](src/models/ensemble.rs#L218)
+- [`SignalEnsembleDecision`](src/models/ensemble.rs#L248)
+- [`SignalEnsembleExplanation`](src/models/ensemble.rs#L262)
+- [`SignalCheckpoint`](src/persistence/checkpoint.rs#L25)
+- [`SignalCheckpointRestorePolicy`](src/persistence/checkpoint.rs#L142)
+- [`SignalCheckpointValidationIssue`](src/persistence/checkpoint.rs#L228)
+- [`SignalCheckpointValidationReport`](src/persistence/checkpoint.rs#L285)
+- [`SignalCheckpointRestoreError`](src/persistence/checkpoint.rs#L302)
+- [`CheckpointableSignal`](src/persistence/checkpoint.rs#L313)
+- [`SignalRunMode`](src/evaluation/shadow.rs#L18)
+- [`SignalRunModeDecision`](src/evaluation/shadow.rs#L33)
+- [`SignalShadowSample`](src/evaluation/shadow.rs#L85)
+- [`SignalShadowComparisonConfig`](src/evaluation/shadow.rs#L170)
+- [`SignalShadowComparisonReport`](src/evaluation/shadow.rs#L199)
+- [`SignalShadowRecorder`](src/evaluation/shadow.rs#L290)
+- [`FeatureQualityFlags`](src/contracts/features.rs#L16)
+- [`FeatureValueKind`](src/contracts/features.rs#L79)
+- [`FeatureMissingPolicy`](src/contracts/features.rs#L98)
+- [`FeatureDescriptor`](src/contracts/features.rs#L113)
+- [`FeatureSchema`](src/contracts/features.rs#L182)
+- [`FeatureVectorView`](src/contracts/features.rs#L236)
+- [`FeatureVectorValidationIssue`](src/contracts/features.rs#L286)
+- [`FeatureVectorValidationReport`](src/contracts/features.rs#L332)
+- [`SignalModelKind`](src/models/models.rs#L17)
+- [`SignalModelOutputKind`](src/models/models.rs#L36)
+- [`SignalModelMetadata`](src/models/models.rs#L49)
+- [`SignalModelInputBinding`](src/models/models.rs#L132)
+- [`SignalModelOutput`](src/models/models.rs#L159)
+- [`ModelBackedSignal`](src/models/models.rs#L199)
+- [`DeltaMomentumSignal`](src/models/builtin.rs#L19)
+- [`VolumeImbalanceSignal`](src/models/builtin.rs#L106)
+- [`CumulativeDeltaSignal`](src/models/builtin.rs#L206)
+- [`AbsorptionSignal`](src/models/builtin.rs#L296)
+- [`ExhaustionSignal`](src/models/builtin.rs#L403)
+- [`SweepDetectionSignal`](src/models/builtin.rs#L502)
+- [`CompositeSignal`](src/models/builtin.rs#L610)
 
 Public descriptor constants and functions:
 
-- [`DELTA_MOMENTUM_DESCRIPTOR`]
-- [`VOLUME_IMBALANCE_DESCRIPTOR`]
-- [`CUMULATIVE_DELTA_DESCRIPTOR`]
-- [`ABSORPTION_DESCRIPTOR`]
-- [`EXHAUSTION_DESCRIPTOR`]
-- [`SWEEP_DETECTION_DESCRIPTOR`]
-- [`COMPOSITE_DESCRIPTOR`]
-- [`built_in_signal_descriptors`]
-- [`built_in_signal_registrations`]
-- [`built_in_signal_descriptors_json`]
-- [`describe_signal`]
-- [`validate_signal_replay`]
-- [`validate_signal_replay_events`]
-- [`evaluate_signal_ensemble`]
-- [`evaluate_signal_ensemble_explanations`]
-- [`validate_signal_checkpoint_restore`]
-- [`validate_feature_vector`]
+- [`DELTA_MOMENTUM_DESCRIPTOR`](src/models/builtin.rs#L877)
+- [`VOLUME_IMBALANCE_DESCRIPTOR`](src/models/builtin.rs#L891)
+- [`CUMULATIVE_DELTA_DESCRIPTOR`](src/models/builtin.rs#L905)
+- [`ABSORPTION_DESCRIPTOR`](src/models/builtin.rs#L919)
+- [`EXHAUSTION_DESCRIPTOR`](src/models/builtin.rs#L933)
+- [`SWEEP_DETECTION_DESCRIPTOR`](src/models/builtin.rs#L947)
+- [`COMPOSITE_DESCRIPTOR`](src/models/builtin.rs#L961)
+- [`built_in_signal_descriptors`](src/models/builtin.rs#L1007)
+- [`built_in_signal_registrations`](src/models/builtin.rs#L1012)
+- [`built_in_signal_descriptors_json`](src/models/builtin.rs#L1024)
+- [`describe_signal`](src/models/builtin.rs#L1017)
+- [`validate_signal_replay`](src/evaluation/validation.rs#L460)
+- [`validate_signal_replay_events`](src/evaluation/validation.rs#L471)
+- [`evaluate_signal_ensemble`](src/models/ensemble.rs#L313)
+- [`evaluate_signal_ensemble_explanations`](src/models/ensemble.rs#L374)
+- [`validate_signal_checkpoint_restore`](src/persistence/checkpoint.rs#L325)
+- [`validate_feature_vector`](src/contracts/features.rs#L349)
 
 Public constructors:
 
-- [`DeltaMomentumSignal::new`]
-- [`VolumeImbalanceSignal::new`]
-- [`CumulativeDeltaSignal::new`]
-- [`AbsorptionSignal::new`]
-- [`ExhaustionSignal::new`]
-- [`SweepDetectionSignal::new`]
-- [`CompositeSignal::new`]
-- [`SignalCalibrationConfig::new`]
-- [`SignalCalibrationPoint::new`]
-- [`SignalCalibrationCurve::new`]
-- [`SignalOutcomeRecord::new`]
-- [`SignalOutcomeTracker::new`]
+- [`DeltaMomentumSignal::new`](src/models/builtin.rs#L26)
+- [`VolumeImbalanceSignal::new`](src/models/builtin.rs#L113)
+- [`CumulativeDeltaSignal::new`](src/models/builtin.rs#L213)
+- [`AbsorptionSignal::new`](src/models/builtin.rs#L304)
+- [`ExhaustionSignal::new`](src/models/builtin.rs#L410)
+- [`SweepDetectionSignal::new`](src/models/builtin.rs#L510)
+- [`CompositeSignal::new`](src/models/builtin.rs#L616)
+- [`SignalCalibrationConfig::new`](src/evaluation/calibration.rs#L29)
+- [`SignalCalibrationPoint::new`](src/evaluation/calibration.rs#L88)
+- [`SignalCalibrationCurve::new`](src/evaluation/calibration.rs#L104)
+- [`SignalOutcomeRecord::new`](src/evaluation/calibration.rs#L182)
+- [`SignalOutcomeTracker::new`](src/evaluation/calibration.rs#L428)
 
-[`SignalModule`] trait methods:
+[`SignalModule`](src/contracts/foundation.rs#L24) trait methods:
 
-- `on_analytics(&AnalyticsSnapshot)`
-- `snapshot() -> SignalSnapshot`
-- `quality_gate(DataQualityFlags) -> SignalGateDecision`
+- [`SignalModule::on_analytics`](src/contracts/foundation.rs#L26) consumes an analytics snapshot.
+- [`SignalModule::snapshot`](src/contracts/foundation.rs#L28) returns the current signal snapshot.
+- [`SignalModule::quality_gate`](src/contracts/foundation.rs#L30) evaluates current data-quality flags.
 
-Signal output uses `of_core::SignalSnapshot` and states such as `LongBias`, `ShortBias`, `Neutral`, and `Blocked`.
+Signal output uses [`SignalSnapshot`](../of_core/src/analytics/quality.rs#L28), with [`SignalState::LongBias`](../of_core/src/analytics/quality.rs#L19), [`SignalState::ShortBias`](../of_core/src/analytics/quality.rs#L21), [`SignalState::Neutral`](../of_core/src/analytics/quality.rs#L17), and [`SignalState::Blocked`](../of_core/src/analytics/quality.rs#L23) as possible states.
 
 ### What the public signal surface means
 
-`SignalModule` is the minimal compatibility trait: it receives an analytics
+[`SignalModule`](src/contracts/foundation.rs#L24) is the minimal compatibility trait: it receives an analytics
 snapshot, maintains only its own deterministic state, returns a
-`SignalSnapshot`, and decides whether current `DataQualityFlags` permit output.
-`ContextualSignalModule` adds optional book, timestamp, lifecycle, and host
-context without changing existing implementations; `LegacySignalAdapter`
+[`SignalSnapshot`](../of_core/src/analytics/quality.rs#L28), and decides whether current [`DataQualityFlags`](../of_core/src/analytics/quality.rs#L43) permit output.
+[`ContextualSignalModule`](src/contracts/foundation.rs#L139) adds optional book, timestamp, lifecycle, and host
+context without changing existing implementations; [`LegacySignalAdapter`](src/contracts/foundation.rs#L164)
 bridges old modules into that richer host.
 
-Descriptors and registry types (`SignalDescriptor`, parameter descriptors,
-`SignalRegistry`, and `SignalConfig`) describe and construct modules from
+Descriptors and registry types ([`SignalDescriptor`](src/models/registry.rs#L125), parameter descriptors,
+[`SignalRegistry`](src/models/registry.rs#L388), and [`SignalConfig`](src/models/registry.rs#L214)) describe and construct modules from
 stable identifiers. They belong to configuration/startup, not the per-event
 hot path. Lifecycle, warmup, stabilizer, hysteresis, debounce, and cooldown
 types control when a signal may become active and how state flapping is reduced.
@@ -319,11 +327,11 @@ descriptors and configuration validation.
 
 ## SignalModule Contract
 
-[`SignalModule`] is the extension point for strategy logic.
+[`SignalModule`](src/contracts/foundation.rs#L24) is the extension point for strategy logic.
 
-- `on_analytics(&AnalyticsSnapshot)` consumes the latest analytics state and updates internal signal state.
-- `snapshot()` returns the last computed [`SignalSnapshot`](of_core::SignalSnapshot).
-- `quality_gate(DataQualityFlags)` tells the runtime whether the signal should be blocked under the current feed-quality conditions.
+- [`SignalModule::on_analytics`](src/contracts/foundation.rs#L26) consumes the latest analytics state and updates internal signal state.
+- [`SignalModule::snapshot`](src/contracts/foundation.rs#L28) returns the last computed [`SignalSnapshot`](../of_core/src/analytics/quality.rs#L28).
+- [`SignalModule::quality_gate`](src/contracts/foundation.rs#L30) tells the runtime whether the signal should be blocked under the current feed-quality conditions.
 
 Recommended implementation rules:
 
@@ -334,25 +342,25 @@ Recommended implementation rules:
 
 ## Signal Explainability
 
-[`SignalExplanation`] is an optional diagnostic payload for audit logs,
+[`SignalExplanation`](src/evaluation/explanation.rs#L281) is an optional diagnostic payload for audit logs,
 dashboards, replay review, and strategy debugging. It preserves the existing
-low-latency path: consumers that only need state still call `snapshot()`, while
-hosts that need structured rationale call [`ExplainableSignalModule::explanation`]
+low-latency path: consumers that only need state still call [`SignalModule::snapshot`](src/contracts/foundation.rs#L28), while
+hosts that need structured rationale call [`ExplainableSignalModule::explanation`](src/evaluation/explanation.rs#L407)
 on modules that implement the extension trait.
 
 An explanation includes:
 
-- `module_id`, `state`, `confidence_bps`, and `quality_flags` copied from the
+- [`SignalExplanation::module_id`](src/evaluation/explanation.rs#L283), [`SignalExplanation::state`](src/evaluation/explanation.rs#L285), [`SignalExplanation::confidence_bps`](src/evaluation/explanation.rs#L287), and [`SignalExplanation::quality_flags`](src/evaluation/explanation.rs#L289) copied from the
   explained snapshot;
-- a stable [`SignalReasonCode`] such as `DeltaMomentumPositive` or
-  `CompositeNoMajority`;
-- the existing human-readable `reason` string;
-- observed [`SignalInputValue`] entries;
-- configured [`SignalThreshold`] entries;
-- optional [`SignalConfidenceComponent`] entries.
+- a stable [`SignalReasonCode`](src/evaluation/explanation.rs#L68) such as [`SignalReasonCode::DeltaMomentumPositive`](src/evaluation/explanation.rs#L72) or
+  [`SignalReasonCode::CompositeNoMajority`](src/evaluation/explanation.rs#L112);
+- the existing human-readable [`SignalExplanation::reason`](src/evaluation/explanation.rs#L293) string;
+- observed [`SignalInputValue`](src/evaluation/explanation.rs#L186) entries;
+- configured [`SignalThreshold`](src/evaluation/explanation.rs#L223) entries;
+- optional [`SignalConfidenceComponent`](src/evaluation/explanation.rs#L260) entries.
 
-The built-in modules implement [`ExplainableSignalModule`]. Custom signal
-authors can implement it beside [`SignalModule`] when they want structured
+The built-in modules implement [`ExplainableSignalModule`](src/evaluation/explanation.rs#L405). Custom signal
+authors can implement it beside [`SignalModule`](src/contracts/foundation.rs#L24) when they want structured
 diagnostics without changing their runtime-facing trait contract.
 
 Example:
@@ -377,7 +385,7 @@ assert_eq!(
 );
 ```
 
-For high-volume audit streams, use [`SignalExplanationMode::TransitionsOnly`]
+For high-volume audit streams, use [`SignalExplanationMode::TransitionsOnly`](src/evaluation/explanation.rs#L375)
 to emit explanations only when the signal state changes:
 
 ```rust
@@ -403,20 +411,20 @@ assert!(SignalExplanationMode::TransitionsOnly
 
 ## Stabilization Policies
 
-[`SignalStabilizer`] is an opt-in helper for hosts that need to reduce noisy
+[`SignalStabilizer`](src/evaluation/stabilizer.rs#L15) is an opt-in helper for hosts that need to reduce noisy
 state transitions before a signal reaches strategy/risk/OMS code.
 
 It does not change built-in signal behavior. A host explicitly creates a
-stabilizer, feeds requested [`SignalSnapshot`](of_core::SignalSnapshot) values
+stabilizer, feeds requested [`SignalSnapshot`](../of_core/src/analytics/quality.rs#L28) values
 into it, and uses the returned emitted snapshot.
 
 Policies:
 
-- [`HysteresisPolicy`] requires stronger confidence for entries, exits, or
+- [`HysteresisPolicy`](src/contracts/foundation.rs#L510) requires stronger confidence for entries, exits, or
   direct long/short reversals.
-- [`DebouncePolicy`] requires the same candidate state to repeat for a number
+- [`DebouncePolicy`](src/contracts/foundation.rs#L566) requires the same candidate state to repeat for a number
   of events and/or remain stable for a time window.
-- [`CooldownPolicy`] suppresses new transitions for configured durations after
+- [`CooldownPolicy`](src/contracts/foundation.rs#L602) suppresses new transitions for configured durations after
   accepted entries, exits, or reversals.
 
 Fail-safe rule:
@@ -461,32 +469,32 @@ Recommended use:
 - keep raw signal modules deterministic and simple;
 - apply stabilization in the host, runtime, or strategy layer that owns timing
   policy;
-- log both `requested` and `emitted` from [`StabilizedSignal`] when reviewing
+- log both `requested` and `emitted` from [`StabilizedSignal`](src/evaluation/explanation.rs#L47) when reviewing
   suppressed transitions;
 - keep policy thresholds explicit per strategy and symbol.
 
 ## Contextual Signal Contract
 
-[`ContextualSignalModule`] is the additive extension point for hosts that have
+[`ContextualSignalModule`](src/contracts/foundation.rs#L139) is the additive extension point for hosts that have
 more context than a single analytics snapshot.
 
-It does not replace [`SignalModule`]. Use it when a signal host needs to pass
+It does not replace [`SignalModule`](src/contracts/foundation.rs#L24). Use it when a signal host needs to pass
 symbol identity, book state, data-quality state, timestamps, lifecycle state, or
 opaque host tags through one evaluation object.
 
-[`SignalContext`] is borrowed. This keeps the hot path allocation-light and
+[`SignalContext`](src/contracts/foundation.rs#L65) is borrowed. This keeps the hot path allocation-light and
 avoids cloning book snapshots just to evaluate a signal.
 
 Context fields:
 
-- `analytics`: required latest [`AnalyticsSnapshot`](of_core::AnalyticsSnapshot)
-- `data_quality`: current [`DataQualityFlags`](of_core::DataQualityFlags)
-- `symbol`: optional [`SymbolId`](of_core::SymbolId)
-- `book`: optional [`BookSnapshot`](of_core::BookSnapshot)
-- `ts_exchange_ns`: optional exchange timestamp
-- `ts_recv_ns`: optional local receive/evaluation timestamp
-- `lifecycle_state`: optional host lifecycle state
-- `extension_tags`: optional borrowed host-specific key/value tags
+- [`SignalContext::analytics`](src/contracts/foundation.rs#L67): required latest [`AnalyticsSnapshot`](../of_core/src/domain/domain.rs#L112)
+- [`SignalContext::data_quality`](src/contracts/foundation.rs#L69): current [`DataQualityFlags`](../of_core/src/analytics/quality.rs#L43)
+- [`SignalContext::symbol`](src/contracts/foundation.rs#L71): optional [`SymbolId`](../of_core/src/domain/domain.rs#L15)
+- [`SignalContext::book`](src/contracts/foundation.rs#L73): optional [`BookSnapshot`](../of_core/src/domain/domain.rs#L76)
+- [`SignalContext::ts_exchange_ns`](src/contracts/foundation.rs#L75): optional exchange timestamp
+- [`SignalContext::ts_recv_ns`](src/contracts/foundation.rs#L77): optional local receive/evaluation timestamp
+- [`SignalContext::lifecycle_state`](src/contracts/foundation.rs#L79): optional host lifecycle state
+- [`SignalContext::extension_tags`](src/contracts/foundation.rs#L81): optional borrowed host-specific key/value tags
 
 Context example:
 
@@ -538,15 +546,15 @@ assert_eq!(signal.descriptor().unwrap().id, "delta_momentum_v1");
 
 Migration rule:
 
-- keep existing `SignalModule` implementations as-is;
-- wrap them with [`LegacySignalAdapter`] when a contextual host requires
-  [`ContextualSignalModule`];
-- implement [`ContextualSignalModule`] directly only when the signal actually
+- keep existing [`SignalModule`](src/contracts/foundation.rs#L24) implementations as-is;
+- wrap them with [`LegacySignalAdapter`](src/contracts/foundation.rs#L164) when a contextual host requires
+  [`ContextualSignalModule`](src/contracts/foundation.rs#L139);
+- implement [`ContextualSignalModule`](src/contracts/foundation.rs#L139) directly only when the signal actually
   needs symbol, book, lifecycle, timestamp, or host-extension context.
 
 ## Signal Metadata Contract
 
-[`SignalDescriptor`] is a read-only description of a signal module. It does not
+[`SignalDescriptor`](src/models/registry.rs#L125) is a read-only description of a signal module. It does not
 construct or mutate a signal. Use it when an application needs to show users
 which signals are compiled in, validate configuration, build dashboard labels,
 or document strategy requirements.
@@ -584,12 +592,12 @@ assert_eq!(threshold.default, Some(SignalParameterValue::Integer(100)));
 
 ## Signal Registry And Config Validation
 
-[`SignalRegistry`] is a startup/configuration helper for hosts that need to
+[`SignalRegistry`](src/models/registry.rs#L388) is a startup/configuration helper for hosts that need to
 discover signals, validate strategy config, construct built-ins, filter by
 available inputs, or export metadata to bindings and dashboards.
 
 It is not part of the per-tick hot path. Signal evaluation still happens through
-concrete modules and [`SignalModule`].
+concrete modules and [`SignalModule`](src/contracts/foundation.rs#L24).
 
 Example:
 
@@ -617,19 +625,19 @@ assert_eq!(signal.snapshot().state, SignalState::LongBias);
 
 Common registry operations:
 
-- [`SignalRegistry::with_built_ins`] creates a registry with all bundled
+- [`SignalRegistry::with_built_ins`](src/models/registry.rs#L401) creates a registry with all bundled
   signals and factories.
-- [`SignalRegistry::register`] adds custom descriptor/factory pairs.
-- [`SignalRegistry::descriptor`] looks up one descriptor by stable id.
-- [`SignalRegistry::descriptors_matching_inputs`] filters descriptors by
+- [`SignalRegistry::register`](src/models/registry.rs#L408) adds custom descriptor/factory pairs.
+- [`SignalRegistry::descriptor`](src/models/registry.rs#L431) looks up one descriptor by stable id.
+- [`SignalRegistry::descriptors_matching_inputs`](src/models/registry.rs#L437) filters descriptors by
   available context.
-- [`SignalRegistry::validate_config`] checks unknown signals, duplicate
+- [`SignalRegistry::validate_config`](src/models/registry.rs#L452) checks unknown signals, duplicate
   parameters, unknown parameters, type mismatches, and descriptor ranges.
-- [`SignalRegistry::validate_config_json`] preserves the same validation result
+- [`SignalRegistry::validate_config_json`](src/models/registry.rs#L466) preserves the same validation result
   and diagnostic in a stable binding-oriented JSON document.
-- [`SignalRegistry::create_signal`] constructs a boxed [`SignalModule`] from a
+- [`SignalRegistry::create_signal`](src/models/registry.rs#L482) constructs a boxed [`SignalModule`](src/contracts/foundation.rs#L24) from a
   valid config.
-- [`SignalRegistry::descriptors_json`] exports compact descriptor metadata.
+- [`SignalRegistry::descriptors_json`](src/models/registry.rs#L501) exports compact descriptor metadata.
 
 The crate intentionally avoids adding `serde` to the signal core for this
 feature. JSON export is generated from static descriptor metadata so binding
@@ -638,20 +646,20 @@ every Rust user.
 
 ## Replay Signal Validation
 
-[`SignalValidationHarness`] validates a signal against ordered analytics
+[`SignalValidationHarness`](src/evaluation/validation.rs#L409) validates a signal against ordered analytics
 snapshots. It is designed for research, replay review, CI checks, and notebook
 workflows, not for the live per-tick decision path.
 
 The harness sequence is explicit:
 
-1. feed the current [`AnalyticsSnapshot`](of_core::AnalyticsSnapshot) into the
+1. feed the current [`AnalyticsSnapshot`](../of_core/src/domain/domain.rs#L112) into the
    signal;
-2. capture the current [`SignalSnapshot`](of_core::SignalSnapshot);
+2. capture the current [`SignalSnapshot`](../of_core/src/analytics/quality.rs#L28);
 3. compute a future event-horizon markout label only for scoring.
 
 That keeps future prices out of signal evaluation and reduces lookahead-bias
 risk in validation code. When timestamp metadata is available, use
-[`SignalReplayEvent`] and [`validate_signal_replay_events`] to warn on
+[`SignalReplayEvent`](src/evaluation/validation.rs#L53) and [`validate_signal_replay_events`](src/evaluation/validation.rs#L471) to warn on
 non-monotonic replay ordering.
 
 Example:
@@ -686,19 +694,19 @@ assert!(report.json_summary().contains("\"evaluated_events\":2"));
 
 Validation concepts:
 
-- [`SignalMarkoutDirection`] labels future price movement as `Up`, `Down`, or
+- [`SignalMarkoutDirection`](src/evaluation/validation.rs#L18) labels future price movement as `Up`, `Down`, or
   `Flat`.
-- [`SignalValidationConfig::markout_horizon_events`] controls the future event
+- [`SignalValidationConfig::markout_horizon_events`](src/evaluation/validation.rs#L86) controls the future event
   offset used for labels.
-- [`SignalValidationConfig::flat_price_threshold`] prevents tiny price changes
+- [`SignalValidationConfig::flat_price_threshold`](src/evaluation/validation.rs#L88) prevents tiny price changes
   from being counted as directional.
-- [`SignalValidationConfig::min_confidence_bps`] filters weak directional
+- [`SignalValidationConfig::min_confidence_bps`](src/evaluation/validation.rs#L90) filters weak directional
   predictions from accuracy scoring.
-- [`SignalValidationConfig::store_samples`] retains per-event
-  [`SignalValidationSample`] values for deeper review.
-- [`SignalValidationReport::json_summary`] returns dependency-free JSON for
+- [`SignalValidationConfig::store_samples`](src/evaluation/validation.rs#L92) retains per-event
+  [`SignalValidationSample`](src/evaluation/validation.rs#L176) values for deeper review.
+- [`SignalValidationReport::json_summary`](src/evaluation/validation.rs#L258) returns dependency-free JSON for
   Python, notebooks, dashboards, or CI artifacts.
-- [`SignalValidationReport::json_report`] returns the versioned complete report,
+- [`SignalValidationReport::json_report`](src/evaluation/validation.rs#L313) returns the versioned complete report,
   including config, all counters, optional samples, and structured warnings,
   without changing the compact summary schema.
 
@@ -714,20 +722,20 @@ markout, and returns schema-versioned JSON. It does not mutate a live
 - C: `of_validate_signal_config_json` and
   `of_validate_signal_replay_json` use caller-owned config/event arrays and a
   library-owned report released with `of_string_free`.
-- Python: `SignalConfig`, `SignalConfigParameter`, `SignalValidationEvent`, and
-  `validate_signal_replay` provide the primary parsed research interface.
-- Java: `SignalConfig`, typed parameter factories, `SignalValidationEvent`, and
+- Python: [`SignalConfig`](src/models/registry.rs#L214), [`SignalConfigParameter`](src/models/registry.rs#L177), `SignalValidationEvent`, and
+  [`validate_signal_replay`](src/evaluation/validation.rs#L460) provide the primary parsed research interface.
+- Java: [`SignalConfig`](src/models/registry.rs#L214), typed parameter factories, `SignalValidationEvent`, and
   `OrderflowEngine.validateSignalReplay` return an operationally parsed summary
   while retaining the complete JSON for samples and warnings.
 
-Rust custom `SignalModule` implementations continue to use
-[`validate_signal_replay`] directly. The portable facade constructs registered
+Rust custom [`SignalModule`](src/contracts/foundation.rs#L24) implementations continue to use
+[`validate_signal_replay`](src/evaluation/validation.rs#L460) directly. The portable facade constructs registered
 built-ins only because Rust trait objects and borrowed custom factories are not
 a stable cross-language ABI.
 
 ## Calibration And Outcome Tracking
 
-[`SignalOutcomeTracker`] converts retained validation samples or live/post-trade
+[`SignalOutcomeTracker`](src/evaluation/calibration.rs#L421) converts retained validation samples or live/post-trade
 outcome records into calibration reports. This helps operators answer a
 different question from raw accuracy: when a signal says it is 70% confident,
 does it behave like a 70% signal over realized markouts?
@@ -735,13 +743,13 @@ does it behave like a 70% signal over realized markouts?
 The implementation is intentionally lightweight:
 
 - confidence values are basis points (`0..=10_000`), matching the existing
-  [`SignalSnapshot`](of_core::SignalSnapshot) convention;
-- [`SignalCalibrationReport`] uses binned empirical accuracy and expected
+  [`SignalSnapshot`](../of_core/src/analytics/quality.rs#L28) convention;
+- [`SignalCalibrationReport`](src/evaluation/calibration.rs#L267) uses binned empirical accuracy and expected
   calibration error (ECE);
-- [`SignalCalibrationCurve`] can map raw heuristic confidence into calibrated
+- [`SignalCalibrationCurve`](src/evaluation/calibration.rs#L98) can map raw heuristic confidence into calibrated
   confidence before reporting;
-- [`SignalCalibrationDriftReport`] compares a current report to a baseline;
-- [`SignalRegimeSummary`] keeps per-regime accuracy and confidence summaries;
+- [`SignalCalibrationDriftReport`](src/evaluation/calibration.rs#L361) compares a current report to a baseline;
+- [`SignalRegimeSummary`](src/evaluation/calibration.rs#L251) keeps per-regime accuracy and confidence summaries;
 - no ML, dataframe, or serialization dependency is added to the signal hot
   path.
 
@@ -838,26 +846,26 @@ gates before order submission.
 
 ## Ensemble Framework
 
-[`CompositeSignal`] remains the simple built-in majority-vote module. The
+[`CompositeSignal`](src/models/builtin.rs#L610) remains the simple built-in majority-vote module. The
 ensemble framework is a separate additive policy evaluator for strategy hosts
 that need more control over how child signal outputs become one decision.
 
 Supported policies:
 
-- [`SignalEnsembleDecisionRule::Majority`] selects the side with more
+- [`SignalEnsembleDecisionRule::Majority`](src/models/ensemble.rs#L20) selects the side with more
   directional child votes.
-- [`SignalEnsembleDecisionRule::Quorum`] requires a minimum number of votes on
+- [`SignalEnsembleDecisionRule::Quorum`](src/models/ensemble.rs#L22) requires a minimum number of votes on
   a side.
-- [`SignalEnsembleDecisionRule::Weighted`] uses confidence multiplied by child
+- [`SignalEnsembleDecisionRule::Weighted`](src/models/ensemble.rs#L27) uses confidence multiplied by child
   weight, which lets a risk model or slower context model carry more influence.
-- [`SignalEnsembleVetoPolicy`] decides whether a blocked/veto child is ignored,
+- [`SignalEnsembleVetoPolicy`](src/models/ensemble.rs#L49) decides whether a blocked/veto child is ignored,
   forces neutral, or forces blocked.
-- [`SignalEnsembleConflictPolicy`] handles long/short conflicts with neutral,
+- [`SignalEnsembleConflictPolicy`](src/models/ensemble.rs#L36) handles long/short conflicts with neutral,
   highest-confidence, or highest-weighted-score behavior.
 
-The hot-path input is [`SignalEnsembleVote`], a small copyable value derived
-from a [`SignalSnapshot`](of_core::SignalSnapshot). Explanation aggregation is
-separate because it owns child [`SignalExplanation`] values and is intended for
+The hot-path input is [`SignalEnsembleVote`](src/models/ensemble.rs#L131), a small copyable value derived
+from a [`SignalSnapshot`](../of_core/src/analytics/quality.rs#L28). Explanation aggregation is
+separate because it owns child [`SignalExplanation`](src/evaluation/explanation.rs#L281) values and is intended for
 audit/replay/UI paths.
 
 Majority example:
@@ -961,11 +969,11 @@ assert_eq!(explanation.reason_code, SignalReasonCode::EnsembleLongSelected);
 
 Recommended use:
 
-- use `CompositeSignal` when a simple built-in majority signal is enough;
-- use `evaluate_signal_ensemble` when host code already owns child snapshots and
+- use [`CompositeSignal`](src/models/builtin.rs#L610) when a simple built-in majority signal is enough;
+- use [`evaluate_signal_ensemble`](src/models/ensemble.rs#L313) when host code already owns child snapshots and
   needs explicit policy control;
 - keep veto semantics conservative for live trading paths;
-- log [`SignalEnsembleMetrics`] when reviewing why an ensemble changed state;
+- log [`SignalEnsembleMetrics`](src/models/ensemble.rs#L218) when reviewing why an ensemble changed state;
 - use explanation aggregation outside the low-latency path.
 
 ## Persistence And Shadow Mode
@@ -977,13 +985,13 @@ signal crate.
 
 Checkpointing:
 
-- [`SignalCheckpoint`] stores versioned checkpoint metadata plus opaque
+- [`SignalCheckpoint`](src/persistence/checkpoint.rs#L25) stores versioned checkpoint metadata plus opaque
   signal-owned payload bytes.
-- [`SignalCheckpointRestorePolicy`] describes what a host expects before
+- [`SignalCheckpointRestorePolicy`](src/persistence/checkpoint.rs#L142) describes what a host expects before
   restore is allowed.
-- [`validate_signal_checkpoint_restore`] checks schema version, signal id,
+- [`validate_signal_checkpoint_restore`](src/persistence/checkpoint.rs#L325) checks schema version, signal id,
   signal version, config hash, symbol, calibration id, and timestamp ordering.
-- [`CheckpointableSignal`] is an optional extension trait for custom signal
+- [`CheckpointableSignal`](src/persistence/checkpoint.rs#L313) is an optional extension trait for custom signal
   implementations that can save and restore state.
 
 Checkpoint example:
@@ -1015,13 +1023,13 @@ assert!(report.valid);
 
 Run modes:
 
-- [`SignalRunMode::Active`] computes output and allows strategy/risk consumers
+- [`SignalRunMode::Active`](src/evaluation/shadow.rs#L21) computes output and allows strategy/risk consumers
   to use it.
-- [`SignalRunMode::Shadow`] computes and records output but marks it
+- [`SignalRunMode::Shadow`](src/evaluation/shadow.rs#L23) computes and records output but marks it
   non-trading.
-- [`SignalRunMode::RecordOnly`] records inputs/features but lets hosts skip an
+- [`SignalRunMode::RecordOnly`](src/evaluation/shadow.rs#L25) records inputs/features but lets hosts skip an
   expensive candidate signal.
-- [`SignalRunMode::Disabled`] does not evaluate or record.
+- [`SignalRunMode::Disabled`](src/evaluation/shadow.rs#L27) does not evaluate or record.
 
 Shadow comparison example:
 
@@ -1077,14 +1085,14 @@ host applications can implement inference using the metadata and traits here.
 
 Feature-vector building blocks:
 
-- [`FeatureDescriptor`] describes one ordered feature id, value kind, unit,
+- [`FeatureDescriptor`](src/contracts/features.rs#L113) describes one ordered feature id, value kind, unit,
   missing-value policy, range, and freshness.
-- [`FeatureSchema`] names and versions the ordered feature set consumed by a
+- [`FeatureSchema`](src/contracts/features.rs#L182) names and versions the ordered feature set consumed by a
   signal or model.
-- [`FeatureVectorView`] borrows values and quality flags in schema order.
-- [`FeatureQualityFlags`] records missing, stale, out-of-range, imputed, and
+- [`FeatureVectorView`](src/contracts/features.rs#L236) borrows values and quality flags in schema order.
+- [`FeatureQualityFlags`](src/contracts/features.rs#L16) records missing, stale, out-of-range, imputed, and
   degraded values.
-- [`validate_feature_vector`] checks length, missing-value policy, ranges,
+- [`validate_feature_vector`](src/contracts/features.rs#L349) checks length, missing-value policy, ranges,
   freshness, and aggregate quality.
 
 Feature-vector example:
@@ -1119,14 +1127,14 @@ assert_eq!(view.value("delta"), Some(125.0));
 
 Model metadata:
 
-- [`SignalModelMetadata`] tracks model id/version, model kind, expected feature
+- [`SignalModelMetadata`](src/models/models.rs#L49) tracks model id/version, model kind, expected feature
   schema id/version, artifact hash, training window, calibration id, output
   kind, and determinism.
-- [`SignalModelInputBinding`] checks whether ordered model inputs exist in a
+- [`SignalModelInputBinding`](src/models/models.rs#L132) checks whether ordered model inputs exist in a
   schema.
-- [`SignalModelOutput`] is a dependency-free output carrier for state,
+- [`SignalModelOutput`](src/models/models.rs#L159) is a dependency-free output carrier for state,
   confidence, optional score, and reason.
-- [`ModelBackedSignal`] is an optional extension trait for crates or hosts that
+- [`ModelBackedSignal`](src/models/models.rs#L199) is an optional extension trait for crates or hosts that
   run inference.
 
 Model metadata example:
@@ -1204,7 +1212,7 @@ assert_eq!(descriptor.id, "custom_signal_v1");
 
 ## Signal Lifecycle And Warmup
 
-[`SignalLifecycle`] is a small utility for production wrappers that need to
+[`SignalLifecycle`](src/contracts/foundation.rs#L392) is a small utility for production wrappers that need to
 avoid using a signal before enough data has arrived.
 
 It is not automatically wired into existing built-ins because that would change
@@ -1240,21 +1248,21 @@ Lifecycle states:
 
 ## Constructor Parameter Reference
 
-- [`DeltaMomentumSignal::new`] takes an absolute `delta` threshold.
-- [`VolumeImbalanceSignal::new`] takes an absolute session `buy_volume - sell_volume` threshold.
-- [`CumulativeDeltaSignal::new`] takes an absolute `cumulative_delta` threshold.
-- [`AbsorptionSignal::new`] takes:
+- [`DeltaMomentumSignal::new`](src/models/builtin.rs#L26) takes an absolute `delta` threshold.
+- [`VolumeImbalanceSignal::new`](src/models/builtin.rs#L113) takes an absolute session `buy_volume - sell_volume` threshold.
+- [`CumulativeDeltaSignal::new`](src/models/builtin.rs#L213) takes an absolute `cumulative_delta` threshold.
+- [`AbsorptionSignal::new`](src/models/builtin.rs#L304) takes:
   - `threshold`: directional pressure required before checking for absorption
   - `price_band`: max distance from POC/value location used by the heuristic
-- [`ExhaustionSignal::new`] takes an absolute delta threshold for stalled reversal detection.
-- [`SweepDetectionSignal::new`] takes:
+- [`ExhaustionSignal::new`](src/models/builtin.rs#L410) takes an absolute delta threshold for stalled reversal detection.
+- [`SweepDetectionSignal::new`](src/models/builtin.rs#L510) takes:
   - `threshold`: directional delta threshold
   - `breakout_ticks`: minimum break outside value area
-- [`CompositeSignal::new`] takes owned child modules and aggregates their votes.
+- [`CompositeSignal::new`](src/models/builtin.rs#L616) takes owned child modules and aggregates their votes.
 
 ## Delta Momentum Strategy
 
-[`DeltaMomentumSignal`] is a reference implementation that:
+[`DeltaMomentumSignal`](src/models/builtin.rs#L19) is a reference implementation that:
 
 - emits `LongBias` when `delta >= threshold`
 - emits `ShortBias` when `delta <= -threshold`
@@ -1263,7 +1271,7 @@ Lifecycle states:
 
 ## Volume Imbalance Strategy
 
-[`VolumeImbalanceSignal`] is a reference implementation that:
+[`VolumeImbalanceSignal`](src/models/builtin.rs#L106) is a reference implementation that:
 
 - compares session `buy_volume - sell_volume` against an absolute threshold
 - emits `LongBias` when buy pressure dominates
@@ -1272,7 +1280,7 @@ Lifecycle states:
 
 ## Cumulative Delta Strategy
 
-[`CumulativeDeltaSignal`] is a session-bias module that:
+[`CumulativeDeltaSignal`](src/models/builtin.rs#L206) is a session-bias module that:
 
 - compares `cumulative_delta` against an absolute threshold
 - emits `LongBias` when session delta remains strongly positive
@@ -1281,7 +1289,7 @@ Lifecycle states:
 
 ## Absorption Strategy
 
-[`AbsorptionSignal`] is a heuristic module that:
+[`AbsorptionSignal`](src/models/builtin.rs#L296) is a heuristic module that:
 
 - looks for strong directional delta that fails to move price away from POC
 - emits `LongBias` on sell absorption near POC
@@ -1289,7 +1297,7 @@ Lifecycle states:
 
 ## Exhaustion Strategy
 
-[`ExhaustionSignal`] is a heuristic reversal module that:
+[`ExhaustionSignal`](src/models/builtin.rs#L403) is a heuristic reversal module that:
 
 - looks for strong directional delta that stalls back near POC
 - emits `ShortBias` when buying appears exhausted
@@ -1297,7 +1305,7 @@ Lifecycle states:
 
 ## Sweep Detection Strategy
 
-[`SweepDetectionSignal`] is a breakout module that:
+[`SweepDetectionSignal`](src/models/builtin.rs#L502) is a breakout module that:
 
 - looks for strong delta alongside a break outside value area
 - emits `LongBias` on upside sweeps
@@ -1305,7 +1313,7 @@ Lifecycle states:
 
 ## Composite Strategy
 
-[`CompositeSignal`] combines multiple child modules and:
+[`CompositeSignal`](src/models/builtin.rs#L610) combines multiple child modules and:
 
 - updates each child on the same analytics snapshot
 - emits the majority directional view when one side has more votes
@@ -1313,7 +1321,7 @@ Lifecycle states:
 
 ## Output Interpretation
 
-All built-in modules return [`SignalSnapshot`](of_core::SignalSnapshot), which downstream runtimes and bindings expose unchanged.
+All built-in modules return [`SignalSnapshot`](../of_core/src/analytics/quality.rs#L28), which downstream runtimes and bindings expose unchanged.
 
 - `state` is the durable directional state
 - `confidence` is a normalized score chosen by the module
@@ -1395,27 +1403,27 @@ assert_eq!(gate, SignalGateDecision::Block);
 
 ## Implementing Your Own Signal Module
 
-Implement [`SignalModule`] and keep it:
+Implement [`SignalModule`](src/contracts/foundation.rs#L24) and keep it:
 
 - deterministic (important for replay parity)
 - explicit about confidence and reason fields
 - strict about quality gating for unsafe feed states
-- compatible with the stable `SignalSnapshot` contract so bindings and FFI callers keep working
+- compatible with the stable [`SignalSnapshot`](../of_core/src/analytics/quality.rs#L28) contract so bindings and FFI callers keep working
 
 ## Real-World Use Cases
 
 ### 1. Gate entries on feed quality
 
-Even a simple threshold signal becomes materially safer when `quality_gate(...)`
+Even a simple threshold signal becomes materially safer when [`SignalModule::quality_gate`](src/contracts/foundation.rs#L30)
 blocks action during stale, gap, or degraded feed states.
 
 ### 2. Build multi-factor orderflow strategies
 
 Use several modules together to express:
 
-- context: `CumulativeDeltaSignal`
-- trigger: `SweepDetectionSignal`
-- reversal filter: `AbsorptionSignal` or `ExhaustionSignal`
+- context: [`CumulativeDeltaSignal`](src/models/builtin.rs#L206)
+- trigger: [`SweepDetectionSignal`](src/models/builtin.rs#L502)
+- reversal filter: [`AbsorptionSignal`](src/models/builtin.rs#L296) or [`ExhaustionSignal`](src/models/builtin.rs#L403)
 
 ### 3. Keep strategy logic deterministic in replay
 
@@ -1427,10 +1435,10 @@ behavior with much less drift.
 
 A practical strategy stack often looks like:
 
-1. `CumulativeDeltaSignal` for directional regime bias
-2. `VolumeImbalanceSignal` for immediate orderflow pressure
-3. `SweepDetectionSignal` for breakout confirmation
-4. `CompositeSignal` to require majority confirmation
+1. [`CumulativeDeltaSignal`](src/models/builtin.rs#L206) for directional regime bias
+2. [`VolumeImbalanceSignal`](src/models/builtin.rs#L106) for immediate orderflow pressure
+3. [`SweepDetectionSignal`](src/models/builtin.rs#L502) for breakout confirmation
+4. [`CompositeSignal`](src/models/builtin.rs#L610) to require majority confirmation
 
 ## Detailed Example: Build A Composite Intraday Bias Module
 
@@ -1533,23 +1541,30 @@ impl SignalModule for POCReclaimSignal {
 
 ## Source organization
 
-`src/lib.rs` preserves the existing module hierarchy and public re-exports.
-Related files are grouped by responsibility:
-
-- `src/contracts/`: `features`, `foundation`.
-- `src/evaluation/`: `calibration`, `explanation`, `shadow`, `stabilizer`, `validation`.
-- `src/models/`: `builtin`, `ensemble`, `models`, `registry`.
-- `src/persistence/`: `checkpoint` metadata and `builtin_checkpoint` native payloads.
-- `src/testing/`: `tests`.
+| Area | Source and Tests | Responsibility |
+| --- | --- | --- |
+| Public facade and tests | [`src/lib.rs`](src/lib.rs), [`src/testing/tests.rs`](src/testing/tests.rs) | Re-exports the public contracts and modules; includes the crate's unit-test suite. |
+| Signal contracts | [`src/contracts/foundation.rs`](src/contracts/foundation.rs) | Defines the signal traits, context, gate decisions, lifecycle and warmup contracts, descriptors, and legacy adapter. |
+| Feature and model contracts | [`src/contracts/features.rs`](src/contracts/features.rs), [`src/models/models.rs`](src/models/models.rs) | Defines feature schemas/vectors and model metadata, bindings, outputs, and model-backed signal contracts. |
+| Built-in signal models | [`src/models/builtin.rs`](src/models/builtin.rs) | Implements the built-in directional signals, their descriptors, parameters, and shared construction/validation helpers. |
+| Registry and configuration | [`src/models/registry.rs`](src/models/registry.rs) | Validates signal configuration, registers factories, discovers descriptors, and constructs configured modules. |
+| Explainability and stabilization | [`src/evaluation/explanation.rs`](src/evaluation/explanation.rs), [`src/evaluation/stabilizer.rs`](src/evaluation/stabilizer.rs) | Defines structured explanations, reason codes, thresholds, parameter metadata, hysteresis, debounce, and cooldown behavior. |
+| Replay validation | [`src/evaluation/validation.rs`](src/evaluation/validation.rs) | Scores replayed signals against future-event markouts and reports warnings, samples, and summaries. |
+| Calibration and outcomes | [`src/evaluation/calibration.rs`](src/evaluation/calibration.rs) | Tracks realized outcomes, confidence calibration curves, regime summaries, and calibration drift. |
+| Ensembles | [`src/models/ensemble.rs`](src/models/ensemble.rs) | Combines child snapshots using weighted, quorum, majority, or veto-aware decision policies and explanations. |
+| Shadow evaluation | [`src/evaluation/shadow.rs`](src/evaluation/shadow.rs) | Records candidate outputs and compares them with production signal outputs. |
+| Checkpoint contracts | [`src/persistence/checkpoint.rs`](src/persistence/checkpoint.rs) | Defines versioned signal checkpoint metadata and restore-validation contracts. |
+| Built-in checkpoint codec | [`src/persistence/builtin_checkpoint/mod.rs`](src/persistence/builtin_checkpoint/mod.rs), [`wire.rs`](src/persistence/builtin_checkpoint/wire.rs), [`independent.rs`](src/persistence/builtin_checkpoint/independent.rs) | Encodes and validates native threshold-signal state, then reconstructs independent models for restore. |
+| Checkpoint integration tests | [`tests/persistence/builtin_checkpoint.rs`](tests/persistence/builtin_checkpoint.rs) | Verifies built-in checkpoint round trips, validation failures, and state-preserving restore behavior. |
 
 ## Restoring native threshold signals
 
 Delta momentum, volume imbalance, cumulative delta, absorption, exhaustion and
-sweep detection implement `CheckpointableSignal` and expose `try_checkpoint`.
+sweep detection implement [`CheckpointableSignal`](src/persistence/checkpoint.rs#L313) and expose [`DeltaMomentumSignal::try_checkpoint`](src/persistence/builtin_checkpoint/mod.rs#L93).
 Their discovery descriptors now report checkpoint capability. The six concrete
 types are cloneable; existing constructors, evaluation and quality policy remain
 unchanged. Dynamic composite/custom modules still need their own state contract;
-`CompositeSignal` does not advertise checkpoint support.
+[`CompositeSignal`](src/models/builtin.rs#L610) does not advertise checkpoint support.
 
 ```rust
 use of_core::AnalyticsSnapshot;
@@ -1572,7 +1587,7 @@ Only a matching candidate replaces the receiver. Every returned restore error
 preserves its prior state/configuration. Active and inactive arithmetic branches
 follow the model's existing short-circuit rules, including zero thresholds.
 
-Use `try_checkpoint` for explicit invalid-state or payload-reservation errors.
+Use [`DeltaMomentumSignal::try_checkpoint`](src/persistence/builtin_checkpoint/mod.rs#L93) for explicit invalid-state or payload-reservation errors. [`CheckpointableSignal::restore_checkpoint`](src/persistence/checkpoint.rs#L318) restores validated state.
 Negative configuration and unsafe evaluation arithmetic cannot produce restorable
 state. The existing infallible trait method returns a `Blocked` checkpoint with
 reason `unsupported_builtin_checkpoint` and an empty payload when capture fails;
@@ -1588,6 +1603,6 @@ models from validated checkpoints under the receiver's exact parameters. It
 constructs a fresh model without evaluating or cloning the receiver's current
 analytics. This supports detached complete-runtime restoration in `of_runtime`;
 custom/composite models remain unsupported by that runtime contract.
-`fresh_configured` also exposes initial independent model state for an explicitly
+[`NativeCheckpointSignal::fresh_configured`](src/persistence/builtin_checkpoint/independent.rs#L27) also exposes initial independent model state for an explicitly
 acknowledged analytics reset. It copies exact parameters without evaluating
 current observations; fallible checkpoint capture/restore validates parameters.
