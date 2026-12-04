@@ -1,4 +1,9 @@
-# of_persist
+# `of_persist`
+
+[![Crates.io](https://img.shields.io/crates/v/of_persist.svg)](https://crates.io/crates/of_persist)
+[![Docs.rs](https://docs.rs/of_persist/badge.svg)](https://docs.rs/of_persist)
+[![CI](https://github.com/gregorian-09/orderflow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gregorian-09/orderflow/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-MIT-green.svg)](https://opensource.org/license/mit)
 
 ## Bounded recovery reads
 
