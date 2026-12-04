@@ -58,24 +58,54 @@ reconciliation remain authoritative.
 
 ## Public API Meaning
 
-`ParentOrder` describes the objective and lifecycle identity supplied by a host.
-Planner types (`TwapSlicePlanner`, `PovSlicePlanner`, `VwapSlicePlanner`, and
-the other algorithm planners) convert explicit market, timer, route, or
-execution observations into `ChildOrderPlan` values. They do not send those
-plans. `AlgoDecision` is the bounded decision envelope and records why a
-planner emitted, deferred, or rejected child work.
+[`ParentOrder`](src/contracts/model.rs#L238) describes the objective and
+lifecycle identity supplied by a host. Planner types ([`TwapSlicePlanner`](src/strategies/slicing.rs#L16),
+[`PovSlicePlanner`](src/strategies/slicing.rs#L134),
+[`VwapSlicePlanner`](src/strategies/slicing.rs#L358), and the other algorithm
+planners) convert explicit market, timer, route, or execution observations into
+[`ChildOrderPlan`](src/contracts/model.rs#L498) values. They do not send those
+plans. [`AlgoDecision`](src/contracts/model.rs#L701) is the bounded decision
+envelope and records why a planner emitted, deferred, or rejected child work.
 
-`AlgoProgress` folds canonical execution events back into parent state.
-Simulation uses the same event vocabulary to test fills, partial fills,
-cancels, and rejects without a live venue. Checkpoints and recovery plans make
-algorithm state restartable at an explicit sequence boundary. Risk policy,
-metrics, and TCA types explain whether a child plan is admissible and how the
-result compares with arrival, schedule, liquidity, and impact expectations.
+[`AlgoProgress`](src/contracts/model.rs#L562) folds canonical execution events
+back into parent state. [`AlgoSimulator`](src/contracts/model.rs#L1903) uses
+the same event vocabulary to model fills, partial fills, cancels, and rejects
+without a live venue. [`AlgoCheckpoint`](src/contracts/model.rs#L1492) and
+[`AlgoRecoveryPlan`](src/contracts/model.rs#L1622) make algorithm state
+restartable at an explicit sequence boundary. [`AlgoRiskPolicy`](src/contracts/model.rs#L1186),
+[`AlgoMetricsAccumulator`](src/contracts/model.rs#L2203), and
+[`AlgoTcaBenchmark`](src/contracts/model.rs#L2056) explain whether a child plan
+is admissible and how the result compares with arrival, schedule, liquidity,
+and impact expectations.
 
 All planners are deterministic: callers provide timestamps, market inputs,
 route candidates, and identifiers. The crate does not read a wall clock, open a
 socket, allocate an unbounded decision list, or bypass the OMS risk and journal
 contracts.
+
+## Public API Reference
+
+Each linked type opens its declaration. The listed methods open their
+implementations. Types used together by one workflow are grouped by the source
+module that owns their behavior.
+
+| API area | Public declarations | Main operations and behavior |
+| --- | --- | --- |
+| Shared order and decision contracts | [`ParentOrderId`](src/contracts/model.rs#L26), [`ChildOrderId`](src/contracts/model.rs#L28), [`AlgoIntentId`](src/contracts/model.rs#L30), [`AlgoInstanceId`](src/contracts/model.rs#L32), [`ParentOrderStatus`](src/contracts/model.rs#L38), [`ChildOrderStatus`](src/contracts/model.rs#L73), [`AlgoError`](src/contracts/model.rs#L127), [`ParentOrder`](src/contracts/model.rs#L238), [`ChildOrderPlan`](src/contracts/model.rs#L498), [`AlgoProgress`](src/contracts/model.rs#L562), [`AlgoAction`](src/contracts/model.rs#L679), [`AlgoDecision`](src/contracts/model.rs#L701), [`DEFAULT_ALGO_DECISION_CAPACITY`](src/lib.rs#L22) | [`ParentOrder::new`](src/contracts/model.rs#L269), [`ChildOrderPlan::new`](src/contracts/model.rs#L512), [`AlgoProgress::on_execution_event`](src/contracts/model.rs#L652), [`AlgoDecision::push`](src/contracts/model.rs#L737) |
+| Risk checks | [`AlgoRiskOutcome`](src/contracts/model.rs#L762), [`AlgoRiskViolationKind`](src/contracts/model.rs#L775), [`AlgoRiskViolation`](src/contracts/model.rs#L812), [`AlgoRiskLimits`](src/contracts/model.rs#L863), [`AlgoRiskContext`](src/contracts/model.rs#L979), [`AlgoRiskReport`](src/contracts/model.rs#L1111), [`AlgoRiskPolicy`](src/contracts/model.rs#L1186), [`DEFAULT_ALGO_RISK_VIOLATION_CAPACITY`](src/contracts/model.rs#L18) | [`AlgoRiskPolicy::evaluate_child`](src/contracts/model.rs#L1206), [`AlgoRiskPolicy::evaluate_decision`](src/contracts/model.rs#L1226), [`AlgoRiskReport::violations`](src/contracts/model.rs#L1155), [`AlgoRiskReport::truncated`](src/contracts/model.rs#L1150) |
+| Checkpoint and restart | [`AlgoRecoveryAction`](src/contracts/model.rs#L1475), [`AlgoCheckpoint`](src/contracts/model.rs#L1492), [`AlgoRecoveryPolicy`](src/contracts/model.rs#L1560), [`AlgoRecoveryPlan`](src/contracts/model.rs#L1622), [`ALGO_CHECKPOINT_SCHEMA_VERSION`](src/contracts/model.rs#L20) | [`AlgoCheckpoint::new`](src/contracts/model.rs#L1507), [`AlgoRecoveryPlan::new`](src/contracts/model.rs#L1637), [`AlgoRecoveryPlan::reconciliation_required`](src/contracts/model.rs#L1685) |
+| Child-order simulation | [`AlgoSimOutcome`](src/contracts/model.rs#L1694), [`AlgoSimMarket`](src/contracts/model.rs#L1709), [`AlgoSimStep`](src/contracts/model.rs#L1771), [`AlgoSimReport`](src/contracts/model.rs#L1820), [`AlgoSimulator`](src/contracts/model.rs#L1903) | [`AlgoSimulator::simulate_child`](src/contracts/model.rs#L1924), [`AlgoSimulator::simulate_decision`](src/contracts/model.rs#L2036) |
+| Execution metrics and TCA | [`AlgoTcaBenchmark`](src/contracts/model.rs#L2056), [`AlgoMetricsSnapshot`](src/contracts/model.rs#L2104), [`AlgoMetricsAccumulator`](src/contracts/model.rs#L2203) | [`AlgoMetricsAccumulator::new`](src/contracts/model.rs#L2226), [`AlgoMetricsAccumulator::on_child_submitted`](src/contracts/model.rs#L2247), [`AlgoMetricsAccumulator::on_execution_event`](src/contracts/model.rs#L2256), [`AlgoMetricsAccumulator::snapshot`](src/contracts/model.rs#L2288) |
+| Typed algorithm configuration | [`AlgoKind`](src/contracts/model.rs#L2327), [`AlgoParentConfig`](src/contracts/model.rs#L2358), [`AlgoConfig`](src/contracts/model.rs#L2558) | [`AlgoParentConfig::to_parent_order`](src/contracts/model.rs#L2454), [`AlgoConfig::to_parent_order`](src/contracts/model.rs#L2613), [`AlgoConfig::to_risk_policy`](src/contracts/model.rs#L2618) |
+| TWAP, POV, VWAP, and iceberg slicing | [`TwapSlicePlanner`](src/strategies/slicing.rs#L16), [`PovSlicePlanner`](src/strategies/slicing.rs#L134), [`VwapVolumeCurve`](src/strategies/slicing.rs#L277), [`VwapSlicePlanner`](src/strategies/slicing.rs#L358), [`IcebergSlicePlanner`](src/strategies/slicing.rs#L449) | [`TwapSlicePlanner::plan_due_slice`](src/strategies/slicing.rs#L57), [`PovSlicePlanner::plan_volume_slice`](src/strategies/slicing.rs#L200), [`VwapSlicePlanner::plan_curve_slice`](src/strategies/slicing.rs#L383), [`IcebergSlicePlanner::plan_replenishment`](src/strategies/slicing.rs#L514) |
+| Passive queue planning | [`PassivePegMode`](src/strategies/passive.rs#L19), [`PassiveQueueAction`](src/strategies/passive.rs#L32), [`PassiveQueueContext`](src/strategies/passive.rs#L55), [`PassiveQueueConfig`](src/strategies/passive.rs#L127), [`PassiveQueueEstimate`](src/strategies/passive.rs#L261), [`PassiveQueueDecision`](src/strategies/passive.rs#L298), [`PassiveQueuePlanner`](src/strategies/passive.rs#L322) | [`PassiveQueuePlanner::estimate`](src/strategies/passive.rs#L342), [`PassiveQueuePlanner::plan_passive_slice`](src/strategies/passive.rs#L384) |
+| Smart order routing | [`SorRouteStatus`](src/strategies/sor.rs#L18), [`SorRouteCapability`](src/strategies/sor.rs#L38), [`SorRouteMetrics`](src/strategies/sor.rs#L78), [`SorRouteCandidate`](src/strategies/sor.rs#L170), [`SorScoreWeights`](src/strategies/sor.rs#L263), [`SorConfig`](src/strategies/sor.rs#L351), [`SorChildAllocation`](src/strategies/sor.rs#L392), [`SorDecision`](src/strategies/sor.rs#L411), [`SorPlanner`](src/strategies/sor.rs#L472) | [`SorPlanner::score_route`](src/strategies/sor.rs#L490), [`SorPlanner::plan_routes`](src/strategies/sor.rs#L550) |
+| Liquidity seeking | [`LiquiditySeekingAction`](src/strategies/liquidity_seeking.rs#L19), [`LiquiditySeekingCandidate`](src/strategies/liquidity_seeking.rs#L37), [`LiquiditySeekingConfig`](src/strategies/liquidity_seeking.rs#L92), [`LiquiditySeekingAllocation`](src/strategies/liquidity_seeking.rs#L188), [`LiquiditySeekingDecision`](src/strategies/liquidity_seeking.rs#L213), [`LiquiditySeekingPlanner`](src/strategies/liquidity_seeking.rs#L274) | [`LiquiditySeekingPlanner::score_candidate`](src/strategies/liquidity_seeking.rs#L294), [`LiquiditySeekingPlanner::plan_liquidity`](src/strategies/liquidity_seeking.rs#L329) |
+| Sweep planning | [`SweepConfig`](src/strategies/sweep.rs#L16), [`SweepAllocation`](src/strategies/sweep.rs#L62), [`SweepDecision`](src/strategies/sweep.rs#L75), [`SweepPlanner`](src/strategies/sweep.rs#L171) | [`SweepPlanner::plan_sweep`](src/strategies/sweep.rs#L196) |
+| Basket and spread planning | [`BasketLegRole`](src/strategies/portfolio.rs#L18), [`BasketLeg`](src/strategies/portfolio.rs#L29), [`BasketChildAllocation`](src/strategies/portfolio.rs#L79), [`BasketDecision`](src/strategies/portfolio.rs#L110), [`BasketPlanner`](src/strategies/portfolio.rs#L171), [`SpreadConfig`](src/strategies/portfolio.rs#L267), [`SpreadQuote`](src/strategies/portfolio.rs#L304), [`SpreadEstimate`](src/strategies/portfolio.rs#L339), [`SpreadDecision`](src/strategies/portfolio.rs#L370), [`SpreadPlanner`](src/strategies/portfolio.rs#L395) | [`BasketPlanner::plan_synchronized_slice`](src/strategies/portfolio.rs#L191), [`SpreadPlanner::estimate`](src/strategies/portfolio.rs#L415), [`SpreadPlanner::plan_spread`](src/strategies/portfolio.rs#L461) |
+| Implementation shortfall | [`ImplementationShortfallContext`](src/strategies/shortfall.rs#L17), [`ImplementationShortfallConfig`](src/strategies/shortfall.rs#L79), [`ImplementationShortfallEstimate`](src/strategies/shortfall.rs#L165), [`ImplementationShortfallPlanner`](src/strategies/shortfall.rs#L196) | [`ImplementationShortfallPlanner::estimate`](src/strategies/shortfall.rs#L216), [`ImplementationShortfallPlanner::plan_shortfall_slice`](src/strategies/shortfall.rs#L261) |
+| Market-making quotes | [`MarketMakerContext`](src/strategies/market_making.rs#L16), [`MarketMakerConfig`](src/strategies/market_making.rs#L103), [`MarketMakerQuoteEstimate`](src/strategies/market_making.rs#L215), [`MarketMakerQuoteDecision`](src/strategies/market_making.rs#L258), [`MarketMakerPlanner`](src/strategies/market_making.rs#L283) | [`MarketMakerPlanner::estimate`](src/strategies/market_making.rs#L303), [`MarketMakerPlanner::plan_quotes`](src/strategies/market_making.rs#L375) |
+| TWAP replay | [`AlgoReplayEvent`](src/replay/replay.rs#L21), [`AlgoReplayInput`](src/replay/replay.rs#L38), [`AlgoReplayIdScheme`](src/replay/replay.rs#L62), [`AlgoReplayStep`](src/replay/replay.rs#L107), [`AlgoReplaySummary`](src/replay/replay.rs#L144), [`replay_twap_into`](src/replay/replay.rs#L195) | [`replay_twap_into`](src/replay/replay.rs#L195) replays sequenced timer and execution inputs into bounded decision output. |
 
 ## Architecture
 
@@ -1207,11 +1237,26 @@ lifetime costs.
 
 ## Source organization
 
-`src/lib.rs` preserves the existing module hierarchy and public re-exports.
-Related files are grouped by responsibility:
+[`src/lib.rs`](src/lib.rs) declares the crate facade, re-exports the public
+contracts and planners, and includes the in-crate test suite. Tests are kept in
+[`src/testing/tests.rs`](src/testing/tests.rs) and grouped by behavior.
 
-- `src/contracts/`: `model`.
-- `src/replay/`: `replay`.
-- `src/strategies/`: `liquidity_seeking`, `market_making`, `passive`, `portfolio`, `shortfall`, `slicing`, `sor`, `sweep`.
+| Area | Source and Tests | Responsibility |
+| --- | --- | --- |
+| Crate facade | [`src/lib.rs`](src/lib.rs); shared tests in [`tests`](src/testing/tests.rs) | Declares module boundaries and preserves the public crate-root re-exports. |
+| Parent/child order contracts, progress, and bounded decisions | [`contracts/model.rs`](src/contracts/model.rs); [`progress event folding test`](src/testing/tests.rs#L735) | Defines parent identity/status, canonical child requests, progress folding, actions, and fixed-capacity decisions. |
+| Risk controls | [`contracts/model.rs`](src/contracts/model.rs); [`risk policy tests`](src/testing/tests.rs#L162) | Evaluates child plans and full decisions against quantity, notional, participation, route, persistence, operator, and kill-switch limits. |
+| Checkpoint and recovery | [`contracts/model.rs`](src/contracts/model.rs); [`checkpoint and recovery tests`](src/testing/tests.rs#L332) | Captures algorithm state and produces explicit pause, resume, reconciliation, or completion decisions at sequence boundaries. |
+| Child-order simulation | [`contracts/model.rs`](src/contracts/model.rs); [`simulation tests`](src/testing/tests.rs#L431) | Produces deterministic simulated fill, partial-fill, cancel, and reject events for algorithm progress. |
+| Execution metrics and TCA | [`contracts/model.rs`](src/contracts/model.rs); [`metrics tests`](src/testing/tests.rs#L543) | Accumulates submission and execution counts, completion, latency, and slippage against configured benchmarks. |
+| Typed configuration | [`contracts/model.rs`](src/contracts/model.rs); [`configuration tests`](src/testing/tests.rs#L670) | Converts typed algorithm and parent settings into validated parent orders, risk limits, and recovery policies. |
+| TWAP, POV, VWAP, and iceberg slicing | [`strategies/slicing.rs`](src/strategies/slicing.rs); [`slicing tests`](src/testing/tests.rs#L68), [`POV tests`](src/testing/tests.rs#L926), [`VWAP tests`](src/testing/tests.rs#L1008), [`iceberg tests`](src/testing/tests.rs#L1063) | Plans time-due, observed-volume, cumulative-curve, and replenishment child orders while respecting clips and remaining quantity. |
+| Passive queue planning | [`strategies/passive.rs`](src/strategies/passive.rs); [`passive queue tests`](src/testing/tests.rs#L1128) | Estimates queue fill probability and selects join, improve, cross, or wait actions using caller-provided market estimates. |
+| Smart order routing | [`strategies/sor.rs`](src/strategies/sor.rs); [`SOR tests`](src/testing/tests.rs#L1279) | Scores caller-provided routes and allocates child plans across healthy, capable routes subject to bounds. |
+| Liquidity-seeking and sweep planning | [`strategies/liquidity_seeking.rs`](src/strategies/liquidity_seeking.rs), [`strategies/sweep.rs`](src/strategies/sweep.rs); [`liquidity tests`](src/testing/tests.rs#L1452), [`sweep tests`](src/testing/tests.rs#L1576) | Chooses probe/take allocations from hidden-liquidity estimates or walks route levels up to a side-aware price collar. |
+| Basket and spread planning | [`strategies/portfolio.rs`](src/strategies/portfolio.rs); [`basket tests`](src/testing/tests.rs#L1747), [`spread tests`](src/testing/tests.rs#L1832) | Plans synchronized multi-leg releases and ratio-sized spread children; it does not provide venue-atomic execution. |
+| Implementation shortfall | [`strategies/shortfall.rs`](src/strategies/shortfall.rs); [`shortfall tests`](src/testing/tests.rs#L2068) | Estimates urgency and release quantity from arrival price, adverse movement, volatility, spread, and impact inputs. |
+| Market-making quotes | [`strategies/market_making.rs`](src/strategies/market_making.rs); [`market-making tests`](src/testing/tests.rs#L1967) | Estimates fair-value adjustments and bounded bid/ask child quotes from inventory and market inputs. |
+| Deterministic TWAP replay | [`replay/replay.rs`](src/replay/replay.rs); [`replay tests`](src/testing/tests.rs#L803) | Replays sequenced timer and execution inputs and summarizes the resulting bounded decisions and progress. |
 - `src/support/`: `support`.
 - `src/testing/`: `tests`.
