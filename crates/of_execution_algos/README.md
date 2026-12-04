@@ -1258,5 +1258,5 @@ contracts and planners, and includes the in-crate test suite. Tests are kept in
 | Implementation shortfall | [`strategies/shortfall.rs`](src/strategies/shortfall.rs); [`shortfall tests`](src/testing/tests.rs#L2068) | Estimates urgency and release quantity from arrival price, adverse movement, volatility, spread, and impact inputs. |
 | Market-making quotes | [`strategies/market_making.rs`](src/strategies/market_making.rs); [`market-making tests`](src/testing/tests.rs#L1967) | Estimates fair-value adjustments and bounded bid/ask child quotes from inventory and market inputs. |
 | Deterministic TWAP replay | [`replay/replay.rs`](src/replay/replay.rs); [`replay tests`](src/testing/tests.rs#L803) | Replays sequenced timer and execution inputs and summarizes the resulting bounded decisions and progress. |
-- `src/support/`: `support`.
-- `src/testing/`: `tests`.
+| Shared private support | [`support/support.rs`](src/support/support.rs); related [`POV tests`](src/testing/tests.rs#L926), [`VWAP tests`](src/testing/tests.rs#L1008), and [`risk tests`](src/testing/tests.rs#L204) | Centralizes bounded arithmetic, basis-point scaling, participation, notional, completion, and validation helpers used by multiple strategies. |
+| Unit-test suite | [`testing/tests.rs`](src/testing/tests.rs); tests are included by [`lib.rs`](src/lib.rs) | Holds deterministic contract, strategy, simulation, recovery, and boundary tests. It verifies planner outputs; actual routing and venue behavior belong to `of_execution`. |
