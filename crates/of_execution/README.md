@@ -2632,15 +2632,13 @@ This crate does not:
 Use `of_execution_adapters` for reusable provider scaffolds, and implement
 custom [`ExecutionAdapter`](src/engine/execution_contract.rs#L239) types for broker-specific behavior.
 
-## Documentation
+## Related References
 
-Additional project documentation:
-
-- `docs/handbook/05h-of-execution-reference.md`
-- `docs/handbook/09-oms-architecture.md`
-- `docs/handbook/10-oms-cookbook.md`
-- `docs/handbook/11-low-latency-design.md`
-- `docs/handbook/13-recovery-and-operations.md`
+- [`of_execution_core`](../of_execution_core/README.md) defines the canonical
+  order, report, identifier, and state-machine contracts consumed here.
+- [`of_execution_adapters`](../of_execution_adapters/README.md) documents the
+  FIX transport adapter and venue extension boundary.
+- [`of_fix`](../of_fix/README.md) documents FIX framing and session recovery.
 
 ## Source organization
 
