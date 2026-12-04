@@ -41,6 +41,17 @@ The [`fix`](Cargo.toml#L22) integration remains opt-in and depends on
 [`of_fix`](../of_fix/README.md). Compatibility shells stay fail closed until
 the required live boundaries are configured.
 
+An application that uses the example below should declare the crates whose
+types it imports directly, with versions aligned to its release:
+
+```toml
+[dependencies]
+of_execution = "0.2.1"
+of_execution_core = "0.2.0"
+of_execution_adapters = { version = "0.2.1", features = ["fix"] }
+of_fix = "0.1.0"
+```
+
 ## Design Goals
 
 - Keep provider-specific code outside the execution core.
@@ -628,7 +639,276 @@ and fail-closed behavior with no source or runtime semantic break.
 
 ## Implementing A Venue Adapter
 
-A counterparty adapter built from this infrastructure should:
+A production venue integration usually supplies a transport, clock, persistence
+store, and venue profile to the live adapter. The following example shows a FIX
+4.4 broker route with integer-scaled quantities and prices. The transport and
+clock are application-owned implementations of [`FixFrameTransport`](src/fix/live.rs#L66)
+and [`FixTimeSource`](src/fix/live.rs#L125); they must provide complete frame
+boundaries, bounded non-blocking receive, and a coherent UTC/monotonic time
+sample. The builder combines [`FixLiveAdapterConfig`](src/fix/live.rs#L596),
+[`FixResendStore`](../of_fix/src/session/resend.rs#L19),
+[`FixSequenceTracker`](../of_fix/src/session/resend.rs#L239), and
+[`with_journal_and_resend_store`](src/fix/live.rs#L922). The durable message
+store and sequence counters must be restored from validated host persistence
+before connecting.
+
+```rust
+use of_execution_adapters::fix::{
+    DurableFixOutboundJournal, FixExecutionProfile, FixLiveAdapterConfig, FixReportParseConfig,
+    FixRequestEncodeConfig, FixSessionConfig, FixTimeSource, FixFrameTransport,
+    FixTransportExecutionAdapter, StandardFixExecutionProfile,
+};
+use of_execution_core::{AccountId, RouteId, VenueId};
+use of_fix::{
+    FileFixDurableResendStore, FixDurableResendMessageStore,
+    FixDurableResendStoreConfig, FixResendStore, FixResendStoreConfig,
+    FixSequenceTracker, FixVersion,
+};
+
+fn build_broker_adapter<T, C, P>(
+    transport: T,
+    clock: C,
+    profile: P,
+    mut durable_messages: FileFixDurableResendStore,
+    next_inbound: u64,
+    next_outbound: u64,
+) -> Result<
+    FixTransportExecutionAdapter<
+        T,
+        C,
+        P,
+        DurableFixOutboundJournal<FileFixDurableResendStore>,
+    >,
+    Box<dyn std::error::Error>,
+>
+where
+    T: FixFrameTransport,
+    C: FixTimeSource,
+    P: FixExecutionProfile,
+{
+    let session = FixSessionConfig::new("FIX.4.4", "ORDERFLOW", "BROKER", 30)?;
+
+    // Restore original outbound frames before Logon so peer ResendRequests can
+    // be served from the same durable history as the restored sequence state.
+    let mut resend_store = FixResendStore::new(FixResendStoreConfig::default());
+    durable_messages.load_into(&mut resend_store)?;
+    let sequences = FixSequenceTracker::from_next(next_inbound, next_outbound);
+
+    let config = FixLiveAdapterConfig::new(session)?
+        .with_max_frame_bytes(64 * 1024)?
+        .with_max_frames_per_poll(64)?
+        .with_max_working_orders(16_384)?;
+
+    Ok(FixTransportExecutionAdapter::with_journal_and_resend_store(
+        config,
+        transport,
+        clock,
+        profile,
+        DurableFixOutboundJournal::new(durable_messages),
+        resend_store,
+        sequences,
+    )?)
+}
+
+fn open_resend_journal(
+    path: impl Into<std::path::PathBuf>,
+) -> Result<FileFixDurableResendStore, Box<dyn std::error::Error>> {
+    Ok(FileFixDurableResendStore::open(
+        FixDurableResendStoreConfig::new(path).with_sync_on_record(true),
+    )?)
+}
+
+let profile = StandardFixExecutionProfile::new(
+    FixVersion::Fix44,
+    FixRequestEncodeConfig::new()
+        .with_quantity_scale(1_000)
+        .with_price_scale(10_000),
+    FixReportParseConfig::new(
+        AccountId::new("acct-primary")?,
+        RouteId::new("broker-fix")?,
+        VenueId::new("XNAS")?,
+    )
+    .with_quantity_scale(1_000)
+    .with_price_scale(10_000),
+);
+let durable_messages = open_resend_journal("/var/lib/orderflow/fix/resend.log")?;
+let mut adapter = build_broker_adapter(
+    transport,
+    clock,
+    profile,
+    durable_messages,
+    restored_next_inbound,
+    restored_next_outbound,
+)?;
+```
+
+The integer scales must match the broker's contract and the rest of the OMS:
+with a scale of `1_000`, canonical quantity `1_250` encodes as `1.25`; with a
+price scale of `10_000`, canonical price `1_234_500` encodes as `123.45`. Keep
+one source of truth for those scales across request encoding, report parsing,
+risk limits, and persisted order state. The standard profile is only a starting
+point; do not advertise capabilities until the counterparty's supported order
+types, time-in-force values, tags, and recovery behavior have been verified.
+
+Drive the adapter from one owner thread or task. [`ExecutionAdapter::connect`](../of_execution/src/engine/execution_contract.rs#L241)
+opens the supplied transport and sends Logon; it does not mean the FIX session
+is ready. Wait for
+[`ExecutionAdapter::health`](../of_execution/src/engine/execution_contract.rs#L260)
+to report `connected`, issue open-order recovery, reconcile the resulting events
+with the OMS, and only then enable new submissions:
+
+```rust
+use of_execution::{ExecutionAdapter, ExecutionEventBuffer};
+
+adapter.connect()?;
+let mut events = ExecutionEventBuffer::with_capacity(256);
+let mut recovery_requested = false;
+
+loop {
+    events.clear();
+    adapter.poll(&mut events)?;
+
+    for event in events.as_slice() {
+        // Persist/apply each canonical report to the host-owned OMS here.
+        oms.apply_execution_event(event)?;
+    }
+
+    if adapter.health().connected && !recovery_requested {
+        events.clear();
+        adapter.recover_open_orders(&mut events)?;
+        for event in events.as_slice() {
+            oms.apply_execution_event(event)?;
+        }
+        recovery_requested = true;
+    }
+
+    // Enable submissions only after the host has reconciled the complete
+    // recovery response. Continue polling to drive heartbeats and reports.
+}
+```
+
+`oms` above is the application's durable order state, not a type provided by
+this crate. A host should also restore each live order's cancel/replace context
+with [`restore_working_order`](src/fix/live.rs#L1056) before accepting commands.
+On disconnect, stop routing new commands, retain the last validated sequence and
+order checkpoints, reconnect through the host's retry policy, and repeat session
+readiness and open-order reconciliation before reopening the route. Configure
+bounded command/event queues and alert on degraded health, rejected reports,
+sequence gaps, and failed journal writes.
+
+When the venue's application messages differ from the standard FIX mappings,
+implement [`FixExecutionProfile`](src/fix/live.rs#L278). Its contract owns
+[`encode_submit`](src/fix/live.rs#L289),
+[`encode_cancel`](src/fix/live.rs#L298),
+[`encode_amend`](src/fix/live.rs#L308),
+[`map_application`](src/fix/live.rs#L321), and
+[`encode_open_order_recovery`](src/fix/live.rs#L331); the runtime still owns FIX session sequencing,
+heartbeats, resend handling, transport lifecycle, and bounded buffering. Keep
+the profile narrow: vendor tags and report interpretation belong there, while
+network I/O, credential loading, retries, and durable OMS reconciliation remain
+in the host.
+
+For a counterparty that supports the standard wire mapping but only a subset of
+its order types or time-in-force values, wrap the standard profile and narrow
+its advertised capabilities. The adapter checks those capabilities before
+encoding an order, so unsupported commands fail closed:
+
+```rust
+use of_execution::ExecutionCapabilities;
+use of_execution_adapters::fix::{
+    FixExecutionProfile, FixSessionHeader, FixWorkingOrderContext,
+    StandardFixExecutionProfile, StandardFixProfileError,
+};
+use of_execution_core::{AmendRequest, CancelRequest, ExecutionEvent, OrderRequest};
+use of_fix::FixMessageView;
+
+struct CertifiedBrokerProfile {
+    standard: StandardFixExecutionProfile,
+}
+
+impl FixExecutionProfile for CertifiedBrokerProfile {
+    type Error = StandardFixProfileError;
+
+    fn version(&self) -> of_fix::FixVersion {
+        self.standard.version()
+    }
+
+    fn capabilities(&self) -> ExecutionCapabilities {
+        ExecutionCapabilities {
+            stop: false,
+            stop_limit: false,
+            tif_fok: false,
+            ..self.standard.capabilities()
+        }
+    }
+
+    fn encode_submit(
+        &mut self,
+        out: &mut Vec<u8>,
+        header: FixSessionHeader<'_>,
+        request: &OrderRequest,
+        transact_time: &[u8],
+    ) -> Result<(), Self::Error> {
+        self.standard.encode_submit(out, header, request, transact_time)
+    }
+
+    fn encode_cancel(
+        &mut self,
+        out: &mut Vec<u8>,
+        header: FixSessionHeader<'_>,
+        request: &CancelRequest,
+        original: FixWorkingOrderContext,
+        transact_time: &[u8],
+    ) -> Result<(), Self::Error> {
+        self.standard
+            .encode_cancel(out, header, request, original, transact_time)
+    }
+
+    fn encode_amend(
+        &mut self,
+        out: &mut Vec<u8>,
+        header: FixSessionHeader<'_>,
+        request: &AmendRequest,
+        original: FixWorkingOrderContext,
+        transact_time: &[u8],
+    ) -> Result<(), Self::Error> {
+        self.standard
+            .encode_amend(out, header, request, original, transact_time)
+    }
+
+    fn map_application(
+        &mut self,
+        message: &FixMessageView<'_>,
+        ts_recv_ns: u64,
+    ) -> Result<Option<ExecutionEvent>, Self::Error> {
+        self.standard.map_application(message, ts_recv_ns)
+    }
+
+    fn encode_open_order_recovery(
+        &mut self,
+        out: &mut Vec<u8>,
+        header: FixSessionHeader<'_>,
+        request_id: &[u8],
+    ) -> Result<bool, Self::Error> {
+        self.standard
+            .encode_open_order_recovery(out, header, request_id)
+    }
+}
+```
+
+In the adapter builder above, pass `CertifiedBrokerProfile` as the `profile`
+argument, constructed around the same configured standard profile. The wrapper
+is suitable only after certification confirms that the standard
+field mapping matches that counterparty. If its specification adds required
+tags, nonstandard execution reports, or a different open-order recovery flow,
+implement those rules in the relevant profile methods rather than changing
+session framing or sequencing. Use the deterministic
+[`FixCertificationHarness`](src/fix/certification.rs#L657) to exercise recorded
+counterparty scenarios, then retain the specification revision and certification
+evidence with the deployment. A local harness pass alone does not certify a
+venue connection.
+
+A counterparty adapter built from this infrastructure should also:
 
 1. Own the provider session or transport.
 2. Validate lifecycle before accepting commands.
@@ -753,13 +1033,14 @@ deployment decisions.
 Use [`of_execution`](../of_execution/README.md) for the execution engine, simulated execution, journals,
 reconciliation, safety policies, throttling helpers, and provider SDK helpers.
 
-## Documentation
+## Related References
 
-Additional project documentation:
-
-- `docs/handbook/05i-of-execution-adapters-reference.md`
-- `docs/handbook/12-provider-adapter-authoring.md`
-- `docs/handbook/11-low-latency-design.md`
+- [`of_execution`](../of_execution/README.md) documents route dispatch, order
+  state, risk, journaling, reconciliation, and the canonical adapter contract.
+- [`of_execution_core`](../of_execution_core/README.md) documents canonical
+  order requests, reports, quantities, prices, identifiers, and state changes.
+- [`of_fix`](../of_fix/README.md) documents FIX framing, session sequencing,
+  resend storage, and wire-level validation.
 
 ## Source organization
 
