@@ -1,40 +1,168 @@
 # of_adapters
 
-With `source-readiness`, `BinanceSnapshotAdapter::configure_readiness_scopes`
-binds every active subscription to fixed consumer scopes. Symbol loss revokes
-that scope at detection, before recovery scheduling; shared failure/reset/drop
-revokes all bound scopes. No clock, callback or I/O runs during revocation.
-New unbound subscriptions are rejected after binding. Default adapters retain
-their existing behavior; fresh validated recovery/permission remains necessary
-before reopening consumers.
+`of_adapters` connects venue-specific market-data sources to Orderflow's
+normalized runtime. It contains provider contracts, protocol decoders,
+sequencing and recovery components, transports, and venue bridges. The host
+chooses endpoints, credentials, clocks, provider policies, and when recovered
+data is ready for downstream use.
 
-`ItchMarketDataAdapter::configure_readiness_scopes` provides the same optional
-fixed binding for Nasdaq. A detected application-channel gap affects every bound
-instrument; revocation precedes retransmission, replay and transport cleanup.
-Metadata updates close all bindings before publication. Contiguous nonmetadata
-input preserves admission. Explicit close/reconnect, drop and classifier unwind
-revoke consumers; a transport cancellation token is observed cooperatively on
-the next poll. Source replay never grants native recovery or trading permission.
+## What's new in the 0.6.0 candidate
 
-The Nasdaq canonical bridge optionally exposes `ItchRecoveryImage` and bounded
-`ItchAcceptedPayload` evidence. Separate accepted baseline/final quote images and
-the canonical baseline-prefix count let downstream recovery preserve available
-post-snapshot trades. Accepted raw application payloads include metadata-only
-messages with their original channel sequence, first receipt and recovery lane.
-Owner/revision checks reject stale images, subscription reprojection and closed
-sources. Evidence capture is explicitly enabled; default adapters allocate no
-evidence payload or extra quote buffers. `recovery_identity` binds the actual
-active wire locate/padded stock to canonical metadata checks. The opt-in
-`of_runtime/nasdaq-recovery` driver owns this evidence and the metadata handoff.
+The `0.6.0` release is being prepared and is not published yet. The candidate
+adds market-data recovery and normalization capabilities while preserving the
+existing Rust API according to the current compatibility check. These are
+composable integration components; they do not provide turnkey venue
+connectivity or certify a deployment.
 
-The opt-in Binance snapshot service exposes immutable `BinanceRecoveryImage`
-values for downstream atomic recovery. Each image binds the actual service owner,
-symbol generation and accepted subscribed book projection; revalidation rejects
-stale/foreign images, source gaps and lost readiness. This is book recovery
-evidence, independently of trade-history recovery and metadata permission.
+- **CME channel 310:** schema-bound definition decoding, packet and
+  instrument-level sequence admission, bounded MBP state, and snapshot/replay
+  recovery components. Hosts still supply the exact schema binding, feed I/O,
+  replay storage, and venue policy. Follow the [CME packet path](#cme-mdp-30-packet-and-arbitration-boundary),
+  [instrument sequence](#cme-instrument-level-sequence-boundary),
+  [book state](#cme-market-by-price-state), and
+  [snapshot recovery](#cme-mbp-snapshot-and-incremental-recovery).
+- **Scoped readiness and recovery evidence:** opt-in Nasdaq and Binance
+  integrations can bind readiness to fixed consumer scopes and revoke it before
+  recovery or cleanup. Owner-bound recovery images carry book evidence without
+  granting metadata readiness or trading permission. See
+  [Nasdaq readiness and recovery](#nasdaq-canonical-runtime-bridge) and
+  [Binance depth reconciliation](#opt-in-binance-spot-depth-reconciliation).
+- **Shared integration pieces:** bounded SBE groups, range-aware REST snapshot
+  recovery, WebSocket session policies, and replay/capture support provide
+  reusable boundaries without taking ownership of host sockets or credentials.
+  Start at [SBE decoding](#sbe-wire-foundation), [REST snapshot recovery](#range-based-rest-recovery-and-websocket-limits),
+  [WebSocket policy](#range-based-rest-recovery-and-websocket-limits), and
+  [fixture replay](#datagram-fixture-replay).
 
-`of_adapters` defines the provider boundary between venue-specific feeds and the normalized Orderflow runtime.
-It standardizes lifecycle, subscription, polling, and health reporting while keeping provider protocol details isolated.
+See the [0.6.0 candidate release notes](../../RELEASE_NOTES.md) for package
+versions and release gates, and the [cumulative changelog](../../CHANGELOG.md)
+for the itemized 0.6.0 change history. The candidate is still in preparation.
+
+## How to use this reference
+
+The sections below follow the route from adapter contract to usable venue data.
+Choose the path that matches the integration task:
+
+| Task | Read in this order |
+| --- | --- |
+| Understand the runtime boundary | [Core API](#core-api) → [trait contract](#trait-contract) → [health semantics](#health-semantics) |
+| Use a supported provider | [choose an adapter](#choosing-an-adapter) → [create it](#create-an-adapter) → provider-specific section below |
+| Add a venue integration | [adapter authoring](#how-to-create-your-own-adapter) → [composable SDK](#composable-venue-sdk) → [authoring checklist](#adapter-authoring-checklist) |
+| Trace CME data into a book | [SBE foundation](#sbe-wire-foundation) → [packet admission](#cme-mdp-30-packet-and-arbitration-boundary) → [instrument sequence](#cme-instrument-level-sequence-boundary) → [definitions](#cme-instrument-definition-state) → [book](#cme-market-by-price-state) → [recovery](#cme-mbp-snapshot-and-incremental-recovery) |
+| Trace Nasdaq data into runtime events | [live service](#nasdaq-live-and-recovery-service) → [ITCH codec](#nasdaq-totalview-itch-50-payload-codec) → [canonical bridge](#nasdaq-canonical-runtime-bridge) → [runtime composition](#production-composition-nasdaq-feed-into-the-runtime) |
+| Reconcile Binance depth after startup or a gap | [REST/stream recovery](#binance-rest-bootstrap-and-automatic-depth-recovery) → [atomic snapshot replay](#atomic-binance-snapshot-replay) → [readiness evidence](#binance-accepted-book-evidence) |
+| Test or investigate captured input | [capture and replay topics](#datagram-fixture-replay) → [conformance matrices](#cme-conformance-fault-matrix) |
+| Find a symbol's exact declaration | [public API inventory](#public-api-inventory) |
+
+## Data flow and responsibility boundaries
+
+The adapter normalizes provider messages and reports continuity; the runtime
+consumes normalized events. Recovery, readiness, and deployment policy connect
+those two stages, but remain separate decisions.
+
+```mermaid
+flowchart LR
+    Host[Host config and credentials] --> Source[Venue source or SDK]
+    Source --> Transport[Transport or host-owned input]
+    Transport --> Decode[Protocol decode and validation]
+    Decode --> Sequence[Sequence admission]
+    Sequence --> Recovery[Snapshot and replay recovery]
+    Recovery --> Normalize[Canonical book and trade events]
+    Normalize --> Runtime[Orderflow runtime]
+    Host --> Readiness[Host readiness and permission]
+    Recovery --> Readiness
+    Readiness --> Runtime
+```
+
+For the public boundary, start with [`MarketDataAdapter`](src/contracts/adapter_contract.rs#L49)
+and [`RawEvent`](src/contracts/adapter_contract.rs#L12). For concrete paths,
+follow the [CME channel-310 workflow](#cme-mdp-30-packet-and-arbitration-boundary)
+or the [Nasdaq runtime composition](#production-composition-nasdaq-feed-into-the-runtime).
+The [adapter authoring guide](#how-to-create-your-own-adapter) explains the
+host/provider split for integrations that need a different path.
+
+## Core API
+
+The adapter boundary turns venue messages into the two normalized event forms
+that the runtime understands. These contracts also define who owns connection
+lifecycle, what a subscription requests, and which health details are safe to
+use for supervision.
+
+| API | Declaration | Meaning |
+| --- | --- | --- |
+| [`MarketDataAdapter`](src/contracts/adapter_contract.rs#L49) | [`adapter_contract.rs`](src/contracts/adapter_contract.rs#L49) | Provider extension point. The runtime calls its lifecycle methods and consumes its normalized events. |
+| [`connect`](src/contracts/adapter_contract.rs#L51), [`subscribe`](src/contracts/adapter_contract.rs#L53), [`unsubscribe`](src/contracts/adapter_contract.rs#L55), [`poll`](src/contracts/adapter_contract.rs#L57) | [[`MarketDataAdapter`](src/contracts/adapter_contract.rs#L49) implementation contract](src/contracts/adapter_contract.rs#L49) | Establish a session, manage one symbol, and append ready events in source order. `poll` returns how many events it appended. |
+| [`RawEvent::Book`](src/contracts/adapter_contract.rs#L14), [`RawEvent::Trade`](src/contracts/adapter_contract.rs#L16) | [`RawEvent`](src/contracts/adapter_contract.rs#L12) | Normalized book mutation or trade print. Provider-native messages do not cross this boundary. |
+| [`SubscribeReq`](src/contracts/adapter_status.rs#L12), [`symbol`](src/contracts/adapter_status.rs#L14), [`depth_levels`](src/contracts/adapter_status.rs#L16) | [`adapter_status.rs`](src/contracts/adapter_status.rs#L12) | Canonical instrument and requested depth. Providers may document a different supported depth. |
+| [`AdapterHealth`](src/contracts/adapter_status.rs#L21) | [`adapter_status.rs`](src/contracts/adapter_status.rs#L21) | Small compatibility view for connected/degraded state and the latest error. |
+| [`AdapterHealth::connected`](src/contracts/adapter_status.rs#L23), [`AdapterHealth::degraded`](src/contracts/adapter_status.rs#L25), [`AdapterHealth::last_error`](src/contracts/adapter_status.rs#L27), [`AdapterHealth::protocol_info`](src/contracts/adapter_status.rs#L29) | [`AdapterHealth`](src/contracts/adapter_status.rs#L21) fields | Distinguish an up connection from a feed that is reconnecting or otherwise unsafe for normal quality gating. |
+| [`AdapterOperationalStatus`](src/contracts/adapter_status.rs#L107) | [`adapter_status.rs`](src/contracts/adapter_status.rs#L107) | On-demand control-plane snapshot for queue bounds, sequence gaps, freshness, capture, subscriptions, and redacted endpoint. It is not built on the polling hot path. |
+| [`AdapterConfig`](src/contracts/adapter_config.rs#L11), [`ProviderKind`](src/contracts/adapter_discovery.rs#L10) | [`adapter_config.rs`](src/contracts/adapter_config.rs#L11) and [`adapter_discovery.rs`](src/contracts/adapter_discovery.rs#L10) | Factory selection and provider configuration. [`ProviderKind`](src/contracts/adapter_discovery.rs#L10) identifies Mock, Rithmic, CQG, or Binance. |
+| [`ProviderKind::Mock`](src/contracts/adapter_discovery.rs#L12), [`ProviderKind::Rithmic`](src/contracts/adapter_discovery.rs#L14), [`ProviderKind::Cqg`](src/contracts/adapter_discovery.rs#L16), [`ProviderKind::Binance`](src/contracts/adapter_discovery.rs#L18) | [`ProviderKind`](src/contracts/adapter_discovery.rs#L10) variants | Select a deterministic test adapter or one of the feature-gated live providers. CME and Nasdaq bridges are constructed through their dedicated APIs, not this enum. |
+| [`AdapterError::Disconnected`](src/contracts/adapter_contract.rs#L23), [`AdapterError::NotConfigured`](src/contracts/adapter_contract.rs#L25), [`AdapterError::FeatureDisabled`](src/contracts/adapter_contract.rs#L27), [`AdapterError::Other`](src/contracts/adapter_contract.rs#L29) | [`AdapterError`](src/contracts/adapter_contract.rs#L21) variants | Report lifecycle, configuration, build-feature, or provider failures without making callers parse error strings. |
+| [`CredentialsRef`](src/contracts/adapter_config.rs#L35) | [`adapter_config.rs`](src/contracts/adapter_config.rs#L35) | Names environment variables that hold secrets; the struct does not contain the secret values. |
+| [`create_adapter`](src/contracts/adapter_factory.rs#L11) | [`adapter_factory.rs`](src/contracts/adapter_factory.rs#L11) | Builds factory-supported providers. Live providers require their Cargo feature and provider configuration. |
+| [`AdapterDescriptor`](src/contracts/adapter_discovery.rs#L97) and [`AdapterQualityLevel`](src/contracts/adapter_discovery.rs#L34) | [`adapter_discovery.rs`](src/contracts/adapter_discovery.rs#L34) | Describe compiled capabilities and declared evidence. A descriptor is not provider certification. |
+
+The API index links symbols to their exact Rust declarations or method implementations. The tables below group those same contracts by the data path they support.
+
+### Protocol and transport foundations
+
+| Component | Public symbols and implementations | Purpose |
+| --- | --- | --- |
+| Binary foundation | [`ByteCursor`](src/protocols/binary.rs#L78), [`BinaryByteOrder`](src/protocols/binary.rs#L12), [`BinaryDecodeError`](src/protocols/binary.rs#L22) | Reads bounded borrowed bytes using an explicit byte order and typed decoding errors. |
+| SBE foundation | [`SbeMessageHeader`](src/protocols/sbe.rs#L176), [`SbeMessage`](src/protocols/sbe.rs#L267), [`SbeGroupLimits`](src/protocols/sbe.rs#L346), [`SbeRepeatingGroup`](src/protocols/sbe.rs#L429)<br>[`SbeGroupEntry`](src/protocols/sbe.rs#L520), [`SbeRepeatingGroupIter`](src/protocols/sbe.rs#L553), [`SbeRepeatingGroupCursor`](src/protocols/sbe_group.rs#L88), [`SbeVariableData`](src/protocols/sbe_variable.rs#L85)<br>[`SbeVariableDataLength`](src/protocols/sbe_variable.rs#L16), [`SbeVariableDataError`](src/protocols/sbe_variable.rs#L48), [`SbeDecodeError`](src/protocols/sbe.rs#L37) | Decodes borrowed SBE headers, messages, bounded repeating groups, nested entries, and variable data. |
+| Framing | [`LengthPrefixedFramer`](src/protocols/framing.rs#L148), [`LengthPrefixedFrame`](src/protocols/framing.rs#L120), [`FramingError`](src/protocols/framing.rs#L15) | Reassembles bounded length-prefixed stream messages without owning the socket. |
+| Datagram input | [`DatagramBatch`](src/protocols/datagram.rs#L147), [`DatagramBatchLimits`](src/protocols/datagram.rs#L13), [`DatagramBatchError`](src/protocols/datagram.rs#L90) | Validates batches of borrowed datagrams against packet-count and byte limits. |
+| Message policy | [`MessagePolicy`](src/protocols/message_policy.rs#L209), [`MessageLengthRule`](src/protocols/message_policy.rs#L24), [`MessageDisposition`](src/protocols/message_policy.rs#L174), [`UnknownMessagePolicy`](src/protocols/message_policy.rs#L13) | Applies explicit length and unknown-message handling rules to decoded protocol messages. |
+| Normalization | [`TimestampUnit`](src/contracts/normalization.rs#L16), [`FixedPointScale`](src/contracts/normalization.rs#L116), [`parse_fixed_point`](src/contracts/normalization.rs#L229), [`format_fixed_point`](src/contracts/normalization.rs#L324) | Converts timestamps and fixed-point values using checked integer arithmetic. |
+| Recovery | [`RecoveryController`](src/recovery/recovery.rs#L157), [`RecoveryState`](src/recovery/recovery.rs#L15), [`RecoveryDecision`](src/recovery/recovery.rs#L110), [`RecoveryError`](src/recovery/recovery.rs#L52) | Tracks snapshot barriers, sequence gaps, bounded replay, and live readiness for one domain. |
+| Range-based snapshot recovery | [`UpdateRange`](src/recovery/rest_snapshot.rs#L21), [`RestSnapshotRecovery`](src/recovery/rest_snapshot.rs#L229), [`RestSnapshotRecoveryDecision`](src/recovery/rest_snapshot.rs#L145), [`RestSnapshotRecoveryError`](src/recovery/rest_snapshot.rs#L84) | Coordinates ranged WebSocket updates with an authoritative REST snapshot. |
+| WebSocket policy | [`WebSocketPolicy`](src/websocket/websocket_policy.rs#L20), [`WebSocketPolicyState`](src/websocket/websocket_policy.rs#L157), [`WebSocketPolicyError`](src/websocket/websocket_policy.rs#L88) | Tracks connection age, control-message budgets, and provider stream limits. |
+| Sequence foundation | [`SequenceDomain`](src/recovery/sequence.rs#L9), [`SequenceTracker`](src/recovery/sequence.rs#L78), [`SequenceObservation`](src/recovery/sequence.rs#L25) | Classifies first, contiguous, duplicate, gap, and stale sequence observations. |
+
+### CME market-data path
+
+| Component | Public symbols and implementations | Purpose |
+| --- | --- | --- |
+| Exact CME channel profile | [`CmeMdpChannel310BookProfile`](src/venues/cme/cme_mdp_profile.rs#L166), [`CmeMdpBookTemplate`](src/venues/cme/cme_mdp_profile.rs#L38), [`CmeMdpProfileError`](src/venues/cme/cme_mdp_profile.rs#L68) | Checks the supported channel-310 schema identity and book template before decoding. |
+| CME incremental MBP view | [`CmeMdpMbpNullValues`](src/venues/cme/cme_incremental.rs#L26), [`CmeMdpMbpEntryLayout`](src/venues/cme/cme_incremental.rs#L57), [`CmeMdpMbpIncrementalLayout`](src/venues/cme/cme_incremental.rs#L170), [`CmeMdpMbpDecodeError`](src/venues/cme/cme_incremental.rs#L234)<br>[`CmeMdpMbpEntryError`](src/venues/cme/cme_incremental.rs#L332), [`CmeMdpMbpEntry`](src/venues/cme/cme_incremental.rs#L402), [`CmeMdpMbpIncremental`](src/venues/cme/cme_incremental.rs#L488), [`CmeMdpMbpEntryIter`](src/venues/cme/cme_incremental.rs#L635) | Maps schema-supplied CME field layouts into validated borrowed MBP rows and updates. |
+| CME MDP packet boundary | [`CmeMdpUdpPacket`](src/venues/cme/cme_mdp.rs#L60), [`CmeMdpMessageIter`](src/venues/cme/cme_mdp.rs#L108), [`CmeMdpArbitrator`](src/venues/cme/cme_mdp.rs#L218), [`CmeMdpPacketObservation`](src/venues/cme/cme_mdp.rs#L149)<br>[`CmeMdpSequenceError`](src/venues/cme/cme_mdp.rs#L189), [`CmeMdpDecodeError`](src/venues/cme/cme_mdp.rs#L22), [`CmeMdpFeed`](src/venues/cme/cme_channel.rs#L38), [`CmeMdpChannelError`](src/venues/cme/cme_channel.rs#L48)<br>[`CmeMdpAdmittedPacket`](src/venues/cme/cme_channel.rs#L84), [`CmeMdpChannelAdmission`](src/venues/cme/cme_channel.rs#L133), [`CmeMdpChannelSequencer`](src/venues/cme/cme_channel.rs#L208) | Validates packet framing and arbitrates redundant-feed sequences before message decoding. |
+| CME instrument sequencing | [`CmeMdpInstrumentSequenceTable`](src/venues/cme/cme_instrument_sequence.rs#L107), [`CmeMdpInstrumentSequenceObservation`](src/venues/cme/cme_instrument_sequence.rs#L45), [`CmeMdpInstrumentSequenceError`](src/venues/cme/cme_instrument_sequence.rs#L13) | Tracks each instrument’s RptSeq independently from channel packet continuity. |
+| CME instrument definitions | [`CmeMdpInstrumentDefinition`](src/venues/cme/cme_instrument_definition/state.rs#L21), [`CmeMdpInstrumentDefinitionAction`](src/venues/cme/cme_instrument_definition/contracts.rs#L19), [`CmeMdpInstrumentDefinitionApply`](src/venues/cme/cme_instrument_definition/state.rs#L69), [`CmeMdpInstrumentDefinitionTable`](src/venues/cme/cme_instrument_definition/state.rs#L178)<br>[`CmeMdpInstrumentDefinitionError`](src/venues/cme/cme_instrument_definition/state.rs#L89) | Stores validated CME instrument reference data and applies ordered definition updates. |
+| CME identity and event time | [`CmeMdpEventTimestamps`](src/venues/cme/cme_identity.rs#L21), [`CmeMdpInstrumentDirectoryEntry`](src/venues/cme/cme_identity.rs#L73), [`CmeMdpInstrumentDirectoryError`](src/venues/cme/cme_identity.rs#L123), [`CmeMdpInstrumentDirectoryApply`](src/venues/cme/cme_identity.rs#L232)<br>[`CmeMdpInstrumentDirectory`](src/venues/cme/cme_identity.rs#L263) | Joins SecurityID to bounded symbol identity and keeps exchange, gateway, and host times distinct. |
+| CME aggregate book state | [`CmeMdpMbpBook`](src/venues/cme/cme_mbp.rs#L296), [`CmeMdpMbpLevel`](src/venues/cme/cme_mbp.rs#L60), [`CmeMdpMbpUpdate`](src/venues/cme/cme_mbp.rs#L83), [`CmeMdpMbpUpdateAction`](src/venues/cme/cme_mbp.rs#L24)<br>[`CmeMdpMbpApply`](src/venues/cme/cme_mbp.rs#L118), [`CmeMdpMbpBookError`](src/venues/cme/cme_mbp.rs#L150) | Applies validated Market by Price level changes to a fixed-capacity per-instrument book. |
+| CME MBP recovery | [`CmeMdpMbpRecoveryCoordinator`](src/venues/cme/cme_recovery.rs#L236), [`CmeMdpMbpRecoverySnapshot`](src/venues/cme/cme_recovery.rs#L136), [`CmeMdpMbpRecoveryState`](src/venues/cme/cme_recovery.rs#L14), [`CmeMdpMbpRecoveryDecision`](src/venues/cme/cme_recovery.rs#L183)<br>[`CmeMdpMbpRecoveryError`](src/venues/cme/cme_recovery.rs#L56), [`CmeMdpMbpRecoverySessionError`](src/venues/cme/cme_recovery_session.rs#L20), [`CmeMdpMbpRecoverySessionDecision`](src/venues/cme/cme_recovery_session.rs#L69), [`CmeMdpMbpRecoverySession`](src/venues/cme/cme_recovery_session.rs#L124) | Coordinates snapshot installation, incremental replay, and the transition back to live state. |
+
+### Nasdaq protocol and state
+
+| Component | Public symbols and implementations | Purpose |
+| --- | --- | --- |
+| Optional SoupBinTCP profile | [`SoupBinTcpFramer`](src/protocols/soupbintcp.rs#L375), [`SoupBinTcpPacket`](src/protocols/soupbintcp.rs#L295), [`SoupBinTcpSession`](src/protocols/soupbintcp.rs#L741), [`encode_soupbintcp_packet`](src/protocols/soupbintcp.rs#L463) | Decodes SoupBinTCP packets and session messages; transport and credentials remain host-owned. |
+| Optional MoldUDP64 profile | [`MoldUdp64Packet`](src/protocols/moldupd64.rs#L271), [`MoldUdp64Receiver`](src/protocols/moldupd64.rs#L560), [`MoldUdp64Request`](src/protocols/moldupd64.rs#L719), [`encode_moldupd64_packet`](src/protocols/moldupd64.rs#L767) | Decodes MoldUDP64 packets, tracks sequence continuity, and encodes re-request messages. |
+| Optional Nasdaq recovery composition | [`ItchOrderBookRecovery`](src/venues/nasdaq/itch_recovery.rs#L153), [`ItchOrderBookRecoveryDecision`](src/venues/nasdaq/itch_recovery.rs#L82), [`ItchOrderBookRecoveryError`](src/venues/nasdaq/itch_recovery.rs#L21) | Combines Nasdaq book state with a bounded, transport-neutral recovery barrier. |
+| Optional Nasdaq codec | [`NasdaqItch5Codec`](src/venues/nasdaq/itch.rs#L675), [`ItchMessage`](src/venues/nasdaq/itch.rs#L597), [`decode_itch5`](src/venues/nasdaq/itch.rs#L723), [`itch5_message_length`](src/venues/nasdaq/itch.rs#L693)<br>[`itch5_wire_message_length`](src/venues/nasdaq/itch.rs#L710) | Decodes borrowed payloads from the pinned Nasdaq TotalView ITCH specification. |
+| Optional Nasdaq GLIMPSE codec | [`NasdaqGlimpse5Codec`](src/venues/nasdaq/itch_glimpse.rs#L113), [`ItchGlimpseMessage`](src/venues/nasdaq/itch_glimpse.rs#L75), [`ItchGlimpseDecodeError`](src/venues/nasdaq/itch_glimpse.rs#L21), [`decode_glimpse5`](src/venues/nasdaq/itch_glimpse.rs#L136) | Decodes borrowed GLIMPSE snapshot payloads and their ITCH messages. |
+| Optional GLIMPSE order snapshot assembly | [`ItchGlimpseOrderSnapshot`](src/venues/nasdaq/itch_glimpse_snapshot.rs#L96), [`ItchGlimpseSnapshotError`](src/venues/nasdaq/itch_glimpse_snapshot.rs#L17) | Collects a bounded GLIMPSE order snapshot and installs it only after completion. |
+| Optional owned ITCH recovery storage | [`ItchBufferedOrderBookRecovery`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L164), [`ItchBufferedRecoveryError`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L25), [`ItchBufferedReplayDecision`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L108) | Retains bounded ITCH incrementals for snapshot replay without dynamic growth. |
+| Host-owned monotonic recovery budgets | [`RecoveryDeadline`](src/recovery/recovery_deadline.rs#L68), [`RecoveryDeadlineError`](src/recovery/recovery_deadline.rs#L16) | Bounds one recovery generation by a monotonic deadline. |
+| Optional Nasdaq directory | [`ItchStockLocateDirectory`](src/venues/nasdaq/itch_directory.rs#L149), [`ItchInstrument`](src/venues/nasdaq/itch_directory.rs#L18), [`ItchDirectoryError`](src/venues/nasdaq/itch_directory.rs#L93) | Maps session-specific stock-locate values to copied instrument identity. |
+| Optional trading-action observations | [`ItchTradingActionTable`](src/venues/nasdaq/itch_trading_action.rs#L215), [`ItchTradingActionObservation`](src/venues/nasdaq/itch_trading_action.rs#L64), [`ItchTradingActionUpdate`](src/venues/nasdaq/itch_trading_action.rs#L108), [`ItchTradingState`](src/venues/nasdaq/itch_trading_action.rs#L19)<br>[`ItchTradingActionError`](src/venues/nasdaq/itch_trading_action.rs#L126) | Tracks day-scoped Nasdaq trading-action state and sequence evidence. |
+| Optional Reg SHO observations | [`ItchRegShoTable`](src/venues/nasdaq/itch_reg_sho.rs#L188), [`ItchRegShoAction`](src/venues/nasdaq/itch_reg_sho.rs#L18), [`ItchRegShoObservation`](src/venues/nasdaq/itch_reg_sho.rs#L53), [`ItchRegShoUpdate`](src/venues/nasdaq/itch_reg_sho.rs#L85)<br>[`ItchRegShoError`](src/venues/nasdaq/itch_reg_sho.rs#L103) | Tracks day-scoped Nasdaq price-test status and sequence evidence. |
+| Optional System Event observations | [`ItchSystemEventTracker`](src/venues/nasdaq/itch_system_event.rs#L193), [`ItchSystemEventObservation`](src/venues/nasdaq/itch_system_event.rs#L64), [`ItchSystemEventKind`](src/venues/nasdaq/itch_system_event.rs#L17), [`ItchSystemEventUpdate`](src/venues/nasdaq/itch_system_event.rs#L90)<br>[`ItchSystemEventError`](src/venues/nasdaq/itch_system_event.rs#L108) | Tracks accepted system events for a host-owned Nasdaq session generation. |
+| Optional circuit-breaker observations | [`ItchMwcbTracker`](src/venues/nasdaq/itch_mwcb_state.rs#L221), [`ItchMwcbLevel`](src/venues/nasdaq/itch_mwcb_state.rs#L15), [`ItchMwcbLevelsObservation`](src/venues/nasdaq/itch_mwcb_state.rs#L50), [`ItchMwcbStatusObservation`](src/venues/nasdaq/itch_mwcb_state.rs#L77)<br>[`ItchMwcbUpdate`](src/venues/nasdaq/itch_mwcb_state.rs#L103), [`ItchMwcbError`](src/venues/nasdaq/itch_mwcb_state.rs#L128) | Tracks Nasdaq market-wide circuit-breaker levels and status observations. |
+| Optional Nasdaq order state | [`ItchOrderBook`](src/venues/nasdaq/itch_order_book.rs#L564), [`ItchOrder`](src/venues/nasdaq/itch_order_book.rs#L46), [`ItchOrderBookUpdate`](src/venues/nasdaq/itch_order_book.rs#L323), [`ItchOrderBookTransition`](src/venues/nasdaq/itch_order_book.rs#L379)<br>[`ItchOrderBookError`](src/venues/nasdaq/itch_order_book.rs#L118), [`ItchOrderBookSnapshot`](src/venues/nasdaq/itch_order_book.rs#L398), [`ItchOrderBookSnapshotError`](src/venues/nasdaq/itch_order_book.rs#L262) | Maintains bounded displayed orders and validates complete order-book snapshots. |
+| Optional Nasdaq event projection | [`ItchProjectedSymbol`](src/venues/nasdaq/itch_projection.rs#L55), [`ItchProjectedBookAction`](src/venues/nasdaq/itch_projection.rs#L83), [`ItchProjectedEvent`](src/venues/nasdaq/itch_projection.rs#L99), [`ItchProjectionError`](src/venues/nasdaq/itch_projection.rs#L203)<br>[`ItchEventProjector`](src/venues/nasdaq/itch_projection.rs#L253) | Projects decoded ITCH messages into explicit order, trade, directory, and control events. |
+| Composed Nasdaq over SoupBinTCP | [`NasdaqItchSoupBinTcpProfile`](src/venues/nasdaq/itch_soupbintcp.rs#L130), [`ItchSoupBinTcpEvent`](src/venues/nasdaq/itch_soupbintcp.rs#L87), [`ItchSoupBinTcpProfileError`](src/venues/nasdaq/itch_soupbintcp.rs#L28), [`NasdaqItchSoupBinTcpProfile::on_server_packet_projected`](src/venues/nasdaq/itch_soupbintcp.rs#L206) | Applies sequenced SoupBinTCP payloads through ITCH decode, bounded state, and projected callbacks. |
+| Composed Nasdaq over MoldUDP64 | [`NasdaqItchMoldUdp64Profile`](src/venues/nasdaq/itch_moldupd64.rs#L186), [`ItchMoldUdp64Event`](src/venues/nasdaq/itch_moldupd64.rs#L119), [`ItchMoldUdp64MessageEvent`](src/venues/nasdaq/itch_moldupd64.rs#L105), [`ItchMoldUdp64ProfileError`](src/venues/nasdaq/itch_moldupd64.rs#L28)<br>[`NasdaqItchMoldUdp64Profile::on_datagram_projected`](src/venues/nasdaq/itch_moldupd64.rs#L272), [`NasdaqItchMoldUdp64Profile::on_packet_projected`](src/venues/nasdaq/itch_moldupd64.rs#L312) | Applies only contiguous MoldUDP64 packets and projects their validated ITCH messages. |
+
+### Discovery and conformance
+
+| Component | Public symbols and implementations | Purpose |
+| --- | --- | --- |
+| Discovery | [`AdapterDescriptor`](src/contracts/adapter_discovery.rs#L97), [`AdapterQualityLevel`](src/contracts/adapter_discovery.rs#L36), [`adapter_descriptors`](src/contracts/adapter_discovery.rs#L421), [`compiled_adapter_descriptors`](src/contracts/adapter_discovery.rs#L426)<br>[`describe_adapter`](src/contracts/adapter_discovery.rs#L435), [`adapter_feature_enabled`](src/contracts/adapter_discovery.rs#L444) | Reports provider availability, build features, capabilities, and declared quality. |
+| Protocol profiles | [`AdapterProfileDescriptor`](src/profiles/profile.rs#L46), [`AdapterEvidence`](src/profiles/profile.rs#L29), [`AdapterEvidenceKind`](src/profiles/profile.rs#L14), [`adapter_profile_descriptors`](src/profiles/profile.rs#L236)<br>[`compiled_adapter_profile_descriptors`](src/profiles/profile.rs#L241), [`describe_adapter_profile`](src/profiles/profile.rs#L250) | Describes provider profiles and the evidence attached to each profile. |
+| Exact wire-profile discovery | [`AdapterProtocolProfileDescriptor`](src/profiles/wire_profile.rs#L23), [`adapter_protocol_profile_descriptors`](src/profiles/wire_profile.rs#L207), [`compiled_adapter_protocol_profile_descriptors`](src/profiles/wire_profile.rs#L212), [`describe_adapter_protocol_profile`](src/profiles/wire_profile.rs#L221)<br>[`AdapterProtocolProfileConformanceRequirement`](src/profiles/wire_profile_conformance.rs#L13), [`AdapterProtocolProfileConformanceReport`](src/profiles/wire_profile_conformance.rs#L56), [`adapter_protocol_profile_quality_requirements`](src/profiles/wire_profile_conformance.rs#L122), [`evaluate_adapter_protocol_profile_conformance`](src/profiles/wire_profile_conformance.rs#L142)<br>[`adapter_protocol_profile_conformance_report`](src/profiles/wire_profile_conformance.rs#L169), [`AdapterReplayTranscript`](src/capture/replay_transcript.rs#L57), [`AdapterReplayTranscriptSummary`](src/capture/replay_transcript.rs#L29) | Describes exact wire contracts and evaluates their conformance evidence. |
 
 ## CME Security Definition decoding
 
@@ -48,59 +176,21 @@ rows. Callers that need only the scalar definition can keep using the existing
 decoders. Repo collateral details are not yet retained, and these views do not
 infer option display format or VTT eligibility.
 
-## Nasdaq canonical runtime bridge
-
-`ItchMarketDataAdapter<C>` owns the Nasdaq recovery service and implements the
-existing `MarketDataAdapter` trait. It validates explicit stock-locate/core-ID
-mappings, checked price/quantity scales, and a host-resolved source-midnight UTC
-epoch anchor. Displayed orders aggregate into depth-ranked quotes; tentative
-order transitions and trades remain in application order. Late normalization
-failure preserves caller output and accepted book/diagnostic state.
-
-The default `ItchNoAggressor` records trades without inventing a core side.
-Applications supply an explicit `ItchTradeClassifier` to emit TradePrint, with
-classification provenance available alongside unclassified/non-printable
-observations. Later snapshot-covered trade-history gaps fail closed by default;
-quote-only recovery requires an explicit policy and reports the gap. Broken
-trades require host analytics rebuild because RawEvent has no retraction form.
-See the [canonical bridge runbook](https://github.com/gregorian-09/orderflow/blob/main/docs/ops/nasdaq-canonical-bridge.md).
-
-```no_run
-# #[cfg(feature = "nasdaq_itch")]
-# fn example(service: of_adapters::ItchServiceConfig, source_midnight_epoch_ns: u64)
-# -> Result<(), Box<dyn std::error::Error>> {
-use of_adapters::{FixedPointScale, ItchMarketDataAdapter, ItchNoAggressor,
-    ItchNormalizationConfig, ItchSymbolMapping, MarketDataAdapter, SubscribeReq};
-use of_core::SymbolId;
-let symbol = SymbolId { venue: "NASDAQ".into(), symbol: "AAPL".into() };
-let mapping = ItchSymbolMapping::new(1, *b"AAPL    ", symbol.clone(),
-    FixedPointScale::new(4)?, FixedPointScale::new(0)?)?;
-let normalization = ItchNormalizationConfig::new(vec![mapping],
-    source_midnight_epoch_ns, 10, 4096)?;
-let mut adapter = ItchMarketDataAdapter::new(service, normalization, ItchNoAggressor)?;
-adapter.connect()?;
-adapter.subscribe(SubscribeReq { symbol, depth_levels: 10 })?;
-let mut events = Vec::new();
-adapter.poll(&mut events)?;
-// Pass the adapter to of_runtime::Engine::new for the canonical runtime path.
-# Ok(())
-# }
-```
-
 ## Nasdaq live and recovery service
 
-With `nasdaq_itch`, `ItchRecoveryService` owns configured MoldUDP64 live and
+With [`nasdaq_itch`](Cargo.toml#L27), [`ItchRecoveryService`](src/venues/nasdaq/itch_service/mod.rs#L48) owns configured MoldUDP64 live and
 retransmission sockets plus a SoupBinTCP GLIMPSE client. It buffers/reorders
 bounded payloads, requests missing ranges, falls back to GLIMPSE, retries under
 one original deadline, and atomically publishes complete snapshot/replay books.
 Cancellation and terminal errors revoke readiness and release sockets. Explicit
 restart retains the accepted minimum anchor and known stream high-water mark.
-Enable `transport-tls` for verified GLIMPSE TLS. Call `poll()` regularly to drive
+Create the service with [`ItchRecoveryService::connect`](src/venues/nasdaq/itch_service/mod.rs#L82).
+Enable [`transport-tls`](Cargo.toml#L20) for verified GLIMPSE TLS. Call [`ItchRecoveryService::poll`](src/venues/nasdaq/itch_service/mod.rs#L238) regularly to drive
 I/O, idle deadlines, and scheduled retries; connect attempts are synchronously
 bounded. Book continuity does not establish metadata readiness or permission.
-See the [service runbook](https://github.com/gregorian-09/orderflow/blob/main/docs/ops/nasdaq-recovery-service.md).
+See the [Nasdaq ITCH reference](../../docs_v1/api-reference/nasdaq-itch.md) for the service and recovery API.
 
-```no_run
+```rust
 # #[cfg(feature = "nasdaq_itch")]
 # fn example() -> Result<(), Box<dyn std::error::Error>> {
 use of_adapters::{ItchGlimpseEndpoint, ItchRecoveryService, ItchServiceConfig,
@@ -126,11 +216,184 @@ service.close();
 # }
 ```
 
+## Nasdaq canonical runtime bridge
+
+[`ItchMarketDataAdapter<C>`](src/venues/nasdaq/itch_bridge/mod.rs#L50) owns the Nasdaq recovery service and implements the
+existing [`MarketDataAdapter`](src/contracts/adapter_contract.rs#L49) trait. It validates explicit stock-locate/core-ID
+mappings, checked price/quantity scales, and a host-resolved source-midnight UTC
+epoch anchor. Displayed orders aggregate into depth-ranked quotes; tentative
+order transitions and trades remain in application order. Late normalization
+failure preserves caller output and accepted book/diagnostic state.
+
+The default [`ItchNoAggressor`](src/venues/nasdaq/itch_bridge/contracts.rs#L279) records trades without inventing a core side.
+Applications supply an explicit [`ItchTradeClassifier`](src/venues/nasdaq/itch_bridge/contracts.rs#L265) to emit TradePrint, with
+classification provenance available alongside unclassified/non-printable
+observations. Later snapshot-covered trade-history gaps fail closed by default;
+quote-only recovery requires an explicit policy and reports the gap. Broken
+trades require host analytics rebuild because RawEvent has no retraction form.
+See the [Nasdaq ITCH reference](../../docs_v1/api-reference/nasdaq-itch.md).
+
+```rust,no_run
+# #[cfg(feature = "nasdaq_itch")]
+# fn example(service: of_adapters::ItchServiceConfig, source_midnight_epoch_ns: u64)
+# -> Result<(), Box<dyn std::error::Error>> {
+use of_adapters::{FixedPointScale, ItchMarketDataAdapter, ItchNoAggressor,
+    ItchNormalizationConfig, ItchSymbolMapping, MarketDataAdapter, SubscribeReq};
+use of_core::SymbolId;
+let symbol = SymbolId { venue: "NASDAQ".into(), symbol: "AAPL".into() };
+let mapping = ItchSymbolMapping::new(1, *b"AAPL    ", symbol.clone(),
+    FixedPointScale::new(4)?, FixedPointScale::new(0)?)?;
+let normalization = ItchNormalizationConfig::new(vec![mapping],
+    source_midnight_epoch_ns, 10, 4096)?;
+let mut adapter = ItchMarketDataAdapter::new(service, normalization, ItchNoAggressor)?;
+adapter.connect()?;
+adapter.subscribe(SubscribeReq { symbol, depth_levels: 10 })?;
+let mut events = Vec::new();
+adapter.poll(&mut events)?;
+// Pass the adapter to of_runtime::Engine::new for the canonical runtime path.
+# Ok(())
+# }
+```
+
+## Production composition: Nasdaq feed into the runtime
+
+This workflow is for a host with a licensed Nasdaq feed. The host supplies the
+venue-issued multicast and GLIMPSE endpoints, secrets, current stock-locate
+mapping, and the source day's UTC anchor. The adapter owns the configured
+transport and recovery service; [`Engine`](../of_runtime/src/engine/engine_core.rs#L47)
+owns adapter lifecycle after construction. Neither successful connection nor
+book recovery proves metadata readiness, certification, or permission to trade.
+
+Build the service from host configuration and secret storage. The code keeps
+credentials out of source and diagnostics and joins the live multicast group
+on the explicitly selected local interface:
+
+```rust
+use of_adapters::{
+    ItchGlimpseEndpoint, ItchServiceConfig, ItchServiceLimits,
+    transport::{DatagramConfig, MulticastMembership, TransportTlsConfig},
+};
+use std::{error::Error, net::{Ipv4Addr, SocketAddr}};
+
+fn build_itch_service(
+    live_bind: SocketAddr,
+    live_group: Ipv4Addr,
+    local_interface: Ipv4Addr,
+    live_source: SocketAddr,
+    recovery_bind: SocketAddr,
+    recovery_peer: SocketAddr,
+    glimpse_peer: SocketAddr,
+    session: [u8; 10],
+    username: &[u8],
+    password: &[u8],
+    tls: Option<TransportTlsConfig>,
+) -> Result<ItchServiceConfig, Box<dyn Error>> {
+    let mut live = DatagramConfig::new(live_bind, 8_192)?;
+    live.add_membership(MulticastMembership::ipv4(live_group, local_interface)?)?;
+    let recovery = DatagramConfig::new(recovery_bind, 8_192)?;
+    let glimpse = ItchGlimpseEndpoint::new(
+        glimpse_peer, session, username, password, tls,
+    )?;
+
+    Ok(ItchServiceConfig::new(
+        live,
+        live_source,
+        recovery,
+        recovery_peer,
+        glimpse,
+        ItchServiceLimits::new(4_096, 4_096, 1_048_576)?,
+    )?)
+}
+```
+
+[`DatagramConfig::new`](src/transport/datagram_config.rs#L91) sets the bind
+address and datagram-size limit. [`MulticastMembership::ipv4`](src/transport/datagram_config.rs#L36)
+selects the group and receiving interface.
+[`ItchGlimpseEndpoint::new`](src/venues/nasdaq/itch_service/contracts.rs#L167)
+validates the peer and fixed-width login values. Supply the credentials from a
+secret store; configure [`TransportTlsConfig`](src/transport/tls.rs#L17) when
+the venue profile requires verified TLS. Build the adapter crate with
+[`nasdaq_itch`](Cargo.toml#L27); enable [`transport-tls`](Cargo.toml#L20) when
+the GLIMPSE connection uses TLS.
+
+Map the session's directory entry and source-day anchor into canonical events,
+then transfer the adapter to the runtime. This example deliberately uses
+[`ItchNoAggressor`](src/venues/nasdaq/itch_bridge/contracts.rs#L279): it records
+trades without inventing a buy/sell classification. A strategy that requires
+trade direction must supply an
+[`ItchTradeClassifier`](src/venues/nasdaq/itch_bridge/contracts.rs#L265)
+based on validated venue evidence.
+
+```rust
+use of_adapters::{
+    FixedPointScale, ItchMarketDataAdapter, ItchNoAggressor,
+    ItchNormalizationConfig, ItchServiceConfig, ItchSymbolMapping,
+};
+use of_core::{DataQualityFlags, SymbolId};
+use of_runtime::{Engine, EngineConfig};
+use of_signals::DeltaMomentumSignal;
+use std::error::Error;
+
+fn run_nasdaq_session(
+    service: ItchServiceConfig,
+    source_midnight_epoch_ns: u64,
+    stock_locate: u16,
+    stock: [u8; 8],
+) -> Result<(), Box<dyn Error>> {
+    let symbol = SymbolId {
+        venue: "NASDAQ".to_owned(),
+        symbol: "AAPL".to_owned(),
+    };
+    let mapping = ItchSymbolMapping::new(
+        stock_locate,
+        stock,
+        symbol.clone(),
+        FixedPointScale::new(4)?,
+        FixedPointScale::new(0)?,
+    )?;
+    let normalization =
+        ItchNormalizationConfig::new(vec![mapping], source_midnight_epoch_ns, 10, 4_096)?;
+    let adapter = ItchMarketDataAdapter::new(service, normalization, ItchNoAggressor)?;
+
+    let mut engine = Engine::new(
+        EngineConfig::default(),
+        adapter,
+        DeltaMomentumSignal::new(1),
+    );
+    engine.start()?;
+    engine.subscribe(symbol.clone(), 10)?;
+
+    // Call from the host's supervised polling loop and propagate feed errors.
+    let events = engine.poll_once(DataQualityFlags::NONE)?;
+    let analytics = engine.analytics_snapshot(&symbol);
+    eprintln!("events={events}, analytics={analytics:?}");
+    engine.stop();
+    Ok(())
+}
+```
+
+[`ItchSymbolMapping::new`](src/venues/nasdaq/itch_bridge/contracts.rs#L65)
+requires the current session's stock locate and exact eight-byte stock field.
+[`FixedPointScale::new`](src/contracts/normalization.rs#L123) defines the
+wire-to-integer scale; do not infer it from displayed prices.
+[`ItchNormalizationConfig::new`](src/venues/nasdaq/itch_bridge/contracts.rs#L143)
+also requires the host-resolved midnight epoch for the source trading day.
+Once moved into [`Engine::new`](../of_runtime/src/engine/engine_core.rs#L95),
+the host must not call adapter lifecycle methods directly. Schedule
+[`Engine::poll_once`](../of_runtime/src/engine/engine_poll.rs#L95) from the
+application's supervised loop and keep downstream admission behind the
+runtime's current readiness and recovery policy.
+
+This is production-oriented composition, not a provider certification claim.
+Validate the licensed profile, multicast routing, source-day clock, symbol
+directory, replay behavior, and failure runbook against the deployment before
+using live data.
+
 ## Atomic Nasdaq snapshot replay
 
-With `nasdaq_itch`, `ItchBufferedOrderBookRecovery::install_snapshot_replay`
+With [`nasdaq_itch`](Cargo.toml#L27), [`ItchBufferedOrderBookRecovery::install_snapshot_replay`](src/venues/nasdaq/itch_buffered_recovery/transaction.rs#L57)
 validates a sealed GLIMPSE snapshot and the entire retained replay in a second
-preallocated `ItchOrderBookRecovery`. Success swaps the complete live book into
+preallocated [`ItchOrderBookRecovery`](src/venues/nasdaq/itch_recovery.rs#L153). Success swaps the complete live book into
 the owner and releases its queue. A late sequence, capacity, or order error
 preserves the destination book, readiness, sequence, and retained payloads.
 Scratch must match the owner’s domain, order capacity, and message limit; its
@@ -147,22 +410,22 @@ Related implementations live under these umbrella directories in `src/`:
 | `contracts/` | Adapter configuration, lifecycle contracts, discovery, factories, status, and normalization. |
 | `protocols/` | Binary decoding, framing, datagrams, SoupBinTCP, MoldUDP64, and SBE. |
 | `profiles/` | Wire profiles, discovery evidence, and profile conformance. |
-| `recovery/` | Shared sequence tracking, recovery coordination, deadlines, and REST snapshot policy. |
+| [`recovery/`](src/venues/nasdaq/itch_service/contracts.rs#L194) | Shared sequence tracking, recovery coordination, deadlines, and REST snapshot policy. |
 | `capture/` | Capture containers, deterministic replay, timing, and recorded session events. |
 | `websocket/` | Shared WebSocket transport, close handling, and connection policy. |
 | `venues/` | Binance, CQG, and Rithmic adapters, plus CME and Nasdaq protocol families. |
 | `sdk/` | Transport and venue composition contracts and orchestration. |
-| `transport/` | Bounded TCP, TLS, UDP, multicast, and HTTP backends. |
+| [`transport/`](src/venues/nasdaq/itch_service/contracts.rs#L47) | Bounded TCP, TLS, UDP, multicast, and HTTP backends. |
 | `testing/` | Shared crate-level adapter tests. |
 
 `lib.rs` retains the existing module names, feature gates, and re-exports.
 Filesystem grouping does not change public imports such as
-`of_adapters::binance`, `of_adapters::itch`, or `of_adapters::transport`.
+`of_adapters::binance`, `of_adapters::itch`, or [`of_adapters::transport`](src/venues/nasdaq/itch_service/contracts.rs#L47).
 
 ## Reusable binary streams
 
-[`transport::StreamTransport`] provides bounded nonblocking TCP and verified TLS
-independently of venue framing. Enable `transport-tls` for TLS; default features
+[`transport::StreamTransport`](src/transport/stream.rs#L161) provides bounded nonblocking TCP and verified TLS
+independently of venue framing. Enable [`transport-tls`](Cargo.toml#L20) for TLS; default features
 remain unchanged. Passing a TLS configuration without that feature fails before
 connecting, with no plaintext fallback. Existing internal WebSocket behavior and
 legacy provider selection remain unchanged.
@@ -172,7 +435,7 @@ System trust, hostname verification and TLS 1.2 minimum remain enabled. Addition
 PEM roots and an optional PKCS#12 client identity are parsed before settings change;
 debug/error formatting excludes identity bytes, passwords and plaintext.
 
-```no_run
+```rust,no_run
 use of_adapters::transport::{
     StreamLimits, StreamSend, StreamTransport, TransportCancellation, TransportControl,
 };
@@ -197,7 +460,7 @@ stream.close();
 
 Receive chunks and individual pending messages have positive configurable caps
 up to 16 MiB each. Buffers are reserved before connecting; subsequent stream I/O
-does not grow these buffers. `begin_send` copies bytes into stable owned storage,
+does not grow these buffers. [`StreamTransport::begin_send`](src/transport/stream.rs#L269) copies bytes into stable owned storage,
 so the caller may reuse its input while partial or blocked writes retain the exact
 remaining bytes. Reads may run between polls. Receive callers supply space for the
 configured chunk; small-buffer rejection happens before consuming socket data.
@@ -216,13 +479,13 @@ close-notify exchange. HTTP remains T02 follow-up work.
 
 ## Reusable UDP and multicast
 
-[`transport::DatagramTransport`] owns a nonblocking UDP socket with a validated
-[`transport::DatagramConfig`]. This backend uses safe `socket2` APIs for options
+[`transport::DatagramTransport`](src/transport/datagram.rs#L68) owns a nonblocking UDP socket with a validated
+[`transport::DatagramConfig`](src/transport/datagram_config.rs#L70). This backend uses safe `socket2` APIs for options
 that must precede binding or are unavailable in `std`: address reuse, IPv6-only
 sockets, outgoing multicast interfaces/hops, and Linux per-socket group delivery.
 Existing provider/config APIs and default feature selection remain unchanged.
 
-```no_run
+```rust,no_run
 use of_adapters::transport::{
     DatagramConfig, DatagramTransport, MulticastMembership,
     TransportCancellation, TransportControl,
@@ -251,9 +514,9 @@ configured limit plus one byte. Successful receives copy one complete datagram
 and retain its OS source address; empty datagrams are valid data. Small caller
 buffers, invalid destinations, over-limit sends and expired/cancelled controls
 fail before socket I/O and preserve state. A consumed over-limit packet produces
-`DatagramReceive::Oversized`, leaves caller output unchanged and reports a size
+[`DatagramReceive::Oversized`](src/transport/datagram.rs#L44), leaves caller output unchanged and reports a size
 **lower bound**. On Windows, a Winsock truncation error loses source information
-through `std`, so that outcome explicitly reports `source: None`. Pending and
+through `std`, so that outcome explicitly reports [`source: None`](src/sdk/contracts.rs#L179). Pending and
 error outcomes also preserve caller output; the next datagram remains separate.
 
 Configuration admits at most 32 distinct receive group/interface pairs, rejects
@@ -285,128 +548,61 @@ and [Winsock recvfrom contract](https://learn.microsoft.com/en-us/windows/win32/
 for the platform receive/truncation semantics used here. HTTP/HTTPS is the
 remaining T02 backend; this change alone does not complete that package.
 
-## Core API
+## 0.6.0 candidate adapter changes
 
-- Trait: [`MarketDataAdapter`]
-- Factory: [`create_adapter`]
-- Events: [`RawEvent`] (`Book`, `Trade`)
-- Config: [`AdapterConfig`], [`ProviderKind`], [`CredentialsRef`]
-- Health: [`AdapterHealth`], [`AdapterOperationalStatus`],
-  [`AdapterRuntimeMode`], [`AdapterConnectionState`]
-- Binary foundation: [`ByteCursor`], [`BinaryByteOrder`],
-  [`BinaryDecodeError`]
-- SBE foundation: [`SbeMessageHeader`], [`SbeMessage`], [`SbeGroupLimits`],
-  [`SbeRepeatingGroup`], [`SbeGroupEntry`], [`SbeRepeatingGroupIter`],
-  [`SbeRepeatingGroupCursor`], [`SbeVariableData`],
-  [`SbeVariableDataLength`], [`SbeVariableDataError`], [`SbeDecodeError`]
-- Exact CME channel profile: [`CmeMdpChannel310BookProfile`],
-  [`CmeMdpBookTemplate`], [`CmeMdpProfileError`]
-- CME incremental MBP view: [`CmeMdpMbpNullValues`],
-  [`CmeMdpMbpEntryLayout`], [`CmeMdpMbpIncrementalLayout`],
-  [`CmeMdpMbpDecodeError`], [`CmeMdpMbpEntryError`],
-  [`CmeMdpMbpEntry`], [`CmeMdpMbpIncremental`], [`CmeMdpMbpEntryIter`]
-- CME MDP packet boundary: [`CmeMdpUdpPacket`], [`CmeMdpMessageIter`],
-  [`CmeMdpArbitrator`], [`CmeMdpPacketObservation`],
-  [`CmeMdpSequenceError`], [`CmeMdpDecodeError`], [`CmeMdpFeed`],
-  [`CmeMdpChannelError`], [`CmeMdpAdmittedPacket`],
-  [`CmeMdpChannelAdmission`], [`CmeMdpChannelSequencer`]
-- CME instrument sequencing: [`CmeMdpInstrumentSequenceTable`],
-  [`CmeMdpInstrumentSequenceObservation`],
-  [`CmeMdpInstrumentSequenceError`]
-- CME instrument definitions: [`CmeMdpInstrumentDefinition`],
-  [`CmeMdpInstrumentDefinitionAction`], [`CmeMdpInstrumentDefinitionApply`],
-  [`CmeMdpInstrumentDefinitionTable`],
-  [`CmeMdpInstrumentDefinitionError`]
-- CME identity and event time: [`CmeMdpEventTimestamps`],
-  [`CmeMdpInstrumentDirectoryEntry`], [`CmeMdpInstrumentDirectoryError`],
-  [`CmeMdpInstrumentDirectoryApply`], [`CmeMdpInstrumentDirectory`]
-- CME aggregate book state: [`CmeMdpMbpBook`], [`CmeMdpMbpLevel`],
-  [`CmeMdpMbpUpdate`], [`CmeMdpMbpUpdateAction`], [`CmeMdpMbpApply`],
-  [`CmeMdpMbpBookError`]
-- CME MBP recovery: [`CmeMdpMbpRecoveryCoordinator`],
-  [`CmeMdpMbpRecoverySnapshot`], [`CmeMdpMbpRecoveryState`],
-  [`CmeMdpMbpRecoveryDecision`], [`CmeMdpMbpRecoveryError`],
-  [`CmeMdpMbpRecoverySessionError`],
-  [`CmeMdpMbpRecoverySessionDecision`], [`CmeMdpMbpRecoverySession`]
-- Framing: [`LengthPrefixedFramer`], [`LengthPrefixedFrame`],
-  [`FramingError`]
-- Optional SoupBinTCP profile: `SoupBinTcpFramer`, `SoupBinTcpPacket`,
-  `SoupBinTcpSession`, `encode_soupbintcp_packet`
-- Optional MoldUDP64 profile: `MoldUdp64Packet`, `MoldUdp64Receiver`,
-  `MoldUdp64Request`, `encode_moldupd64_packet`
-- Datagram input: [`DatagramBatch`], [`DatagramBatchLimits`],
-  [`DatagramBatchError`]
-- Message policy: [`MessagePolicy`], [`MessageLengthRule`],
-  [`MessageDisposition`], [`UnknownMessagePolicy`]
-- Normalization: [`TimestampUnit`], [`FixedPointScale`],
-  [`parse_fixed_point`], [`format_fixed_point`]
-- Recovery: [`RecoveryController`], [`RecoveryState`],
-  [`RecoveryDecision`], [`RecoveryError`]
-- Range-based snapshot recovery: [`UpdateRange`], [`RestSnapshotRecovery`],
-  [`RestSnapshotRecoveryDecision`], [`RestSnapshotRecoveryError`]
-- WebSocket policy: [`WebSocketPolicy`], [`WebSocketPolicyState`],
-  [`WebSocketPolicyError`]
-- Optional Nasdaq recovery composition: `ItchOrderBookRecovery`,
-  `ItchOrderBookRecoveryDecision`, and `ItchOrderBookRecoveryError`
-- Sequence foundation: [`SequenceDomain`], [`SequenceTracker`],
-  [`SequenceObservation`]
-- Discovery: [`AdapterDescriptor`], [`AdapterQualityLevel`],
-  [`adapter_descriptors`], [`compiled_adapter_descriptors`],
-  [`describe_adapter`], [`adapter_feature_enabled`]
-- Protocol profiles: [`AdapterProfileDescriptor`], [`AdapterEvidence`],
-  [`AdapterEvidenceKind`], [`adapter_profile_descriptors`],
-  [`compiled_adapter_profile_descriptors`], [`describe_adapter_profile`]
-- Exact wire-profile discovery: [`AdapterProtocolProfileDescriptor`],
-  [`adapter_protocol_profile_descriptors`],
-  [`compiled_adapter_protocol_profile_descriptors`],
-  [`describe_adapter_protocol_profile`],
-  [`AdapterProtocolProfileConformanceRequirement`],
-  [`AdapterProtocolProfileConformanceReport`],
-  [`adapter_protocol_profile_quality_requirements`],
-  [`evaluate_adapter_protocol_profile_conformance`],
-  [`adapter_protocol_profile_conformance_report`],
-  [`AdapterReplayTranscript`],
-  [`AdapterReplayTranscriptSummary`]
-- Optional Nasdaq codec: `NasdaqItch5Codec`, `ItchMessage`, `decode_itch5`,
-  `itch5_message_length`, `itch5_wire_message_length`
-- Optional Nasdaq GLIMPSE codec: `NasdaqGlimpse5Codec`, `ItchGlimpseMessage`,
-  `ItchGlimpseDecodeError`, `decode_glimpse5`
-- Optional GLIMPSE order snapshot assembly: `ItchGlimpseOrderSnapshot`,
-  `ItchGlimpseSnapshotError`
-- Optional owned ITCH recovery storage: `ItchBufferedOrderBookRecovery`,
-  `ItchBufferedRecoveryError`, `ItchBufferedReplayDecision`
-- Host-owned monotonic recovery budgets: `RecoveryDeadline`, `RecoveryDeadlineError`
-- Optional Nasdaq directory: `ItchStockLocateDirectory`, `ItchInstrument`,
-  `ItchDirectoryError`
-- Optional trading-action observations: `ItchTradingActionTable`,
-  `ItchTradingActionObservation`, `ItchTradingActionUpdate`, `ItchTradingState`,
-  `ItchTradingActionError`
-- Optional Reg SHO observations: `ItchRegShoTable`, `ItchRegShoAction`,
-  `ItchRegShoObservation`, `ItchRegShoUpdate`, `ItchRegShoError`
-- Optional System Event observations: `ItchSystemEventTracker`,
-  `ItchSystemEventObservation`, `ItchSystemEventKind`, `ItchSystemEventUpdate`,
-  `ItchSystemEventError`
-- Optional circuit-breaker observations: `ItchMwcbTracker`, `ItchMwcbLevel`,
-  `ItchMwcbLevelsObservation`, `ItchMwcbStatusObservation`, `ItchMwcbUpdate`,
-  `ItchMwcbError`
-- Optional Nasdaq order state: `ItchOrderBook`, `ItchOrder`,
-  `ItchOrderBookUpdate`, `ItchOrderBookTransition`, `ItchOrderBookError`,
-  `ItchOrderBookSnapshot`, and `ItchOrderBookSnapshotError`
-- Optional Nasdaq event projection: `ItchProjectedSymbol`,
-  `ItchProjectedBookAction`, `ItchProjectedEvent`, `ItchProjectionError`,
-  `ItchEventProjector`
-- Optional composed Nasdaq profile: `NasdaqItchSoupBinTcpProfile`,
-  `ItchSoupBinTcpEvent`, `ItchSoupBinTcpProfileError`,
-  `on_server_packet_projected`
-- Optional composed Nasdaq profile: `NasdaqItchMoldUdp64Profile`,
-  `ItchMoldUdp64Event`, `ItchMoldUdp64MessageEvent`,
-  `ItchMoldUdp64ProfileError`, `on_datagram_projected`, `on_packet_projected`
+This section describes the adapter changes included in the current release
+candidate. The [What's new summary](#whats-new-in-the-060-candidate) gives the
+short version; the [cumulative changelog](../../CHANGELOG.md) records exact
+change history across all crates.
 
-## Unreleased
+### Source readiness bindings
+
+The optional [`source-readiness`](Cargo.toml#L19) feature lets the host bind
+active subscriptions to fixed consumer scopes using
+[`ItchMarketDataAdapter::configure_readiness_scopes`](src/venues/nasdaq/itch_bridge/readiness.rs#L26)
+or [`BinanceSnapshotAdapter::configure_readiness_scopes`](src/venues/binance/snapshot_service/readiness.rs#L39).
+Nasdaq channel gaps, metadata changes, reconnects, and shared failures revoke
+the affected bindings before recovery or cleanup. Binance symbol gaps revoke
+that symbol before recovery scheduling, while unrelated symbols can remain
+admitted. Revocation performs no clock reads, callbacks, or I/O. Hosts still
+need fresh validated recovery evidence and independent permission before
+reopening downstream consumers.
+
+### Nasdaq accepted recovery evidence
+
+With evidence capture explicitly enabled, the adapter can expose
+[`ItchRecoveryImage`](src/venues/nasdaq/itch_bridge/publication.rs#L63) and
+bounded [`ItchAcceptedPayload`](src/venues/nasdaq/itch_bridge/publication.rs#L15)
+values. The image separates the accepted baseline quotes from the final quotes
+and reports how many canonical events came from replacing the baseline. The
+payloads retain original channel sequence, first receipt, retransmission lane,
+and bytes, including accepted metadata-only messages. Use
+[`ItchMarketDataAdapter::recovery_identity`](src/venues/nasdaq/itch_bridge/publication.rs#L95)
+to bind metadata checks to the active wire locate and padded stock. Owner and
+revision checks reject stale images; this evidence does not establish metadata
+completeness or permission to trade.
+
+### Binance accepted book evidence
+
+[`BinanceSnapshotAdapter::recovery_image`](src/venues/binance/snapshot_service/publication.rs#L49)
+captures an immutable [`BinanceRecoveryImage`](src/venues/binance/snapshot_service/publication.rs#L16)
+only after REST snapshot and stream reconciliation have made the book ready.
+[`BinanceSnapshotAdapter::validates_recovery_image`](src/venues/binance/snapshot_service/publication.rs#L62)
+checks that the image still belongs to the same service, symbol generation,
+and accepted book. This is book evidence only; it does not include trade
+history, metadata readiness, or consumer permission.
+
+### Range-based REST recovery and WebSocket limits
+
+This group covers two related but separate controls: matching REST snapshots
+to ranged WebSocket updates, then enforcing session age, control-message, and
+stream-count limits. It does not create the HTTP client or own the WebSocket
+connection; use the [bounded HTTP transport](#bounded-http-snapshot-fetching)
+when the host wants the crate's HTTP backend.
 
 The adapter foundation now includes a reusable range-aware recovery contract
 for feeds that publish an authoritative REST or HTTP snapshot beside a
-WebSocket incremental stream. [`RestSnapshotRecovery`] validates inclusive
+WebSocket incremental stream. [`RestSnapshotRecovery`](src/recovery/rest_snapshot.rs#L229) validates inclusive
 update ranges, rejects a snapshot that is older than the first retained
 incremental, distinguishes snapshot-covered updates from applicable overlap,
 and keeps replay bounded without taking ownership of HTTP, TLS, credentials,
@@ -421,32 +617,39 @@ proxies, rate limits, endpoint-specific headers, and deployment policy under
 the user's control.
 
 The same transport-neutral approach applies to WebSocket control-plane
-limits. [`WebSocketPolicy`] describes a maximum connection age, an application
-control-message budget, and a provider stream ceiling. [`WebSocketPolicyState`]
+limits. [`WebSocketPolicy`](src/websocket/websocket_policy.rs#L20) describes a maximum connection age, an application
+control-message budget, and a provider stream ceiling. [`WebSocketPolicyState`](src/websocket/websocket_policy.rs#L157)
 tracks only timestamps and counters, so an adapter can enforce rotation and
 subscription admission without a mutex, allocation, timer task, or async
 runtime. The built-in Binance adapter uses a conservative Spot policy by
-default and exposes additive `with_websocket_policy`,
-`set_websocket_policy`, and `websocket_policy` methods for providers or
+default and exposes additive [`BinanceAdapter::with_websocket_policy`](src/venues/binance/mod.rs#L242),
+[`BinanceAdapter::set_websocket_policy`](src/venues/binance/mod.rs#L252), and [`BinanceAdapter::websocket_policy`](src/venues/binance/mod.rs#L257) methods for providers or
 environments with different documented limits.
 
-The CME MDP packet boundary is also additive. [`CmeMdpUdpPacket`] validates
+### CME packet and channel sequence admission
+
+This path rejects malformed or duplicate channel packets before an SBE decoder
+can mutate instrument state. Continue from channel continuity to
+[instrument-level sequence](#cme-instrument-level-sequence-boundary) and then
+[book recovery](#cme-mbp-snapshot-and-incremental-recovery).
+
+The CME MDP packet boundary is also additive. [`CmeMdpUdpPacket`](src/venues/cme/cme_mdp.rs#L60) validates
 the channel-local packet sequence and gateway sending timestamp, then exposes
-the packet's canonical CME messages through [`CmeMdpWireMessageIter`]. The legacy
-generic-prefix [`CmeMdpMessageIter`] remains available for compatibility.
-[`CmeMdpArbitrator`] classifies redundant Feed A and Feed B packets as first,
+the packet's canonical CME messages through [`CmeMdpWireMessageIter`](src/venues/cme/cme_wire.rs#L27). The legacy
+generic-prefix [`CmeMdpMessageIter`](src/venues/cme/cme_mdp.rs#L108) remains available for compatibility.
+[`CmeMdpArbitrator`](src/venues/cme/cme_mdp.rs#L218) classifies redundant Feed A and Feed B packets as first,
 contiguous, duplicate, gap, or recovery-pending without retaining packets or
 allocating on the decision path. It does not open multicast or TCP sockets and
 does not claim a CME market-data certification level.
 
-The additive [`CmeMdpChannelSequencer`] composes that packet view and
+The additive [`CmeMdpChannelSequencer`](src/venues/cme/cme_channel.rs#L208) composes that packet view and
 arbitrator into one admission boundary. The host supplies the source as
-[`CmeMdpFeed::A`] or [`CmeMdpFeed::B`] and either raw datagram bytes or a
-validated [`CmeMdpUdpPacket`]. The sequencer returns a borrowed
-[`CmeMdpChannelAdmission::First`] or `Applied` packet only when it is safe to
+[`CmeMdpFeed::A`](src/venues/cme/cme_channel.rs#L40) or [`CmeMdpFeed::B`](src/venues/cme/cme_channel.rs#L42) and either raw datagram bytes or a
+validated [`CmeMdpUdpPacket`](src/venues/cme/cme_mdp.rs#L60). The sequencer returns a borrowed
+[`CmeMdpChannelAdmission::First`](src/venues/cme/cme_channel.rs#L135) or [`Applied`](src/venues/cme/cme_channel.rs#L140) packet only when it is safe to
 pass the packet to SBE and venue-profile decoders. Redundant packets are
-classified as `Duplicate`; a missing range becomes `Gap`, and all later
-packets remain `AwaitingRecovery` until the host proves a recovery boundary.
+classified as [`Duplicate`](src/venues/cme/cme_channel.rs#L145); a missing range becomes [`Gap`](src/venues/cme/cme_channel.rs#L154), and all later
+packets remain [`AwaitingRecovery`](src/venues/cme/cme_channel.rs#L165) until the host proves a recovery boundary.
 Malformed datagrams are rejected before sequence state changes. This closes a
 common integration error where each feed is sequenced independently or a
 packet is decoded before duplicate suppression.
@@ -458,13 +661,20 @@ host. Keeping them outside the state machine allows a host to use a portable
 `recv_from` loop, a Linux batch-receive path, or a specialized capture engine
 while retaining exactly the same fail-closed channel semantics.
 
-The additive [`CmeMdpInstrumentSequenceTable`] tracks tag 83 `RptSeq` per CME
+### Instrument identity, sequencing, and event time
+
+Channel continuity is shared by a feed; `RptSeq`, definitions, symbols, and
+event timestamps are scoped to individual CME instruments. These tables join
+the accepted channel packet to the correct book without merging the sequence
+domains.
+
+The additive [`CmeMdpInstrumentSequenceTable`](src/venues/cme/cme_instrument_sequence.rs#L107) tracks tag 83 `RptSeq` per CME
 `SecurityID` in caller-owned fixed storage. It keeps packet-level continuity
 and instrument-level continuity separate, marks one instrument as awaiting
 recovery after a gap, and exposes an explicit boundary reset. Its normal path
 does not allocate, lock, or retain message payloads.
 
-The additive [`CmeMdpInstrumentDefinitionTable`] stores the validated scalar
+The additive [`CmeMdpInstrumentDefinitionTable`](src/venues/cme/cme_instrument_definition/state.rs#L178) stores the validated scalar
 reference data needed to configure one CME instrument's book. It indexes
 `SecurityID` in fixed caller-owned storage and retains `ApplID`,
 `MarketSegmentID`, `MarketDepth`, `LastUpdateTime`, and raw
@@ -473,7 +683,7 @@ that share a timestamp, so a delayed replay cannot silently replace newer
 reference data. Variable-length symbol text, SBE decoding, channel selection,
 and the policy that interprets trading status remain in the venue profile.
 
-The additive [`CmeMdpInstrumentDirectory`] composes that scalar definition
+The additive [`CmeMdpInstrumentDirectory`](src/venues/cme/cme_identity.rs#L263) composes that scalar definition
 with a bounded, copied symbol representation. It is keyed by `SecurityID`,
 trims fixed-width ASCII padding, retains the previous symbol when a modify
 message omits tag 55, and applies the same tag 779 stale/ambiguous protections
@@ -481,19 +691,25 @@ before mutation. The two const-generic capacities make memory explicit: one
 controls the number of instruments and the other controls bytes per symbol.
 Lookups return copied fixed-storage entries, while `symbol()` borrows the
 stored bytes without creating a `String`. The host can allocate a canonical
-[`of_core::SymbolId`] only when it crosses into an owned event or subscription
+[`of_core::SymbolId`](../of_core/src/domain/domain.rs#L15) only when it crosses into an owned event or subscription
 boundary.
 
-The additive [`CmeMdpEventTimestamps`] keeps three clock domains separate:
+The additive [`CmeMdpEventTimestamps`](src/venues/cme/cme_identity.rs#L21) keeps three clock domains separate:
 tag 60 `TransactTime`, the packet gateway sending timestamp, and the host's
-receive timestamp. `gateway_latency_ns`, `ingress_latency_ns`, and
-`end_to_end_latency_ns` use checked subtraction and return `None` when clock
+receive timestamp. [`CmeMdpEventTimestamps::gateway_latency_ns`](src/venues/cme/cme_identity.rs#L44), [`CmeMdpEventTimestamps::ingress_latency_ns`](src/venues/cme/cme_identity.rs#L49), and
+[`CmeMdpEventTimestamps::end_to_end_latency_ns`](src/venues/cme/cme_identity.rs#L54) use checked subtraction and return `None` when clock
 ordering is invalid. This prevents a skewed system clock from becoming a
-large wrapped latency value. [`CmeMdpMbpIncremental::event_timestamps`]
+large wrapped latency value. [`CmeMdpMbpIncremental::event_timestamps`](src/venues/cme/cme_incremental.rs#L619)
 constructs this view directly from a decoded refresh and host-supplied packet
 timestamps.
 
-The additive [`CmeMdpMbpBook`] applies already-decoded CME Market by Price
+### CME book and recovery state
+
+The book applies validated updates only after packet and instrument admission.
+Snapshot installation then establishes a baseline, and retained incrementals
+must replay before the session returns to live readiness.
+
+The additive [`CmeMdpMbpBook`](src/venues/cme/cme_mbp.rs#L296) applies already-decoded CME Market by Price
 updates to one instrument. Its compile-time storage capacity bounds memory,
 while the runtime depth represents tag 264 `MarketDepth` from that instrument's
 Security Definition. It validates the four documented `MDUpdateAction` values,
@@ -502,7 +718,7 @@ installs snapshots only after validating the complete candidate. It does not
 decode SBE templates or infer whether a price level is an implied book; those
 decisions remain in the exact CME profile.
 
-The additive [`CmeMdpMbpRecoveryCoordinator`] supplies the recovery boundary
+The additive [`CmeMdpMbpRecoveryCoordinator`](src/venues/cme/cme_recovery.rs#L236) supplies the recovery boundary
 above that book. It compares a decoded Market Recovery Snapshot's tag 369
 `LastMsgSeqNumProcessed` and tag 60 `TransactTime` with packet-arbitrated live
 incrementals, classifies snapshot-covered versus replayable updates, and
@@ -510,24 +726,29 @@ exposes explicit snapshot-installed and replay-complete barriers. It stores
 only scalar boundaries. The host retains the decoded snapshot, buffered
 incrementals, and order book in separately bounded storage.
 
-The additive [`CmeMdpMbpRecoverySession`] is the opt-in composition boundary
+The additive [`CmeMdpMbpRecoverySession`](src/venues/cme/cme_recovery_session.rs#L124) is the opt-in composition boundary
 for a host that wants `of_adapters` to own one instrument's book readiness. It
-composes a fixed-capacity [`CmeMdpMbpBook`] with the existing scalar recovery
+composes a fixed-capacity [`CmeMdpMbpBook`](src/venues/cme/cme_mbp.rs#L296) with the existing scalar recovery
 coordinator. Live and replay updates are applied to a copied book candidate
 before the sequence boundary advances; snapshots follow the same rule. A
 malformed book update therefore cannot consume a packet or `RptSeq` boundary,
 and a rejected snapshot cannot replace the current book. The session reports
-`is_ready() == true` only in `Live`; the intermediate `Ready` state means the
+[`is_ready() == true`](src/venues/cme/cme_runtime_adapter.rs#L579) only in `Live`; the intermediate `Ready` state means the
 snapshot is installed but retained incrementals still require replay.
 
 The session does not retain incrementals or packet bytes. A caller must keep a
 bounded replay queue and feed its entries through `observe_replay_incremental`.
 This makes overload policy explicit while still preventing partial mutation
-inside the state owner. `CmeMdpMbpRecoverySessionError` distinguishes book
+inside the state owner. [`CmeMdpMbpRecoverySessionError`](src/venues/cme/cme_recovery_session.rs#L20) distinguishes book
 validation from recovery-transition failures, and the additive session API
 does not alter the existing coordinator, book, or adapter traits.
 
-### CME conformance fault matrix
+### Conformance evidence
+
+The following matrices verify local invariants across the CME and Nasdaq
+profiles. They use deterministic fixtures and do not certify a venue feed.
+
+#### CME conformance fault matrix
 
 The adapter test suite keeps the pinned channel-310 assumptions separate from
 generic unit tests. The cross-component matrix covers four operational
@@ -549,7 +770,7 @@ or prove that a deployment's channel configuration, recovery endpoint, or
 schema artifact is correct. The official CME AutoCert+ channel-reset tests
 remain the venue-specific certification authority.
 
-### Cross-profile conformance matrix
+#### Cross-profile conformance matrix
 
 The test-only `profile_conformance_matrix` keeps shared evidence mechanics
 centralized while preserving each venue's wire contract. The CME case builds a
@@ -560,7 +781,7 @@ decodes it through the borrowed ITCH codec, and verifies the fixed message
 length, six-byte timestamp, order fields, and borrowed stock slice.
 
 The Nasdaq case also records one input and one decoded output in an
-`AdapterReplayTranscript`. The transcript proves that the fixture produced a
+[`AdapterReplayTranscript`](src/capture/replay_transcript.rs#L57). The transcript proves that the fixture produced a
 bounded, repeatable evidence summary; it does not retain the payload or claim
 that the fixture came from a live licensed feed. The CME fault matrix has the
 same bounded-transcript discipline for duplicate, loss, restart, and schema
@@ -578,29 +799,35 @@ cargo test -p of_adapters --all-features
 The matrix runs entirely in memory. Socket ownership, multicast membership,
 TLS, credentials, licensed feed access, endpoint recovery, and venue
 certification remain host responsibilities. The exact profile descriptors
-therefore stay at `Experimental` until independent benchmark, certification,
+therefore stay at [`Experimental`](src/contracts/adapter_discovery.rs#L38) until independent benchmark, certification,
 and production-observation evidence is attached.
 
-The shared SBE layer now provides [`SbeMessageHeader`] and [`SbeMessage`] for
+### Shared SBE decoding
+
+These primitives validate generic SBE framing and bounded groups. The
+[CME-specific profile](#cme-mdp-30-packet-and-arbitration-boundary) supplies
+template, channel, and recovery meaning on top of them.
+
+The shared SBE layer now provides [`SbeMessageHeader`](src/protocols/sbe.rs#L176) and [`SbeMessage`](src/protocols/sbe.rs#L267) for
 borrowed eight-byte-header frames, an explicit two-byte size-prefix decoder,
-[`SbeRepeatingGroup`] for bounded fixed-width group entries, and
-[`SbeRepeatingGroupCursor`] for depth-first entries with nested groups or
-variable tails. [`SbeVariableData`] decodes the SBE length member and borrows
+[`SbeRepeatingGroup`](src/protocols/sbe.rs#L429) for bounded fixed-width group entries, and
+[`SbeRepeatingGroupCursor`](src/protocols/sbe_group.rs#L88) for depth-first entries with nested groups or
+variable tails. [`SbeVariableData`](src/protocols/sbe_variable.rs#L85) decodes the SBE length member and borrows
 the following octets under an explicit byte budget. These views validate
 schema/template identity and block lengths without allocating. They deliberately
 do not embed CME template identifiers, channel sequence rules, timestamp
 semantics, instrument mappings, or recovery behavior: those belong to a
 versioned venue profile that can cite its exact schema and transport evidence.
 
-Use [`SbeRepeatingGroup`] when the schema guarantees that each entry is only a
-fixed block and all entries are contiguous. Use [`SbeRepeatingGroupCursor`]
+Use [`SbeRepeatingGroup`](src/protocols/sbe.rs#L429) when the schema guarantees that each entry is only a
+fixed block and all entries are contiguous. Use [`SbeRepeatingGroupCursor`](src/protocols/sbe_group.rs#L88)
 when an entry contains nested groups or variable data. The cursor requires the
 decoder to finish each entry explicitly, so bytes belonging to a nested tail
 cannot be mistaken for the fixed block of the next entry. This is a small
 amount of deliberate control-plane code around a zero-allocation data-plane
 view, and it makes malformed depth-first layouts fail closed.
 
-Both group views also accept an explicit [`SbeGroupCountWidth`] through
+Both group views also accept an explicit [`SbeGroupCountWidth`](src/protocols/sbe.rs#L27) through
 `decode_with_count_width`: a `uint16` block length followed by a `uint8` or
 `uint16` entry count. Select this from the exact schema's dimension composite;
 never guess from payload bytes. Additional dimension fields need a separate
@@ -611,38 +838,40 @@ same explicit selection while retaining separate validation of following MBO
 groups. These primitives do not authenticate a CME artifact or complete M12
 match-event publication.
 
-[`CmeMdpMatchEventPublisher`] now owns the grouped publication workflow. It
+### CME match-event publication and schema binding
+
+[`CmeMdpMatchEventPublisher`](src/venues/cme/cme_match_event/mod.rs#L103) now owns the grouped publication workflow. It
 checks canonical datagram framing and schema identity/version 1/13, then uses
-explicit [`CmeMdpMatchEventTemplate`] bindings from the exact deployment schema
+explicit [`CmeMdpMatchEventTemplate`](src/venues/cme/cme_match_event/contracts.rs#L20) bindings from the exact deployment schema
 to read event indicators. A statically dispatched host decoder validates each
 whole message, including following groups and untracked rows, and routes tracked
-MBP rows through [`CmeMdpMatchEventApplication`]. An entry failure poisons the
+MBP rows through [`CmeMdpMatchEventApplication`](src/venues/cme/cme_match_event/application.rs#L17). An entry failure poisons the
 transaction even if the callback swallows the error. Unknown templates and live
 recovery/reserved indicator bits fail closed. Control/reset messages must be
 rejected until their own recovery workflow is supported.
 
 Bindings may opt into first-message clock provenance with
-`CmeMdpMatchEventTemplate::with_exchange_time_offset`. The configured
+[`CmeMdpMatchEventTemplate::with_exchange_time_offset`](src/venues/cme/cme_match_event/contracts.rs#L58). The configured
 schema-derived root offset supplies exchange UTC time and the validated packet
 header supplies gateway UTC time. Completed-event evidence keeps those values
-separate from `started_ns`, which is monotonic host receive time used for event
-deadlines. `on_packet_with_receive_time` additionally accepts host receive UTC
+separate from [`started_ns`](src/venues/cme/cme_match_event/contracts.rs#L155), which is monotonic host receive time used for event
+deadlines. [`CmeMdpMatchEventPublisher::on_packet_with_receive_time`](src/venues/cme/cme_match_event/mod.rs#L407) additionally accepts host receive UTC
 time in the same epoch as the CME timestamps. Consumers cannot accidentally
 calculate latency across different clock domains.
 
 Hosts that already hold an order-level baseline can opt into MBO tracking with
-`new_with_mbo_baseline`. The schema-13 decoder resolves each non-null
+[`CmeMdpMatchEventPublisher::new_with_mbo_baseline`](src/venues/cme/cme_match_event/mod.rs#L212). The schema-13 decoder resolves each non-null
 `ReferenceID` to that message's MBP row, then applies its instrument, side and
 price to the bounded order book. MBO snapshots are available through
-`completed_event_mbo` and `published_mbo_books`; each instrument retains up to
+[`CmeMdpMatchEventPublisher::completed_event_mbo`](src/venues/cme/cme_match_event/mod.rs#L281) and [`CmeMdpMatchEventPublisher::published_mbo_books`](src/venues/cme/cme_match_event/mod.rs#L273); each instrument retains up to
 128 orders in this publisher. MBO state uses the same packet/event transaction
 as MBP state, so a malformed suffix revokes the packet's completed-event output
 without changing either published baseline. Restarting an MBO-enabled publisher
-requires a matching `restart_with_mbo_baseline`.
+requires a matching [`CmeMdpMatchEventPublisher::restart_with_mbo_baseline`](src/venues/cme/cme_match_event/mod.rs#L498).
 
 Template-46 `E`/`F` implied bid/offer rows use a separate two-level book inside
-each `CmeMdpMbpRecoverySession`. Install a trusted implied snapshot before
-marking the session live or completing recovery with `install_implied_snapshot`;
+each [`CmeMdpMbpRecoverySession`](src/venues/cme/cme_recovery_session.rs#L124). Install a trusted implied snapshot before
+marking the session live or completing recovery with [`CmeMdpMbpRecoverySession::install_implied_snapshot`](src/venues/cme/cme_recovery_session.rs#L182);
 implied eligibility comes from the instrument's Security Definition. These rows
 advance the same per-instrument `RptSeq` while leaving the outright book
 untouched. An implied update without its baseline fails the packet closed.
@@ -667,13 +896,13 @@ Recovery-service orchestration, authentic schema binding and normalized runtime
 events remain M09/M11/M14 responsibilities. M12 still needs broader channel-310
 outright/implied semantics and independent deployment-schema wire evidence.
 
-The additive [`CmeMdpChannel310BookProfile`] binds the first CME profile to
+The additive [`CmeMdpChannel310BookProfile`](src/venues/cme/cme_mdp_profile.rs#L166) binds the first CME profile to
 the current official channel-310 contract: CME MDP Premium, CME Globex
 Equity Futures including E-mini S&P 500 futures, core schema identifier 1,
 schema version 13, and little-endian SBE. It recognizes only the documented
 combined MBOFD/MBP template 46 and MBOFD-only template 47. It validates those
 identifiers and the caller-supplied minimum root block length before a host
-applies an update to [`CmeMdpMbpBook`], instrument sequencing, or recovery
+applies an update to [`CmeMdpMbpBook`](src/venues/cme/cme_mbp.rs#L296), instrument sequencing, or recovery
 state.
 
 The minimum block length is deliberately supplied by the host from the exact
@@ -686,7 +915,7 @@ field offsets, signedness, repeating-group interpretation, and variable data
 to the schema-aware decoder layer. Unknown templates fail closed instead of
 being sent to the MBP state machine.
 
-The additive [`CmeMdpMbpIncremental`] view is the next semantic boundary. It
+The additive [`CmeMdpMbpIncremental`](src/venues/cme/cme_incremental.rs#L488) view is the next semantic boundary. It
 decodes the MBP `MDEntries` group from template 46 after the host supplies the
 field offsets from that exact schema artifact. The layout is deliberately
 data-driven because CME can append fields and increase SBE root or group
@@ -700,12 +929,12 @@ silently treating order-level rows as aggregate price levels would corrupt the
 book. The view also keeps null handling and signed quantity validation
 explicit. Delete actions may omit quantity and order count because the
 existing book level supplies them, while New, Change, and Overlay require
-non-negative values before [`CmeMdpMbpEntry::into_update`] constructs the
-atomic [`CmeMdpMbpUpdate`] contract.
+non-negative values before [`CmeMdpMbpEntry::into_update`](src/venues/cme/cme_incremental.rs#L448) constructs the
+atomic [`CmeMdpMbpUpdate`](src/venues/cme/cme_mbp.rs#L83) contract.
 
-## New In 0.5.0
+## 0.5.0 baseline (previous release)
 
-`0.5.0` keeps the market-data [`MarketDataAdapter`] trait stable while adding
+The previous `0.5.0` release kept the market-data [`MarketDataAdapter`](src/contracts/adapter_contract.rs#L49) trait stable while adding
 production conformance, operational status, Binance continuity, bounded queue,
 raw-capture, replay-fixture, reconnect-jitter, and latency diagnostics.
 
@@ -714,7 +943,7 @@ What changes for adapter authors:
 - market-data adapters remain responsible only for normalized book/trade
   events and health;
 - order-entry adapters should target `of_execution::ExecutionAdapter`, not
-  `MarketDataAdapter`;
+  [`MarketDataAdapter`](src/contracts/adapter_contract.rs#L49);
 - provider SDK authors can share venue configuration and symbol-normalization
   concepts across both adapter families without merging their traits;
 - operational health, backpressure, and circuit-breaker fields introduced in
@@ -726,74 +955,74 @@ What changes for adapter authors:
   to scheme plus authority before they enter diagnostics;
 - the handbook now separates market-data provider authoring from execution
   adapter authoring so developers can build the right integration boundary.
-- binary protocol authors can use the bounded [`ByteCursor`] and explicit
-  [`BinaryByteOrder`] without allocating or copying variable-length payloads;
-- sequence-aware profiles can use [`SequenceTracker`] to classify gaps,
+- binary protocol authors can use the bounded [`ByteCursor`](src/protocols/binary.rs#L78) and explicit
+  [`BinaryByteOrder`](src/protocols/binary.rs#L12) without allocating or copying variable-length payloads;
+- sequence-aware profiles can use [`SequenceTracker`](src/recovery/sequence.rs#L78) to classify gaps,
   duplicates, and older packets without advancing state unsafely.
-- stream-oriented profiles can use [`LengthPrefixedFramer`] with caller-owned
+- stream-oriented profiles can use [`LengthPrefixedFramer`](src/protocols/framing.rs#L148) with caller-owned
   scratch storage to reassemble fragmented frames without per-frame heap
   allocation.
-  At transport or fixture EOF, `validate_end_of_input()` checks all buffered
+  At transport or fixture EOF, [`validate_end_of_input()`](src/protocols/framing.rs#L269) checks all buffered
   frames for a truncated prefix, truncated payload, or invalid length without
   consuming or modifying input. Complete packets may still be decoded afterward,
   and additional bytes may complete a truncated frame before retrying. The
   SoupBinTCP framer exposes the same check. This validates byte boundaries only;
   protocol payloads, session termination, and missing whole messages require
   their own validation. Existing incremental reads retain their behavior.
-- packet-oriented profiles can use [`DatagramBatch`] to validate bounded
+- packet-oriented profiles can use [`DatagramBatch`](src/protocols/datagram.rs#L147) to validate bounded
   packet count and byte budgets while retaining borrowed datagram payloads.
-- binary profiles can use [`MessagePolicy`] to validate per-message payload
+- binary profiles can use [`MessagePolicy`](src/protocols/message_policy.rs#L209) to validate per-message payload
   bounds and make unknown-message handling an explicit reject, skip, or
   preserve decision.
-- protocol profiles can use [`TimestampUnit`] and [`combine_timestamp_parts`]
+- protocol profiles can use [`TimestampUnit`](src/contracts/normalization.rs#L16) and [`combine_timestamp_parts`](src/contracts/normalization.rs#L96)
   to convert wire timestamps to canonical nanoseconds without floating-point
   arithmetic or saturating overflow.
-- price and quantity decoders can use [`FixedPointScale`],
-  [`parse_fixed_point`], and [`format_fixed_point`] for exact, bounded ASCII
+- price and quantity decoders can use [`FixedPointScale`](src/contracts/normalization.rs#L116),
+  [`parse_fixed_point`](src/contracts/normalization.rs#L229), and [`format_fixed_point`](src/contracts/normalization.rs#L324) for exact, bounded ASCII
   conversion without temporary strings or implicit rounding.
-- snapshot/incremental profiles can use [`RecoveryController`] to make the
+- snapshot/incremental profiles can use [`RecoveryController`](src/recovery/recovery.rs#L157) to make the
   initial snapshot barrier, gap detection, bounded buffering, replay, and
   live-readiness transition explicit.
-- REST/WebSocket profiles can use [`UpdateRange`] and
-  [`RestSnapshotRecovery`] when one incremental carries a first and final
+- REST/WebSocket profiles can use [`UpdateRange`](src/recovery/rest_snapshot.rs#L21) and
+  [`RestSnapshotRecovery`](src/recovery/rest_snapshot.rs#L229) when one incremental carries a first and final
   update identifier. A snapshot is accepted only when it is not older than the
   first retained range; ranges already represented by that snapshot are
   returned as `Discarded`, overlapping ranges are applied through the shared
   sequence controller, and replay gaps remain fail-closed.
-- Nasdaq order-book hosts can use `ItchOrderBookRecovery` to compose that
+- Nasdaq order-book hosts can use [`ItchOrderBookRecovery`](src/venues/nasdaq/itch_recovery.rs#L153) to compose that
   barrier with the fixed-capacity order table. Sequence state commits only
   after a valid book transition, and snapshot installation validates both
   components before declaring the boundary ready.
-- hosts can use [`AdapterProfileDescriptor`] to distinguish multiple wire
+- hosts can use [`AdapterProfileDescriptor`](src/profiles/profile.rs#L46) to distinguish multiple wire
   profiles under one provider and inspect transport, message coverage,
   sequence scope, wire precision, recovery support, and evidence without
   constructing a network session.
-- the opt-in `nasdaq_itch` feature provides a complete borrowed payload decoder
+- the opt-in [`nasdaq_itch`](Cargo.toml#L27) feature provides a complete borrowed payload decoder
   for the pinned Nasdaq TotalView-ITCH 5.0 message set; it does not silently
   add a transport, order book, or recovery implementation.
-- the same `nasdaq_itch` feature provides a preallocated stock-locate directory
+- the same [`nasdaq_itch`](Cargo.toml#L27) feature provides a preallocated stock-locate directory
   for decoded `R` Stock Directory messages. It replaces entries in place, keeps
   the day/session boundary explicit, and does not claim that a locate code is a
   permanent symbol identity.
-- the same `nasdaq_itch` feature provides a fixed-capacity displayed-order
-  state table. It applies `A`/`F` adds, cumulative `E`/`C` executions, `X`
+- the same [`nasdaq_itch`](Cargo.toml#L27) feature provides a fixed-capacity displayed-order
+  state table. It applies [`A`](src/venues/cme/cme_channel.rs#L40)/`F` adds, cumulative `E`/`C` executions, `X`
   cancellations, `D` deletions, and `U` replacements without growing or
   allocating on the message path; unsupported administrative and trade
   messages are rejected rather than silently applied to book state.
-- the same `nasdaq_itch` feature provides an allocation-free event projection
-  boundary. `ItchOrderBook::apply_message_detailed` retains copied before and
-  after order state, while `ItchEventProjector` emits explicit order, trade,
+- the same [`nasdaq_itch`](Cargo.toml#L27) feature provides an allocation-free event projection
+  boundary. [`ItchOrderBook::apply_message_detailed`](src/venues/nasdaq/itch_order_book.rs#L692) retains copied before and
+  after order state, while [`ItchEventProjector`](src/venues/nasdaq/itch_projection.rs#L253) emits explicit order, trade,
   cross-trade, broken-trade, directory, and control events through a callback.
   It preserves ITCH's wire-side meaning and does not guess aggressor side,
-  price-level aggregation, or canonical `SymbolId` identity.
+  price-level aggregation, or canonical [`SymbolId`](../of_core/src/domain/domain.rs#L15) identity.
 - the opt-in `soupbintcp` feature provides a bounded SoupBinTCP 3.0 envelope
   framer, fixed-width login codec, and synchronous session state machine. It
   owns no socket, credentials, reconnect timer, or higher-level message codec.
 - the opt-in `moldupd64` feature provides a bounded MoldUDP64 1.00 datagram
   decoder, implicit message-sequence classifier, and re-request encoder. It
   owns no multicast socket, retransmission scheduler, or order-book state.
-- the opt-in `nasdaq_itch` feature also provides a composed
-  `NasdaqItchSoupBinTcpProfile`. It joins the existing SoupBinTCP session,
+- the opt-in [`nasdaq_itch`](Cargo.toml#L27) feature also provides a composed
+  [`NasdaqItchSoupBinTcpProfile`](src/venues/nasdaq/itch_soupbintcp.rs#L130). It joins the existing SoupBinTCP session,
   borrowed ITCH decoder, stock-locate directory, and fixed displayed-order
   state without taking ownership of a socket, TLS stream, framer storage,
   credentials, or reconnect policy.
@@ -802,363 +1031,746 @@ What changes for adapter authors:
   a valid sequence boundary; semantic directory or order-state failures remain
   explicit errors that require controlled reset or discard by the host.
 - both composed profiles add projected callback methods. They preserve the
-  existing borrowed profile events while emitting copied `ItchProjectedEvent`
+  existing borrowed profile events while emitting copied [`ItchProjectedEvent`](src/venues/nasdaq/itch_projection.rs#L99)
   values in accepted wire order, using detailed order transitions and a
   caller-supplied receive timestamp.
-- the same `nasdaq_itch` feature provides a composed
-  `NasdaqItchMoldUdp64Profile`. It pre-validates every variable-length ITCH
+- the same [`nasdaq_itch`](Cargo.toml#L27) feature provides a composed
+  [`NasdaqItchMoldUdp64Profile`](src/venues/nasdaq/itch_moldupd64.rs#L186). It pre-validates every variable-length ITCH
   message in a contiguous datagram before committing the MoldUDP64 sequence,
   then applies directory and order state through a caller callback without an
   intermediate event vector.
 - MoldUDP64 gaps, duplicates, and overlapping packets are returned as typed
   packet events. Only contiguous data invokes the message callback; the host
-  remains responsible for emitting `MoldUdp64Request` retransmissions and for
+  remains responsible for emitting [`MoldUdp64Request`](src/protocols/moldupd64.rs#L719) retransmissions and for
   deciding when recovery has made normalized state ready.
 
-Version policy:
+### Candidate version policy
 
-- `of_adapters` publishes as `0.5.0` with the established analytics/runtime
-  family;
-- `of_execution_adapters` publishes as `0.2.0` because its public execution
-  adapter capability surface expanded alongside the `of_execution 0.2.0` and
-  `of_execution_core 0.2.0` lines.
+- `of_adapters` is prepared as `0.6.0` with the established platform family;
+- `of_execution_adapters` is prepared as `0.2.1`, alongside
+  `of_execution 0.2.1` and `of_execution_core 0.2.0`.
 
 ## Public API Inventory
 
-Public types:
+| Symbol | Meaning |
+| --- | --- |
+| [`SubscribeReq`](src/contracts/adapter_status.rs#L12) | Subscription request forwarded to adapters. |
+| [`AdapterHealth`](src/contracts/adapter_status.rs#L21) | Adapter connection and quality health snapshot. |
+| [`AdapterOperationalStatus`](src/contracts/adapter_status.rs#L107) | Typed operational status for a market-data adapter. |
+| [`AdapterRuntimeMode`](src/contracts/adapter_status.rs#L35) | Transport mode used by an active adapter instance. |
+| [`AdapterConnectionState`](src/contracts/adapter_status.rs#L65) | Provider connection state reported by an active adapter instance. |
+| [`RawEvent`](src/contracts/adapter_contract.rs#L12) | Raw adapter event stream. |
+| [`AdapterError`](src/contracts/adapter_contract.rs#L21) | Adapter-level error variants. |
+| [`AdapterResult<T>`](src/contracts/adapter_contract.rs#L46) | Result type alias used by adapter interfaces. |
+| [`ProviderKind`](src/contracts/adapter_discovery.rs#L10) | Provider selection used by adapter factory configuration. |
+| [`AdapterQualityLevel`](src/contracts/adapter_discovery.rs#L36) | Adapter maturity level advertised by the discovery registry. |
+| [`AdapterDescriptor`](src/contracts/adapter_discovery.rs#L97) | Static capability description for one market-data adapter. |
+| [`AdapterEvidenceKind`](src/profiles/profile.rs#L14) | Evidence category attached to one adapter protocol profile. |
+| [`AdapterEvidence`](src/profiles/profile.rs#L29) | Non-secret reference supporting one profile capability claim. |
+| [`AdapterProfileDescriptor`](src/profiles/profile.rs#L46) | Static rules-of-engagement descriptor for one provider protocol profile. |
+| [`ItchMessageType`](src/venues/nasdaq/itch.rs#L21) | Message identifier defined by the Nasdaq TotalView-ITCH 5.0 payload specification. |
+| [`ItchDecodeError`](src/venues/nasdaq/itch.rs#L191) | Failure returned when an ITCH payload violates the pinned message contract. |
+| [`ItchHeader`](src/venues/nasdaq/itch.rs#L257) | Common fields present at the beginning of every stock-related ITCH message. |
+| [`ItchMessage`](src/venues/nasdaq/itch.rs#L597) | Borrowed typed view of one complete TotalView-ITCH 5.0 payload message. |
+| [`NasdaqItch5Codec`](src/venues/nasdaq/itch.rs#L675) | Zero-sized decoder for the pinned Nasdaq TotalView-ITCH 5.0 payload format. |
+| [`ItchGlimpseDecodeError`](src/venues/nasdaq/itch_glimpse.rs#L21) | Failure while decoding one complete Nasdaq GLIMPSE 5.0 payload. |
+| [`ItchGlimpseMessage`](src/venues/nasdaq/itch_glimpse.rs#L75) | One decoded GLIMPSE payload message. |
+| [`NasdaqGlimpse5Codec`](src/venues/nasdaq/itch_glimpse.rs#L113) | Zero-sized decoder for the pinned Nasdaq GLIMPSE 5.0 payload contract. |
+| [`ItchGlimpseOrderSnapshot`](src/venues/nasdaq/itch_glimpse_snapshot.rs#L96) | Bounded [`A`](src/venues/cme/cme_channel.rs#L40)/`F` order collector requiring a terminal GLIMPSE `G` marker. |
+| [`ItchGlimpseSnapshotError`](src/venues/nasdaq/itch_glimpse_snapshot.rs#L17) | Failure while collecting or installing a GLIMPSE order snapshot. |
+| [`ItchTradingActionTable`](src/venues/nasdaq/itch_trading_action.rs#L215) | Fixed stock-locate table for one day's accepted trading-action observations. |
+| [`ItchTradingActionObservation`](src/venues/nasdaq/itch_trading_action.rs#L64) | Owned evidence for one accepted day-specific trading-action observation. |
+| [`ItchTradingState`](src/venues/nasdaq/itch_trading_action.rs#L19) | Trading-state byte observed in an ITCH Stock Trading Action (`H`) message. |
+| [`ItchTradingActionUpdate`](src/venues/nasdaq/itch_trading_action.rs#L108) | Result of observing one valid trading action at its feed sequence. |
+| [`ItchTradingActionError`](src/venues/nasdaq/itch_trading_action.rs#L126) | Failure validating or ordering one trading-action update. |
+| [`ItchRegShoTable`](src/venues/nasdaq/itch_reg_sho.rs#L188) | Fixed per-locate table of day-scoped Reg SHO price-test observations. |
+| [`ItchRegShoAction`](src/venues/nasdaq/itch_reg_sho.rs#L18) | Price-test status reported by the pinned ITCH `Y` message (§4.2.3). |
+| [`ItchRegShoObservation`](src/venues/nasdaq/itch_reg_sho.rs#L53) | Copied evidence for one accepted per-security Reg SHO observation. |
+| [`ItchRegShoUpdate`](src/venues/nasdaq/itch_reg_sho.rs#L85) | Result of admitting one Reg SHO observation. |
+| [`ItchRegShoError`](src/venues/nasdaq/itch_reg_sho.rs#L103) | Failure validating or ordering a Reg SHO observation; state is preserved. |
+| [`ItchSystemEventTracker`](src/venues/nasdaq/itch_system_event.rs#L193) | Latest accepted System Event for one host-owned ITCH session generation. |
+| [`ItchSystemEventObservation`](src/venues/nasdaq/itch_system_event.rs#L64) | Copied evidence for one accepted System Event observation. |
+| [`ItchSystemEventKind`](src/venues/nasdaq/itch_system_event.rs#L17) | Event code reported by a pinned ITCH System Event (`S`) message. |
+| [`ItchSystemEventUpdate`](src/venues/nasdaq/itch_system_event.rs#L90) | Result of observing one valid System Event at its application sequence. |
+| [`ItchSystemEventError`](src/venues/nasdaq/itch_system_event.rs#L108) | Failure validating or ordering a System Event observation. |
+| [`ItchMwcbTracker`](src/venues/nasdaq/itch_mwcb_state.rs#L221) | Allocation-free decline-level and breach-status observations for one session. |
+| [`ItchMwcbLevel`](src/venues/nasdaq/itch_mwcb_state.rs#L15) | Breach-level byte reported by an ITCH MWCB Status (`W`) message. |
+| [`ItchMwcbLevelsObservation`](src/venues/nasdaq/itch_mwcb_state.rs#L50) | Copied MWCB decline levels with their own feed-sequence provenance. |
+| [`ItchMwcbStatusObservation`](src/venues/nasdaq/itch_mwcb_state.rs#L77) | Copied MWCB breach status with its own feed-sequence provenance. |
+| [`ItchMwcbUpdate`](src/venues/nasdaq/itch_mwcb_state.rs#L103) | Result of observing one accepted MWCB metadata message. |
+| [`ItchMwcbError`](src/venues/nasdaq/itch_mwcb_state.rs#L128) | Failure validating or ordering an MWCB observation. |
+| [`ItchBufferedOrderBookRecovery`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L164) | ITCH sequence/book recovery with preallocated owned incremental storage. |
+| [`ItchBufferedRecoveryError`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L25) | Failure during bounded ITCH capture or replay. |
+| [`ItchBufferedReplayDecision`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L108) | Result of accounting for one retained front entry. |
+| [`RecoveryDeadline`](src/recovery/recovery_deadline.rs#L68) | Fixed monotonic time budget for one recovery generation. |
+| [`RecoveryDeadlineError`](src/recovery/recovery_deadline.rs#L16) | Failure configuring or checking a recovery deadline. |
+| [`ItchSystemEvent`](src/venues/nasdaq/itch.rs#L271) | System event message (`S`). |
+| [`ItchStockDirectory`](src/venues/nasdaq/itch.rs#L281) | Stock directory message (`R`). |
+| [`ItchStockTradingAction`](src/venues/nasdaq/itch.rs#L317) | Stock trading action message (`H`). |
+| [`ItchRegShoRestriction`](src/venues/nasdaq/itch.rs#L333) | Regulation SHO restriction message (`Y`). |
+| [`ItchMarketParticipantPosition`](src/venues/nasdaq/itch.rs#L345) | Market participant position message (`L`). |
+| [`ItchMwcbDeclineLevel`](src/venues/nasdaq/itch.rs#L363) | Market-wide circuit-breaker decline-level message (`V`). |
+| [`ItchMwcbStatus`](src/venues/nasdaq/itch.rs#L377) | Market-wide circuit-breaker status message (`W`). |
+| [`ItchIpoQuotingPeriodUpdate`](src/venues/nasdaq/itch.rs#L387) | IPO quoting-period update message (`K`). |
+| [`ItchAddOrder`](src/venues/nasdaq/itch.rs#L403) | Add-order message ([`A`](src/venues/cme/cme_channel.rs#L40)). |
+| [`ItchAddOrderWithMpid`](src/venues/nasdaq/itch.rs#L421) | Add-order message with MPID attribution (`F`). |
+| [`ItchOrderExecuted`](src/venues/nasdaq/itch.rs#L441) | Order-executed message (`E`). |
+| [`ItchOrderExecutedWithPrice`](src/venues/nasdaq/itch.rs#L455) | Order-executed-with-price message (`C`). |
+| [`ItchOrderCancel`](src/venues/nasdaq/itch.rs#L473) | Partial order-cancel message (`X`). |
+| [`ItchOrderDelete`](src/venues/nasdaq/itch.rs#L485) | Full order-delete message (`D`). |
+| [`ItchOrderReplace`](src/venues/nasdaq/itch.rs#L495) | Order-replace message (`U`). |
+| [`ItchTrade`](src/venues/nasdaq/itch.rs#L511) | Non-cross trade message (`P`). |
+| [`ItchCrossTrade`](src/venues/nasdaq/itch.rs#L531) | Cross-trade message (`Q`). |
+| [`ItchBrokenTrade`](src/venues/nasdaq/itch.rs#L549) | Broken-trade message ([`B`](src/venues/cme/cme_channel.rs#L42)). |
+| [`ItchNoii`](src/venues/nasdaq/itch.rs#L559) | Net order imbalance indicator message (`I`). |
+| [`ItchRpii`](src/venues/nasdaq/itch.rs#L585) | Retail price improvement indicator message (`N`). |
+| [`ItchInstrument`](src/venues/nasdaq/itch_directory.rs#L18) | A copied instrument record associated with one day-specific locate code. |
+| [`ItchDirectoryError`](src/venues/nasdaq/itch_directory.rs#L93) | A directory update failure. |
+| [`ItchStockLocateDirectory`](src/venues/nasdaq/itch_directory.rs#L149) | Preallocated day-specific stock-locate directory. |
+| [`ItchOrderSide`](src/venues/nasdaq/itch_order_book.rs#L14) | A wire-side value accepted by Nasdaq order-add messages. |
+| [`ItchOrder`](src/venues/nasdaq/itch_order_book.rs#L46) | A copied displayed order held by [`ItchOrderBook`](src/venues/nasdaq/itch_order_book.rs#L564). |
+| [`ItchOrderBookConfigError`](src/venues/nasdaq/itch_order_book.rs#L89) | Configuration failure for [`ItchOrderBook::new`](src/venues/nasdaq/itch_order_book.rs#L571). |
+| [`ItchOrderBookError`](src/venues/nasdaq/itch_order_book.rs#L118) | Failure while applying a Nasdaq ITCH order-lifecycle message. |
+| [`ItchOrderBookUpdate`](src/venues/nasdaq/itch_order_book.rs#L323) | State transition produced by one accepted order-lifecycle message. |
+| [`ItchOrderBook`](src/venues/nasdaq/itch_order_book.rs#L564) | A fixed-capacity, open-addressed table of active Nasdaq displayed orders. |
+| [`ItchOrderBookTransition`](src/venues/nasdaq/itch_order_book.rs#L379) | Complete before-and-after evidence for one accepted order transition. |
+| [`ItchOrderBookSnapshot`](src/venues/nasdaq/itch_order_book.rs#L398) | A bounded collection of copied orders received from a provider snapshot. |
+| [`ItchOrderBookSnapshotError`](src/venues/nasdaq/itch_order_book.rs#L262) | Failure while assembling or installing a complete displayed-order snapshot. |
+| [`ItchOrderBookRecovery`](src/venues/nasdaq/itch_recovery.rs#L153) | Transport-neutral, bounded recovery composition for one Nasdaq ITCH book. |
+| [`ItchOrderBookRecoveryDecision`](src/venues/nasdaq/itch_recovery.rs#L82) | Result of admitting one sequenced ITCH message to the recovery boundary. |
+| [`ItchOrderBookRecoveryError`](src/venues/nasdaq/itch_recovery.rs#L21) | Failure returned while configuring or advancing [`ItchOrderBookRecovery`](src/venues/nasdaq/itch_recovery.rs#L153). |
+| [`ItchProjectedSymbol`](src/venues/nasdaq/itch_projection.rs#L55) | A copied symbol key resolved from a day-specific ITCH stock locate. |
+| [`ItchProjectedBookAction`](src/venues/nasdaq/itch_projection.rs#L83) | An order-level book mutation with explicit ITCH wire price semantics. |
+| [`ItchProjectedEvent`](src/venues/nasdaq/itch_projection.rs#L99) | A canonical venue event emitted by [`ItchEventProjector`](src/venues/nasdaq/itch_projection.rs#L253). |
+| [`ItchProjectionError`](src/venues/nasdaq/itch_projection.rs#L203) | Failure while resolving or projecting one valid ITCH message. |
+| [`ItchEventProjector`](src/venues/nasdaq/itch_projection.rs#L253) | Stateless, allocation-free projector for decoded Nasdaq ITCH messages. |
+| [`ItchSoupBinTcpProfileError`](src/venues/nasdaq/itch_soupbintcp.rs#L28) | A failure while composing SoupBinTCP session and ITCH application state. |
+| [`ItchSoupBinTcpEvent`](src/venues/nasdaq/itch_soupbintcp.rs#L87) | One accepted server result from the composed Nasdaq profile. |
+| [`NasdaqItchSoupBinTcpProfile`](src/venues/nasdaq/itch_soupbintcp.rs#L130) | A bounded Nasdaq TotalView-ITCH 5.0 application profile over SoupBinTCP 3.0. |
+| [`ItchMoldUdp64ProfileError`](src/venues/nasdaq/itch_moldupd64.rs#L28) | A failure while composing MoldUDP64 delivery and ITCH application state. |
+| [`ItchMoldUdp64MessageEvent`](src/venues/nasdaq/itch_moldupd64.rs#L105) | A bounded message projection emitted while a MoldUDP64 packet is applied. |
+| [`ItchMoldUdp64Event`](src/venues/nasdaq/itch_moldupd64.rs#L119) | A packet-level result from the composed MoldUDP64 profile. |
+| [`NasdaqItchMoldUdp64Profile`](src/venues/nasdaq/itch_moldupd64.rs#L186) | A bounded Nasdaq TotalView-ITCH 5.0 profile over MoldUDP64 1.00. |
+| [`SoupBinTcpPacketType`](src/protocols/soupbintcp.rs#L37) | The packet types defined by SoupBinTCP 3.0. |
+| [`SoupBinTcpDecodeError`](src/protocols/soupbintcp.rs#L144) | A failure encountered while framing or decoding a SoupBinTCP packet. |
+| [`SoupBinTcpEncodeError`](src/protocols/soupbintcp.rs#L226) | A failure encountered while encoding a SoupBinTCP packet. |
+| [`SoupBinTcpPacket`](src/protocols/soupbintcp.rs#L295) | A borrowed packet returned by [`SoupBinTcpFramer`](src/protocols/soupbintcp.rs#L375). |
+| [`SoupBinTcpFramer`](src/protocols/soupbintcp.rs#L375) | Incremental, bounded SoupBinTCP packet framer. |
+| [`SoupBinTcpLoginRequest`](src/protocols/soupbintcp.rs#L496) | A validated, borrowed SoupBinTCP login request. |
+| [`SoupBinTcpLoginAccepted`](src/protocols/soupbintcp.rs#L576) | A successful SoupBinTCP login response. |
+| [`SoupBinTcpLoginRejected`](src/protocols/soupbintcp.rs#L618) | A failed SoupBinTCP login response. |
+| [`SoupBinTcpRejectReason`](src/protocols/soupbintcp.rs#L596) | The reason supplied by a SoupBinTCP login rejection. |
+| [`SoupBinTcpSessionPhase`](src/protocols/soupbintcp.rs#L631) | Session phase tracked by [`SoupBinTcpSession`](src/protocols/soupbintcp.rs#L741). |
+| [`SoupBinTcpSessionEvent`](src/protocols/soupbintcp.rs#L646) | An event emitted after a SoupBinTCP session consumes a server packet. |
+| [`SoupBinTcpSessionError`](src/protocols/soupbintcp.rs#L680) | A failure caused by an invalid SoupBinTCP session transition or sequence. |
+| [`SoupBinTcpSession`](src/protocols/soupbintcp.rs#L741) | Allocation-free state machine for one SoupBinTCP client session. |
+| [`MoldUdp64PacketKind`](src/protocols/moldupd64.rs#L32) | The standard MoldUDP64 packet category determined by message count. |
+| [`MoldUdp64DecodeError`](src/protocols/moldupd64.rs#L44) | Failure returned while decoding a bounded MoldUDP64 datagram. |
+| [`MoldUdp64EncodeError`](src/protocols/moldupd64.rs#L133) | Failure returned while encoding a bounded MoldUDP64 packet. |
+| [`MoldUdp64Message`](src/protocols/moldupd64.rs#L203) | A borrowed variable-length message block with its implicit sequence. |
+| [`MoldUdp64MessageIter`](src/protocols/moldupd64.rs#L231) | Iterator over the validated message blocks in one MoldUDP64 packet. |
+| [`MoldUdp64Packet`](src/protocols/moldupd64.rs#L271) | A fully validated borrowed MoldUDP64 downstream datagram. |
+| [`MoldUdp64ReceiverState`](src/protocols/moldupd64.rs#L424) | A receiver-level state after packet sequence classification. |
+| [`MoldUdp64SequenceObservation`](src/protocols/moldupd64.rs#L438) | Classification returned for one validated MoldUDP64 packet. |
+| [`MoldUdp64ReceiverError`](src/protocols/moldupd64.rs#L507) | A receiver-level failure while applying a MoldUDP64 packet. |
+| [`MoldUdp64Receiver`](src/protocols/moldupd64.rs#L560) | Allocation-free sequence and session classifier for one MoldUDP64 stream. |
+| [`MoldUdp64Request`](src/protocols/moldupd64.rs#L719) | A borrowed re-request packet definition. |
+| [`AdapterConfig`](src/contracts/adapter_config.rs#L11) | Generic adapter factory configuration. |
+| [`CredentialsRef`](src/contracts/adapter_config.rs#L35) | Credential environment-variable references for adapter auth bootstrap. |
+| [`SbeDecodeError`](src/protocols/sbe.rs#L37) | Failure returned when an SBE frame or schema-shaped value is invalid. |
+| [`SbeMessageHeader`](src/protocols/sbe.rs#L176) | The standard eight-byte SBE message header. |
+| [`SbeMessage`](src/protocols/sbe.rs#L267) | One complete borrowed SBE message frame. |
+| [`SbeGroupLimits`](src/protocols/sbe.rs#L346) | Resource limits for one SBE repeating group. |
+| [`SbeRepeatingGroup`](src/protocols/sbe.rs#L429) | A validated, borrowed SBE repeating group. |
+| [`SbeGroupEntry`](src/protocols/sbe.rs#L520) | One borrowed entry returned by [`SbeRepeatingGroup::entries`](src/protocols/sbe.rs#L508). |
+| [`SbeRepeatingGroupIter`](src/protocols/sbe.rs#L553) | Allocation-free iterator over validated SBE repeating-group entries. |
+| [`SbeRepeatingGroupCursor`](src/protocols/sbe_group.rs#L88) | Allocation-free cursor for a repeating group with nested or variable tails. |
+| [`SbeGroupCursorError`](src/protocols/sbe_group.rs#L20) | Failure returned while traversing a nested or variable-data SBE group. |
+| [`SbeVariableDataLength`](src/protocols/sbe_variable.rs#L16) | Primitive width used by an SBE variable-data length member. |
+| [`SbeVariableDataError`](src/protocols/sbe_variable.rs#L48) | Failure returned when an SBE variable-data field cannot be borrowed safely. |
+| [`SbeVariableData`](src/protocols/sbe_variable.rs#L85) | One validated, borrowed SBE variable-data field. |
+| [`CmeMdpBookTemplate`](src/venues/cme/cme_mdp_profile.rs#L38) | Book template recognized by [`CmeMdpChannel310BookProfile`](src/venues/cme/cme_mdp_profile.rs#L166). |
+| [`CmeMdpProfileError`](src/venues/cme/cme_mdp_profile.rs#L68) | Failure returned when a message does not belong to the exact channel-310 book profile or violates its supplied structural bounds. |
+| [`CmeMdpChannel310BookProfile`](src/venues/cme/cme_mdp_profile.rs#L166) | Stateless validator for the currently documented CME channel-310 book profile. |
+| [`CmeMdpMbpNullValues`](src/venues/cme/cme_incremental.rs#L26) | Null sentinels used by the CME `PRICENULL9` and `Int32NULL` encodings. |
+| [`CmeMdpMbpEntryLayout`](src/venues/cme/cme_incremental.rs#L57) | Fixed-field offsets for one CME MBP `MDEntries` group entry. |
+| [`CmeMdpMbpIncrementalLayout`](src/venues/cme/cme_incremental.rs#L170) | Root and group layout needed to decode a CME template-46 MBP refresh. |
+| [`CmeMdpMbpDecodeError`](src/venues/cme/cme_incremental.rs#L234) | Failure returned while decoding a schema-layout-driven CME MBP refresh. |
+| [`CmeMdpMbpEntryError`](src/venues/cme/cme_incremental.rs#L332) | Failure returned while decoding one borrowed MBP group entry. |
+| [`CmeMdpMbpEntry`](src/venues/cme/cme_incremental.rs#L402) | One decoded CME MBP `MDEntries` row with borrowed-message provenance. |
+| [`CmeMdpMbpIncremental`](src/venues/cme/cme_incremental.rs#L488) | Borrowed, validated view over the MBP part of a CME template-46 refresh. |
+| [`CmeMdpMbpEntryIter`](src/venues/cme/cme_incremental.rs#L635) | Allocation-free iterator over decoded CME MBP group entries. |
+| [`CmeMdpDecodeError`](src/venues/cme/cme_mdp.rs#L22) | Failure returned when a CME MDP packet or embedded SBE message is invalid. |
+| [`CmeMdpFeed`](src/venues/cme/cme_channel.rs#L38) | The redundant CME MDP multicast source that delivered a packet. |
+| [`CmeMdpChannelError`](src/venues/cme/cme_channel.rs#L48) | Failure returned while admitting one CME MDP datagram to a channel. |
+| [`CmeMdpAdmittedPacket`](src/venues/cme/cme_channel.rs#L84) | A packet admitted as the first or next contiguous channel packet. |
+| [`CmeMdpChannelAdmission`](src/venues/cme/cme_channel.rs#L133) | Result of admitting one packet to a CME channel sequence boundary. |
+| [`CmeMdpChannelSequencer`](src/venues/cme/cme_channel.rs#L208) | Allocation-free packet admission for one CME MDP channel. |
+| [`CmeMdpUdpPacket`](src/venues/cme/cme_mdp.rs#L60) | One validated CME MDP UDP packet header and borrowed message region. |
+| [`CmeMdpMessageIter`](src/venues/cme/cme_mdp.rs#L108) | Lazy borrowed iterator over CME MDP size-prefixed SBE messages. |
+| [`CmeMdpPacketObservation`](src/venues/cme/cme_mdp.rs#L149) | Result of offering one packet to the redundant-feed arbitrator. |
+| [`CmeMdpSequenceError`](src/venues/cme/cme_mdp.rs#L189) | Sequence failure caused by exhausting the finite CME packet sequence. |
+| [`CmeMdpArbitrator`](src/venues/cme/cme_mdp.rs#L218) | Allocation-free packet-sequence arbitration for CME Incremental Feed A/B. |
+| [`CmeMdpInstrumentSequenceError`](src/venues/cme/cme_instrument_sequence.rs#L13) | Configuration failure for a fixed-capacity instrument sequence table. |
+| [`CmeMdpInstrumentSequenceObservation`](src/venues/cme/cme_instrument_sequence.rs#L45) | Result of observing one CME instrument-level `RptSeq` value. |
+| [`CmeMdpInstrumentSequenceTable`](src/venues/cme/cme_instrument_sequence.rs#L107) | Fixed-capacity instrument-level `RptSeq` table. |
+| [`CmeMdpInstrumentDefinitionAction`](src/venues/cme/cme_instrument_definition/contracts.rs#L19) | The lifecycle action represented by one validated CME definition update. |
+| [`CmeMdpInstrumentDefinition`](src/venues/cme/cme_instrument_definition/state.rs#L21) | One profile-decoded CME Security Definition boundary. |
+| [`CmeMdpInstrumentDefinitionApply`](src/venues/cme/cme_instrument_definition/state.rs#L69) | Outcome of applying one CME instrument-definition update. |
+| [`CmeMdpInstrumentDefinitionError`](src/venues/cme/cme_instrument_definition/state.rs#L89) | Configuration or ordering error from the CME definition table. |
+| [`CmeMdpInstrumentDefinitionTable`](src/venues/cme/cme_instrument_definition/state.rs#L178) | Fixed-capacity reference-data table keyed by CME `SecurityID`. |
+| [`CmeMdpEventTimestamps`](src/venues/cme/cme_identity.rs#L21) | Event timestamps captured from the CME exchange, gateway, and host. |
+| [`CmeMdpInstrumentDirectoryEntry`](src/venues/cme/cme_identity.rs#L73) | A CME definition joined to a bounded symbol byte representation. |
+| [`CmeMdpInstrumentDirectoryError`](src/venues/cme/cme_identity.rs#L123) | Failure returned while constructing or updating a CME identity directory. |
+| [`CmeMdpInstrumentDirectoryApply`](src/venues/cme/cme_identity.rs#L232) | Outcome of applying one identity-directory update. |
+| [`CmeMdpInstrumentDirectory`](src/venues/cme/cme_identity.rs#L263) | Fixed-capacity CME `SecurityID` to symbol directory. |
+| [`CmeMdpMbpSide`](src/venues/cme/cme_mbp.rs#L14) | A CME aggregate Market by Price side. |
+| [`CmeMdpMbpUpdateAction`](src/venues/cme/cme_mbp.rs#L24) | CME `MDUpdateAction` values used by aggregate book updates. |
+| [`CmeMdpMbpLevel`](src/venues/cme/cme_mbp.rs#L60) | One decoded aggregate CME MBP price level. |
+| [`CmeMdpMbpUpdate`](src/venues/cme/cme_mbp.rs#L83) | One decoded CME MBP incremental level update. |
+| [`CmeMdpMbpApply`](src/venues/cme/cme_mbp.rs#L118) | Outcome of applying one valid CME MBP update. |
+| [`CmeMdpMbpBookError`](src/venues/cme/cme_mbp.rs#L150) | Configuration or state error from [`CmeMdpMbpBook`](src/venues/cme/cme_mbp.rs#L296). |
+| [`CmeMdpMbpBook`](src/venues/cme/cme_mbp.rs#L296) | Fixed-capacity aggregate MBP book for one CME instrument. |
+| [`CmeMdpMbpRecoveryState`](src/venues/cme/cme_recovery.rs#L14) | Readiness state for one instrument's CME MBP recovery boundary. |
+| [`CmeMdpMbpRecoveryOperation`](src/venues/cme/cme_recovery.rs#L34) | Operation named by an invalid CME recovery transition. |
+| [`CmeMdpMbpRecoveryError`](src/venues/cme/cme_recovery.rs#L56) | Failure returned by [`CmeMdpMbpRecoveryCoordinator`](src/venues/cme/cme_recovery.rs#L236). |
+| [`CmeMdpMbpRecoverySnapshot`](src/venues/cme/cme_recovery.rs#L136) | A decoded CME Market Recovery Snapshot boundary. |
+| [`CmeMdpMbpRecoveryDecision`](src/venues/cme/cme_recovery.rs#L183) | Classification returned while coordinating a CME snapshot and live feed. |
+| [`CmeMdpMbpRecoveryCoordinator`](src/venues/cme/cme_recovery.rs#L236) | Allocation-free CME MBP recovery coordinator for one `SecurityID`. |
+| [`CmeMdpMbpRecoverySessionError`](src/venues/cme/cme_recovery_session.rs#L20) | Failure returned by the composed CME MBP recovery session. |
+| [`CmeMdpMbpRecoverySessionDecision`](src/venues/cme/cme_recovery_session.rs#L69) | Result of processing one incremental through a recovery session. |
+| [`CmeMdpMbpRecoverySession`](src/venues/cme/cme_recovery_session.rs#L124) | Fixed-capacity CME book state and recovery boundary for one instrument. |
+| [`TimestampUnit`](src/contracts/normalization.rs#L16) | Wire timestamp unit that can be converted to Orderflow nanoseconds. |
+| [`TimestampConversionError`](src/contracts/normalization.rs#L60) | Failure returned by checked timestamp conversion. |
+| [`FixedPointScale`](src/contracts/normalization.rs#L116) | Checked decimal scale used to convert textual prices or quantities to integers. |
+| [`FixedPointError`](src/contracts/normalization.rs#L153) | Failure returned by fixed-point parsing or formatting. |
+| [`RecoveryController`](src/recovery/recovery.rs#L157) | Allocation-free recovery coordinator for one sequence domain. |
+| [`RecoveryState`](src/recovery/recovery.rs#L15) | Readiness state of one sequenced market-data recovery domain. |
+| [`RecoveryOperation`](src/recovery/recovery.rs#L30) | State-machine operation used in an invalid-transition error. |
+| [`RecoveryDecision`](src/recovery/recovery.rs#L110) | Result of admitting one incremental into the recovery state machine. |
+| [`RecoveryError`](src/recovery/recovery.rs#L52) | Configuration or transition failure from [`RecoveryController`](src/recovery/recovery.rs#L157). |
+| [`UpdateRange`](src/recovery/rest_snapshot.rs#L21) | A validated inclusive range of provider update identifiers. |
+| [`UpdateRangeError`](src/recovery/rest_snapshot.rs#L59) | Validation failure for [`UpdateRange`](src/recovery/rest_snapshot.rs#L21). |
+| [`RestSnapshotRecovery`](src/recovery/rest_snapshot.rs#L229) | Allocation-free coordinator for a REST snapshot and range-based stream. |
+| [`RestSnapshotRecoveryDecision`](src/recovery/rest_snapshot.rs#L145) | Result of admitting one range-based incremental update. |
+| [`RestSnapshotRecoveryError`](src/recovery/rest_snapshot.rs#L84) | Failure raised while coordinating a REST snapshot with a stream. |
+| [`WebSocketPolicy`](src/websocket/websocket_policy.rs#L20) | Provider limits applied to one WebSocket session. |
+| [`WebSocketPolicyError`](src/websocket/websocket_policy.rs#L88) | Configuration failure for [`WebSocketPolicy`](src/websocket/websocket_policy.rs#L20). |
+| [`WebSocketPolicyState`](src/websocket/websocket_policy.rs#L157) | Runtime state for one [`WebSocketPolicy`](src/websocket/websocket_policy.rs#L20) session. |
+| [`MockAdapter`](src/contracts/adapter_mock.rs#L11) | Deterministic in-memory adapter for tests, demos, and replay harnesses. |
+### Public constants
 
-- [`SubscribeReq`]
-- [`AdapterHealth`]
-- [`AdapterOperationalStatus`]
-- [`AdapterRuntimeMode`]
-- [`AdapterConnectionState`]
-- [`RawEvent`]
-- [`AdapterError`]
-- [`AdapterResult<T>`]
-- [`ProviderKind`]
-- [`AdapterQualityLevel`]
-- [`AdapterDescriptor`]
-- [`AdapterEvidenceKind`]
-- [`AdapterEvidence`]
-- [`AdapterProfileDescriptor`]
-- `ItchMessageType`
-- `ItchDecodeError`
-- `ItchHeader`
-- `ItchMessage`
-- `NasdaqItch5Codec`
-- `ItchGlimpseDecodeError`, `ItchGlimpseMessage`, `NasdaqGlimpse5Codec`
-- `ItchGlimpseOrderSnapshot`, `ItchGlimpseSnapshotError`
-- `ItchTradingActionTable`, `ItchTradingActionObservation`, `ItchTradingState`,
-  `ItchTradingActionUpdate`, `ItchTradingActionError`
-- `ItchRegShoTable`, `ItchRegShoAction`, `ItchRegShoObservation`,
-  `ItchRegShoUpdate`, `ItchRegShoError`
-- `ItchSystemEventTracker`, `ItchSystemEventObservation`, `ItchSystemEventKind`,
-  `ItchSystemEventUpdate`, `ItchSystemEventError`
-- `ItchMwcbTracker`, `ItchMwcbLevel`, `ItchMwcbLevelsObservation`,
-  `ItchMwcbStatusObservation`, `ItchMwcbUpdate`, `ItchMwcbError`
-- `ItchBufferedOrderBookRecovery`, `ItchBufferedRecoveryError`,
-  `ItchBufferedReplayDecision`
-- `RecoveryDeadline`, `RecoveryDeadlineError`
-- `ItchSystemEvent`, `ItchStockDirectory`, `ItchStockTradingAction`
-- `ItchRegShoRestriction`, `ItchMarketParticipantPosition`
-- `ItchMwcbDeclineLevel`, `ItchMwcbStatus`
-- `ItchIpoQuotingPeriodUpdate`, `ItchAddOrder`, `ItchAddOrderWithMpid`
-- `ItchOrderExecuted`, `ItchOrderExecutedWithPrice`
-- `ItchOrderCancel`, `ItchOrderDelete`, `ItchOrderReplace`
-- `ItchTrade`, `ItchCrossTrade`, `ItchBrokenTrade`
-- `ItchNoii`, `ItchRpii`
-- `ItchInstrument`, `ItchDirectoryError`, `ItchStockLocateDirectory`
-- `ItchOrderSide`, `ItchOrder`, `ItchOrderBookConfigError`
-- `ItchOrderBookError`, `ItchOrderBookUpdate`, `ItchOrderBook`
-- `ItchOrderBookTransition`
-- `ItchOrderBookSnapshot`, `ItchOrderBookSnapshotError`
-- `ItchOrderBookRecovery`, `ItchOrderBookRecoveryDecision`,
-  `ItchOrderBookRecoveryError`
-- `ItchProjectedSymbol`, `ItchProjectedBookAction`, `ItchProjectedEvent`
-- `ItchProjectionError`, `ItchEventProjector`
-- `ItchSoupBinTcpProfileError`, `ItchSoupBinTcpEvent`,
-  `NasdaqItchSoupBinTcpProfile`
-- `ItchMoldUdp64ProfileError`, `ItchMoldUdp64MessageEvent`,
-  `ItchMoldUdp64Event`, `NasdaqItchMoldUdp64Profile`
-- `SoupBinTcpPacketType`, `SoupBinTcpDecodeError`, `SoupBinTcpEncodeError`
-- `SoupBinTcpPacket`, `SoupBinTcpFramer`, `SoupBinTcpLoginRequest`
-- `SoupBinTcpLoginAccepted`, `SoupBinTcpLoginRejected`,
-  `SoupBinTcpRejectReason`
-- `SoupBinTcpSessionPhase`, `SoupBinTcpSessionEvent`,
-  `SoupBinTcpSessionError`, `SoupBinTcpSession`
-- `MoldUdp64PacketKind`, `MoldUdp64DecodeError`, `MoldUdp64EncodeError`
-- `MoldUdp64Message`, `MoldUdp64MessageIter`, `MoldUdp64Packet`
-- `MoldUdp64ReceiverState`, `MoldUdp64SequenceObservation`,
-  `MoldUdp64ReceiverError`, `MoldUdp64Receiver`, `MoldUdp64Request`
-- [`AdapterConfig`]
-- [`CredentialsRef`]
-- [`SbeDecodeError`]
-- [`SbeMessageHeader`]
-- [`SbeMessage`]
-- [`SbeGroupLimits`]
-- [`SbeRepeatingGroup`]
-- [`SbeGroupEntry`]
-- [`SbeRepeatingGroupIter`]
-- [`SbeRepeatingGroupCursor`]
-- [`SbeGroupCursorError`]
-- [`SbeVariableDataLength`]
-- [`SbeVariableDataError`]
-- [`SbeVariableData`]
-- [`CmeMdpBookTemplate`]
-- [`CmeMdpProfileError`]
-- [`CmeMdpChannel310BookProfile`]
-- [`CmeMdpMbpNullValues`]
-- [`CmeMdpMbpEntryLayout`]
-- [`CmeMdpMbpIncrementalLayout`]
-- [`CmeMdpMbpDecodeError`]
-- [`CmeMdpMbpEntryError`]
-- [`CmeMdpMbpEntry`]
-- [`CmeMdpMbpIncremental`]
-- [`CmeMdpMbpEntryIter`]
-- [`CmeMdpDecodeError`]
-- [`CmeMdpFeed`]
-- [`CmeMdpChannelError`]
-- [`CmeMdpAdmittedPacket`]
-- [`CmeMdpChannelAdmission`]
-- [`CmeMdpChannelSequencer`]
-- [`CmeMdpUdpPacket`]
-- [`CmeMdpMessageIter`]
-- [`CmeMdpPacketObservation`]
-- [`CmeMdpSequenceError`]
-- [`CmeMdpArbitrator`]
-- [`CmeMdpInstrumentSequenceError`]
-- [`CmeMdpInstrumentSequenceObservation`]
-- [`CmeMdpInstrumentSequenceTable`]
-- [`CmeMdpInstrumentDefinitionAction`]
-- [`CmeMdpInstrumentDefinition`]
-- [`CmeMdpInstrumentDefinitionApply`]
-- [`CmeMdpInstrumentDefinitionError`]
-- [`CmeMdpInstrumentDefinitionTable`]
-- [`CmeMdpEventTimestamps`]
-- [`CmeMdpInstrumentDirectoryEntry`]
-- [`CmeMdpInstrumentDirectoryError`]
-- [`CmeMdpInstrumentDirectoryApply`]
-- [`CmeMdpInstrumentDirectory`]
-- [`CmeMdpMbpSide`]
-- [`CmeMdpMbpUpdateAction`]
-- [`CmeMdpMbpLevel`]
-- [`CmeMdpMbpUpdate`]
-- [`CmeMdpMbpApply`]
-- [`CmeMdpMbpBookError`]
-- [`CmeMdpMbpBook`]
-- [`CmeMdpMbpRecoveryState`]
-- [`CmeMdpMbpRecoveryOperation`]
-- [`CmeMdpMbpRecoveryError`]
-- [`CmeMdpMbpRecoverySnapshot`]
-- [`CmeMdpMbpRecoveryDecision`]
-- [`CmeMdpMbpRecoveryCoordinator`]
-- [`CmeMdpMbpRecoverySessionError`]
-- [`CmeMdpMbpRecoverySessionDecision`]
-- [`CmeMdpMbpRecoverySession`]
-- [`TimestampUnit`]
-- [`TimestampConversionError`]
-- [`FixedPointScale`]
-- [`FixedPointError`]
-- [`RecoveryController`]
-- [`RecoveryState`]
-- [`RecoveryOperation`]
-- [`RecoveryDecision`]
-- [`RecoveryError`]
-- [`UpdateRange`]
-- [`UpdateRangeError`]
-- [`RestSnapshotRecovery`]
-- [`RestSnapshotRecoveryDecision`]
-- [`RestSnapshotRecoveryError`]
-- [`WebSocketPolicy`]
-- [`WebSocketPolicyError`]
-- [`WebSocketPolicyState`]
-- [`MockAdapter`]
+Each constant links directly to its declaration. Protocol widths, identifiers, and capture signatures are part of the documented wire or file contract.
 
-Public functions and methods:
+| Area | Constant | Meaning |
+| --- | --- | --- |
+| CME | [`CME_MDP_BYTE_ORDER`](src/venues/cme/cme_mdp.rs#L17) | The packet and SBE byte order used by CME MDP 3.0 UDP feeds. |
+| CME | [`CME_MDP_CHANNEL_310`](src/venues/cme/cme_mdp_profile.rs#L21) | CME MDP Premium channel carrying CME Globex E-mini S&P 500 futures. |
+| CME | [`CME_MDP_CHANNEL_310_SCHEMA_VERSION`](src/venues/cme/cme_mdp_profile.rs#L27) | Core Globex SBE schema version documented for channel 310. |
+| CME | [`CME_MDP_CHANNEL_RESET_TEMPLATE_ID`](src/venues/cme/cme_channel.rs#L20) | CME MDP channel-reset template in the pinned core schema. |
+| CME | [`CME_MDP_CORE_SCHEMA_ID`](src/venues/cme/cme_mdp_profile.rs#L24) | Core Globex SBE schema identifier used by the CME MDP profile. |
+| CME | [`CME_MDP_FIXED_INCOME_DEFINITION_TEMPLATE_ID`](src/venues/cme/cme_instrument_definition/decoder.rs#L25) | CME fixed-income Security Definition template in schema version 13. |
+| CME | [`CME_MDP_FUTURES_DEFINITION_TEMPLATE_ID`](src/venues/cme/cme_instrument_definition/decoder.rs#L19) | CME channel-310 futures Security Definition template in schema version 13. |
+| CME | [`CME_MDP_FX_DEFINITION_TEMPLATE_ID`](src/venues/cme/cme_instrument_definition/decoder.rs#L29) | CME FX Security Definition template in schema version 13. |
+| CME | [`CME_MDP_MBOFD_MBP_COMBINED_TEMPLATE_ID`](src/venues/cme/cme_mdp_profile.rs#L30) | CME template for combined MBOFD and MBP incremental book updates. |
+| CME | [`CME_MDP_MBOFD_ONLY_TEMPLATE_ID`](src/venues/cme/cme_mdp_profile.rs#L33) | CME template for MBOFD-only incremental book updates. |
+| CME | [`CME_MDP_OPTION_DEFINITION_TEMPLATE_ID`](src/venues/cme/cme_instrument_definition/decoder.rs#L21) | CME options Security Definition template in schema version 13. |
+| CME | [`CME_MDP_REPO_DEFINITION_TEMPLATE_ID`](src/venues/cme/cme_instrument_definition/decoder.rs#L27) | CME repo Security Definition template in schema version 13. |
+| CME | [`CME_MDP_SNAPSHOT_FULL_REFRESH_TEMPLATE_ID`](src/venues/cme/cme_recovery_snapshot.rs#L18) | CME MDP `SnapshotFullRefresh` template used by the MBP Market Recovery feed. |
+| CME | [`CME_MDP_SPREAD_DEFINITION_TEMPLATE_ID`](src/venues/cme/cme_instrument_definition/decoder.rs#L23) | CME spread Security Definition template in schema version 13. |
+| CME | [`CME_MDP_UDP_PACKET_HEADER_LEN`](src/venues/cme/cme_mdp.rs#L14) | CME MDP UDP technical-header length in bytes. |
+| Capture and replay | [`DATAGRAM_CAPTURE_MAGIC`](src/capture/datagram_capture.rs#L24) | Eight-byte signature of the Orderflow datagram fixture container. |
+| Capture and replay | [`DATAGRAM_CAPTURE_VERSION`](src/capture/datagram_capture.rs#L26) | Supported version of the Orderflow datagram fixture container. |
+| Capture and replay | [`STREAM_CAPTURE_MAGIC`](src/capture/stream_capture.rs#L24) | Signature identifying stream chunks, distinct from datagram capture files. |
+| Capture and replay | [`STREAM_CAPTURE_VERSION`](src/capture/stream_capture.rs#L26) | Supported version of the Orderflow stream fixture container. |
+| Capture and replay | [`WEBSOCKET_CAPTURE_MAGIC`](src/capture/websocket_capture.rs#L49) | Signature identifying the Orderflow WebSocket application-message container. |
+| Capture and replay | [`WEBSOCKET_CAPTURE_VERSION`](src/capture/websocket_capture.rs#L51) | Supported version of the WebSocket application-message capture container. |
+| Capture and replay | [`WEBSOCKET_FIXTURE_MAX_CONTROL_PAYLOAD_LEN`](src/capture/websocket_replay.rs#L17) | Maximum control payload bytes accepted by fixture validation (RFC 6455 §5.5). |
+| Capture and replay | [`WEBSOCKET_SESSION_CAPTURE_MAGIC`](src/capture/websocket_session_capture.rs#L27) | Signature identifying the Orderflow WebSocket session-event container. |
+| Capture and replay | [`WEBSOCKET_SESSION_CAPTURE_VERSION`](src/capture/websocket_session_capture.rs#L29) | Supported version of the WebSocket session-event capture container. |
+| Nasdaq | [`ITCH_STOCK_LOCATE_CAPACITY`](src/venues/nasdaq/itch_directory.rs#L14) | Number of addressable `u16` stock-locate values, including zero. |
+| Nasdaq | [`NASDAQ_GLIMPSE_5_SPECIFICATION`](src/venues/nasdaq/itch_glimpse.rs#L14) | Official specification family implemented by [`NasdaqGlimpse5Codec`](src/venues/nasdaq/itch_glimpse.rs#L113). |
+| Nasdaq | [`NASDAQ_TOTALVIEW_ITCH_5_SPECIFICATION`](src/venues/nasdaq/itch.rs#L13) | Official specification identifier implemented by [`NasdaqItch5Codec`](src/venues/nasdaq/itch.rs#L675). |
+| Protocol | [`MOLDUDP64_END_OF_SESSION_COUNT`](src/protocols/moldupd64.rs#L24) | The message-count value reserved for an end-of-session packet. |
+| Protocol | [`MOLDUDP64_HEADER_LEN`](src/protocols/moldupd64.rs#L15) | The fixed downstream and re-request header width in bytes. |
+| Protocol | [`MOLDUDP64_HEARTBEAT_COUNT`](src/protocols/moldupd64.rs#L21) | The message-count value reserved for a heartbeat packet. |
+| Protocol | [`MOLDUDP64_MAX_DATA_MESSAGE_COUNT`](src/protocols/moldupd64.rs#L27) | The largest count that represents actual data messages. |
+| Protocol | [`MOLDUDP64_SESSION_LEN`](src/protocols/moldupd64.rs#L18) | The fixed MoldUDP64 session identifier width in bytes. |
+| Protocol | [`MOLDUDP64_SPECIFICATION`](src/protocols/moldupd64.rs#L12) | The exact MoldUDP64 specification represented by this module. |
+| Protocol | [`SBE_GROUP_DIMENSION_HEADER_LEN`](src/protocols/sbe.rs#L17) | The standard SBE repeating-group dimension-header size in bytes. |
+| Protocol | [`SBE_MESSAGE_HEADER_LEN`](src/protocols/sbe.rs#L14) | The standard SBE message-header size in bytes. |
+| Protocol | [`SOUPBINTCP_3_SPECIFICATION`](src/protocols/soupbintcp.rs#L14) | The exact SoupBinTCP specification represented by this module. |
+| Protocol | [`SOUPBINTCP_LENGTH_PREFIX_LEN`](src/protocols/soupbintcp.rs#L17) | The width of the SoupBinTCP length field in bytes. |
+| Protocol | [`SOUPBINTCP_MAX_PAYLOAD_LEN`](src/protocols/soupbintcp.rs#L20) | The largest payload that can follow a SoupBinTCP packet type. |
+| Protocol | [`SOUPBINTCP_PASSWORD_LEN`](src/protocols/soupbintcp.rs#L26) | The fixed width of a SoupBinTCP password field. |
+| Protocol | [`SOUPBINTCP_SEQUENCE_LEN`](src/protocols/soupbintcp.rs#L32) | The fixed width of an ASCII SoupBinTCP sequence field. |
+| Protocol | [`SOUPBINTCP_SESSION_LEN`](src/protocols/soupbintcp.rs#L29) | The fixed width of a SoupBinTCP session identifier. |
+| Protocol | [`SOUPBINTCP_USERNAME_LEN`](src/protocols/soupbintcp.rs#L23) | The fixed width of a SoupBinTCP username field. |
 
-- [`create_adapter`]
-- [`adapter_descriptors`]
-- [`compiled_adapter_descriptors`]
-- [`describe_adapter`]
-- [`adapter_feature_enabled`]
-- [`adapter_profile_descriptors`]
-- [`compiled_adapter_profile_descriptors`]
-- [`describe_adapter_profile`]
-- `decode_itch5`
-- `itch5_message_length`
-- `itch5_wire_message_length`, `ItchMessageType::wire_length`
-- `ItchTradingState::from_byte`, `as_byte`, `is_trading`
-- `ItchTradingActionObservation::header`, `sequence`, `stock`, `state`, `reserved`, `reason`
-- `ItchTradingActionTable::new`, `capacity`, `len`, `is_empty`, `get`,
-  `observe_payload`, `observe`, `reset`
-- `ItchRegShoAction::from_byte`, `as_byte`
-- `ItchRegShoObservation::header`, `sequence`, `stock`, `action`
-- `ItchRegShoTable::new`, `capacity`, `len`, `is_empty`, `get`,
-  `observe_payload`, `observe_message`, `observe`, `reset`
-- `ItchSystemEventKind::from_byte`, `as_byte`
-- `ItchSystemEventObservation::header`, `sequence`, `kind`
-- `ItchSystemEventTracker::new`, `last`, `observe_payload`, `observe`, `reset`
-- `ItchMwcbLevel::from_byte`, `as_byte`
-- `ItchMwcbLevelsObservation::header`, `sequence`, `prices`
-- `ItchMwcbStatusObservation::header`, `sequence`, `level`
-- `ItchMwcbTracker::new`, `levels`, `status`, `last_sequence`,
-  `observe_payload`, `observe_message`, `reset`
-- `decode_glimpse5`
-- `ItchGlimpseOrderSnapshot::new`, `capacity`, `len`, `is_empty`,
-  `snapshot_sequence`, `push_payload`, `install_into`, `reset`
-- `ItchBufferedOrderBookRecovery::new`, `recovery`, `retained_messages`,
-  `retained_bytes`, `max_retained_messages`, `max_retained_bytes`, `front`,
-  `mark_live`, `observe_payload`, `request_snapshot`, `install_snapshot`,
-  `replay_next`, `complete_replay`, `reset`
-- `ItchBufferedOrderBookRecovery::check_recovery_deadline`
-- `RecoveryDeadline::new`, `started_at`, `timeout`, `check`
-- `ItchInstrument::stock`, `ItchInstrument::symbol`,
-  `ItchInstrument::issue_sub_type`
-- `ItchStockLocateDirectory::new`, `capacity`, `len`, `is_empty`, `get`,
-  `contains`, `iter`, `apply`, `apply_message`, `remove`, `reset`
-- `ItchOrderSide::from_byte`, `ItchOrderSide::as_byte`
-- `ItchOrder::side`, `ItchOrder::symbol`, `ItchOrder::attribution`
-- `ItchOrderBook::new`, `capacity`, `len`, `is_empty`, `get`, `contains`,
-  `iter`, `apply_message`, `apply_message_detailed`, `install_snapshot`,
-  `remove`, `reset`
-- `ItchOrderBookSnapshot::new`, `capacity`, `len`, `is_empty`, `iter`,
-  `push_order`, `push_message`, `install_into`, `reset`
-- `ItchOrderBookRecovery::new`, `state`, `domain`, `last_sequence`,
-  `next_expected`, `max_buffered_incrementals`, `buffered_incrementals`,
-  `recovery`, `order_book`, `mark_live`, `request_snapshot`,
-  `install_snapshot`, `observe_message`, `discard_replayed`, `complete_replay`, `reset`
-- `ItchOrderBookRecoveryDecision::is_applied`
-- `ItchProjectedSymbol::symbol`
-- `ItchEventProjector::new`, `project_message`
-- `NasdaqItchSoupBinTcpProfile::new`, `session`, `directory`, `order_book`,
-  `begin_login`, `on_server_packet`, `on_server_packet_projected`,
-  `install_order_book_snapshot`, `reset_market_state`, `disconnect`
-- `NasdaqItchMoldUdp64Profile::new`, `for_session`, `receiver`, `directory`,
-  `order_book`, `on_datagram`, `on_datagram_projected`, `on_packet`,
-  `on_packet_projected`, `install_order_book_snapshot`, `reset_market_state`,
-  `reset_session`
-- `ItchMoldUdp64Event::observation`, `is_data`, `requires_recovery`
-- [`UpdateRange::new`], `first`, `last`, `contains`
-- [`RestSnapshotRecovery::new`], `state`, `domain`, `last_sequence`,
-  `next_expected`, `max_buffered_incrementals`, `buffered_incrementals`,
-  `first_buffered_update_id`, `start_live`, `mark_live`, `request_snapshot`,
-  `observe_incremental`, `observe_live_range`, `install_snapshot`,
-  `complete_replay`, `reset`
-- [`RestSnapshotRecoveryDecision::is_applied`], `range`
-- [`WebSocketPolicy::new`], `binance_spot`, `max_connection_age`,
-  `max_control_messages_per_second`, `max_streams`
-- [`WebSocketPolicyState::new`], `policy`, `set_policy`, `connected`,
-  `disconnected`, `connection_age`, `rotation_due`, `active_streams`,
-  `admit_control`, `reserve_streams`, `release_streams`
-- [`SbeMessageHeader::new`], `decode`, `decode_from`, `block_length`,
-  `template_id`, `schema_id`, `version`, `validate`
-- [`SbeMessage::decode`, `decode_sized`, `header`, `body`, `fixed_body`,
-  `extension_body`]
-- [`SbeGroupLimits::new`], `max_entries`, `max_total_bytes`
-- [`SbeRepeatingGroup::decode`], `block_length`, `len`, `is_empty`, `entries`
-- [`SbeGroupEntry::index`], `bytes`
-- [`SbeGroupEntry::cursor`]
-- [`SbeRepeatingGroupCursor::decode`], `block_length`, `remaining_entries`,
-  `is_complete`, `remaining_bytes`, `next_fixed`, `entry_tail_cursor`,
-  `finish_entry`, `into_cursor`
-- [`SbeVariableDataLength::encoded_len`], `read`
-- [`SbeVariableData::decode`], `length_encoding`, `len`, `is_empty`, `bytes`
-- [`CmeMdpBookTemplate::from_template_id`], `template_id`
-- [`CmeMdpChannel310BookProfile::new`], `channel_id`, `schema_id`,
-  `schema_version`, `byte_order`, `template`, `validate_header`,
-  `validate_message`
-- [`CmeMdpMbpNullValues::new`]
-- [`CmeMdpMbpEntryLayout::new`], `with_null_values`, `block_length_min`,
-  `null_values`
-- [`CmeMdpMbpIncrementalLayout::new`], `root_block_length_min`, `entry`
-- [`CmeMdpMbpIncremental::decode`], `template`, `transact_time_ns`,
-  `match_event_indicator`, `len`, `is_empty`, `entries`, `event_timestamps`,
-  `trailing_bytes`
-- [`CmeMdpMbpEntry::into_update`]
-- [`CmeMdpUdpPacket::decode`], `sequence`, `sending_time_ns`, `message_bytes`,
-  `messages`, `wire_messages`
-- [`CmeMdpMessageIter::remaining_bytes`], `is_empty`, `next`
-- [`CmeMdpAdmittedPacket::source`], `sequence`, `sending_time_ns`,
-  `message_bytes`, `messages`, `wire_messages`, `packet`
-- [`CmeMdpChannelAdmission::packet`], `is_admitted`, `source`
-- [`CmeMdpChannelSequencer::new`], `admit_bytes`, `admit_packet`,
-  `admit_wire_bytes`, `admit_wire_packet`,
-  `reset_after_recovery`, `reset`, `next_sequence`, `last_sequence`,
-  `recovery_required`, `gap_count`, `duplicate_count`
-- [`CmeMdpArbitrator::new`], `observe_packet`, `observe_sequence`,
-  `reset_after_recovery`, `reset`, `next_sequence`, `last_sequence`,
-  `recovery_required`, `gap_count`, `duplicate_count`
-- [`CmeMdpInstrumentSequenceTable::new`], `capacity`, `len`, `is_empty`,
-  `observe`, `reset_after_recovery`, `last_sequence`, `recovery_required`,
-  `remove`, `reset`
-- [`CmeMdpInstrumentDefinitionAction::from_wire`], `wire_value`
-- [`CmeMdpInstrumentDefinition::new`]
-- [`CmeMdpInstrumentDefinitionTable::new`], `capacity`, `len`, `is_empty`,
-  `get`, `contains`, `iter`, `apply`, `remove`, `reset`
-- [`CmeMdpEventTimestamps::new`], `gateway_latency_ns`, `ingress_latency_ns`,
-  `end_to_end_latency_ns`, `is_ordered`
-- [`CmeMdpInstrumentDirectoryEntry::new`], `definition`, `security_id`,
-  `symbol`, `symbol_capacity`, `last_update_time_ns`
-- [`CmeMdpInstrumentDirectory::new`], `capacity`, `symbol_capacity`, `len`,
-  `is_empty`, `get`, `iter`, `apply`, `remove`, `reset`
-- [`CmeMdpMbpUpdateAction::from_wire`], `wire_value`
-- [`CmeMdpMbpLevel::new`]
-- [`CmeMdpMbpUpdate::new`]
-- [`CmeMdpMbpBook::new`], `security_id`, `depth`, `bids`, `offers`, `bid`,
-  `offer`, `best_bid`, `best_offer`, `is_empty`, `apply`, `install_snapshot`,
-  `reset`
-- [`CmeMdpMbpRecoverySnapshot::new`], `security_id`,
-  `last_msg_seq_num_processed`, `rpt_seq`, `transact_time_ns`
-- [`CmeMdpMbpRecoveryCoordinator::new`], `security_id`, `state`,
-  `last_packet_sequence`, `last_channel_sequence`, `last_rpt_seq`, `last_transact_time_ns`, `snapshot`,
-  `mark_live`, `mark_recovery_required`, `observe_incremental`,
-  `observe_channel_progress`, `observe_replay_incremental`, `observe_snapshot`,
-  `complete_snapshot_installation`, `complete_recovery`, `reset`
-- [`CmeMdpMbpRecoverySession::new`], `security_id`, `depth`, `state`,
-  `is_ready`, `book`, `recovery`, `mark_live`, `mark_recovery_required`,
-  `observe_incremental`, `observe_channel_progress`, `observe_replay_incremental`, `observe_snapshot`,
-  `complete_snapshot_installation`, `complete_recovery`, `reset`
-- [`CmeMdpMbpRecoverySessionDecision::is_applied`], `book_apply`,
-  `recovery_decision`
-- `encode_soupbintcp_packet`
-- `encode_moldupd64_packet`
-- `encode_moldupd64_control`
-- [`redact_adapter_endpoint`]
-- [`combine_timestamp_parts`]
-- [`parse_fixed_point`]
-- [`format_fixed_point`]
-- [`MockAdapter::push_event`]
+### Public functions and methods
 
-[`MarketDataAdapter`] trait methods:
+- [`create_adapter`](src/contracts/adapter_factory.rs#L11)
+- [`adapter_descriptors`](src/contracts/adapter_discovery.rs#L421)
+- [`compiled_adapter_descriptors`](src/contracts/adapter_discovery.rs#L426)
+- [`describe_adapter`](src/contracts/adapter_discovery.rs#L435)
+- [`adapter_feature_enabled`](src/contracts/adapter_discovery.rs#L444)
+- [`adapter_profile_descriptors`](src/profiles/profile.rs#L236)
+- [`compiled_adapter_profile_descriptors`](src/profiles/profile.rs#L241)
+- [`describe_adapter_profile`](src/profiles/profile.rs#L250)
+- [`decode_itch5`](src/venues/nasdaq/itch.rs#L723)
+- [`itch5_message_length`](src/venues/nasdaq/itch.rs#L693)
+- [`itch5_wire_message_length`](src/venues/nasdaq/itch.rs#L710),
+  [`ItchMessageType::wire_length`](src/venues/nasdaq/itch.rs#L153)
+- [`ItchTradingState::from_byte`](src/venues/nasdaq/itch_trading_action.rs#L34),
+  [`ItchTradingState::as_byte`](src/venues/nasdaq/itch_trading_action.rs#L45),
+  [`ItchTradingState::is_trading`](src/venues/nasdaq/itch_trading_action.rs#L57)
+- [`ItchTradingActionObservation::header`](src/venues/nasdaq/itch_trading_action.rs#L75),
+  [`ItchTradingActionObservation::sequence`](src/venues/nasdaq/itch_trading_action.rs#L80),
+  [`ItchTradingActionObservation::stock`](src/venues/nasdaq/itch_trading_action.rs#L85),
+  [`ItchTradingActionObservation::state`](src/venues/nasdaq/itch_trading_action.rs#L90),
+  [`ItchTradingActionObservation::reserved`](src/venues/nasdaq/itch_trading_action.rs#L95),
+  [`ItchTradingActionObservation::reason`](src/venues/nasdaq/itch_trading_action.rs#L100)
+- [`ItchTradingActionTable::new`](src/venues/nasdaq/itch_trading_action.rs#L228),
+  [`ItchTradingActionTable::capacity`](src/venues/nasdaq/itch_trading_action.rs#L236),
+  [`ItchTradingActionTable::len`](src/venues/nasdaq/itch_trading_action.rs#L241),
+  [`ItchTradingActionTable::is_empty`](src/venues/nasdaq/itch_trading_action.rs#L246),
+  [`ItchTradingActionTable::get`](src/venues/nasdaq/itch_trading_action.rs#L251),
+  [`ItchTradingActionTable::observe_payload`](src/venues/nasdaq/itch_trading_action.rs#L261),
+  [`ItchTradingActionTable::observe`](src/venues/nasdaq/itch_trading_action.rs#L286),
+  [`ItchTradingActionTable::reset`](src/venues/nasdaq/itch_trading_action.rs#L339)
+- [`ItchRegShoAction::from_byte`](src/venues/nasdaq/itch_reg_sho.rs#L31),
+  [`ItchRegShoAction::as_byte`](src/venues/nasdaq/itch_reg_sho.rs#L41)
+- [`ItchRegShoObservation::header`](src/venues/nasdaq/itch_reg_sho.rs#L62),
+  [`ItchRegShoObservation::sequence`](src/venues/nasdaq/itch_reg_sho.rs#L67),
+  [`ItchRegShoObservation::stock`](src/venues/nasdaq/itch_reg_sho.rs#L72),
+  [`ItchRegShoObservation::action`](src/venues/nasdaq/itch_reg_sho.rs#L77)
+- [`ItchRegShoTable::new`](src/venues/nasdaq/itch_reg_sho.rs#L201),
+  [`ItchRegShoTable::capacity`](src/venues/nasdaq/itch_reg_sho.rs#L209),
+  [`ItchRegShoTable::len`](src/venues/nasdaq/itch_reg_sho.rs#L214),
+  [`ItchRegShoTable::is_empty`](src/venues/nasdaq/itch_reg_sho.rs#L219),
+  [`ItchRegShoTable::get`](src/venues/nasdaq/itch_reg_sho.rs#L224),
+  [`ItchRegShoTable::observe_payload`](src/venues/nasdaq/itch_reg_sho.rs#L233),
+  [`ItchRegShoTable::observe_message`](src/venues/nasdaq/itch_reg_sho.rs#L250),
+  [`ItchRegShoTable::observe`](src/venues/nasdaq/itch_reg_sho.rs#L273),
+  [`ItchRegShoTable::reset`](src/venues/nasdaq/itch_reg_sho.rs#L332)
+- [`ItchSystemEventKind::from_byte`](src/venues/nasdaq/itch_system_event.rs#L36),
+  [`ItchSystemEventKind::as_byte`](src/venues/nasdaq/itch_system_event.rs#L49)
+- [`ItchSystemEventObservation::header`](src/venues/nasdaq/itch_system_event.rs#L72),
+  [`ItchSystemEventObservation::sequence`](src/venues/nasdaq/itch_system_event.rs#L77),
+  [`ItchSystemEventObservation::kind`](src/venues/nasdaq/itch_system_event.rs#L82)
+- [`ItchSystemEventTracker::new`](src/venues/nasdaq/itch_system_event.rs#L199),
+  [`ItchSystemEventTracker::last`](src/venues/nasdaq/itch_system_event.rs#L204),
+  [`ItchSystemEventTracker::observe_payload`](src/venues/nasdaq/itch_system_event.rs#L213),
+  [`ItchSystemEventTracker::observe`](src/venues/nasdaq/itch_system_event.rs#L236),
+  [`ItchSystemEventTracker::reset`](src/venues/nasdaq/itch_system_event.rs#L276)
+- [`ItchMwcbLevel::from_byte`](src/venues/nasdaq/itch_mwcb_state.rs#L28),
+  [`ItchMwcbLevel::as_byte`](src/venues/nasdaq/itch_mwcb_state.rs#L38)
+- [`ItchMwcbLevelsObservation::header`](src/venues/nasdaq/itch_mwcb_state.rs#L58),
+  [`ItchMwcbLevelsObservation::sequence`](src/venues/nasdaq/itch_mwcb_state.rs#L63),
+  [`ItchMwcbLevelsObservation::prices`](src/venues/nasdaq/itch_mwcb_state.rs#L70)
+- [`ItchMwcbStatusObservation::header`](src/venues/nasdaq/itch_mwcb_state.rs#L85),
+  [`ItchMwcbStatusObservation::sequence`](src/venues/nasdaq/itch_mwcb_state.rs#L90),
+  [`ItchMwcbStatusObservation::level`](src/venues/nasdaq/itch_mwcb_state.rs#L95)
+- [`ItchMwcbTracker::new`](src/venues/nasdaq/itch_mwcb_state.rs#L228),
+  [`ItchMwcbTracker::levels`](src/venues/nasdaq/itch_mwcb_state.rs#L236),
+  [`ItchMwcbTracker::status`](src/venues/nasdaq/itch_mwcb_state.rs#L241),
+  [`ItchMwcbTracker::last_sequence`](src/venues/nasdaq/itch_mwcb_state.rs#L246),
+  [`ItchMwcbTracker::observe_payload`](src/venues/nasdaq/itch_mwcb_state.rs#L264),
+  [`ItchMwcbTracker::observe_message`](src/venues/nasdaq/itch_mwcb_state.rs#L283),
+  [`ItchMwcbTracker::reset`](src/venues/nasdaq/itch_mwcb_state.rs#L317)
+- [`decode_glimpse5`](src/venues/nasdaq/itch_glimpse.rs#L136)
+- [`ItchGlimpseOrderSnapshot::new`](src/venues/nasdaq/itch_glimpse_snapshot.rs#L123),
+  [`ItchGlimpseOrderSnapshot::capacity`](src/venues/nasdaq/itch_glimpse_snapshot.rs#L132),
+  [`ItchGlimpseOrderSnapshot::len`](src/venues/nasdaq/itch_glimpse_snapshot.rs#L137),
+  [`ItchGlimpseOrderSnapshot::is_empty`](src/venues/nasdaq/itch_glimpse_snapshot.rs#L142),
+  [`ItchGlimpseOrderSnapshot::snapshot_sequence`](src/venues/nasdaq/itch_glimpse_snapshot.rs#L149),
+  [`ItchGlimpseOrderSnapshot::push_payload`](src/venues/nasdaq/itch_glimpse_snapshot.rs#L163),
+  [`ItchGlimpseOrderSnapshot::install_into`](src/venues/nasdaq/itch_glimpse_snapshot.rs#L191),
+  [`ItchGlimpseOrderSnapshot::reset`](src/venues/nasdaq/itch_glimpse_snapshot.rs#L204)
+- [`ItchBufferedOrderBookRecovery::new`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L175),
+  [`ItchBufferedOrderBookRecovery::recovery`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L188),
+  [`ItchBufferedOrderBookRecovery::retained_messages`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L193),
+  [`ItchBufferedOrderBookRecovery::retained_bytes`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L198),
+  [`ItchBufferedOrderBookRecovery::max_retained_messages`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L203),
+  [`ItchBufferedOrderBookRecovery::max_retained_bytes`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L208),
+  [`ItchBufferedOrderBookRecovery::front`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L213),
+  [`ItchBufferedOrderBookRecovery::mark_live`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L221),
+  [`ItchBufferedOrderBookRecovery::observe_payload`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L233),
+  [`ItchBufferedOrderBookRecovery::request_snapshot`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L276),
+  [`ItchBufferedOrderBookRecovery::install_snapshot`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L286),
+  [`ItchBufferedOrderBookRecovery::replay_next`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L306),
+  [`ItchBufferedOrderBookRecovery::complete_replay`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L389),
+  [`ItchBufferedOrderBookRecovery::reset`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L396)
+- [`ItchBufferedOrderBookRecovery::check_recovery_deadline`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L362)
+- [`RecoveryDeadline::new`](src/recovery/recovery_deadline.rs#L81),
+  [`RecoveryDeadline::started_at`](src/recovery/recovery_deadline.rs#L95),
+  [`RecoveryDeadline::timeout`](src/recovery/recovery_deadline.rs#L100),
+  [`RecoveryDeadline::check`](src/recovery/recovery_deadline.rs#L111)
+- [`ItchInstrument::stock`](src/venues/nasdaq/itch_directory.rs#L53),
+  [`ItchInstrument::symbol`](src/venues/nasdaq/itch_directory.rs#L58),
+  [`ItchInstrument::issue_sub_type`](src/venues/nasdaq/itch_directory.rs#L63)
+- [`ItchStockLocateDirectory::new`](src/venues/nasdaq/itch_directory.rs#L162),
+  [`ItchStockLocateDirectory::capacity`](src/venues/nasdaq/itch_directory.rs#L170),
+  [`ItchStockLocateDirectory::len`](src/venues/nasdaq/itch_directory.rs#L175),
+  [`ItchStockLocateDirectory::is_empty`](src/venues/nasdaq/itch_directory.rs#L180),
+  [`ItchStockLocateDirectory::get`](src/venues/nasdaq/itch_directory.rs#L185),
+  [`ItchStockLocateDirectory::contains`](src/venues/nasdaq/itch_directory.rs#L190),
+  [`ItchStockLocateDirectory::iter`](src/venues/nasdaq/itch_directory.rs#L199),
+  [`ItchStockLocateDirectory::apply`](src/venues/nasdaq/itch_directory.rs#L219),
+  [`ItchStockLocateDirectory::apply_message`](src/venues/nasdaq/itch_directory.rs#L239),
+  [`ItchStockLocateDirectory::remove`](src/venues/nasdaq/itch_directory.rs#L249),
+  [`ItchStockLocateDirectory::reset`](src/venues/nasdaq/itch_directory.rs#L258)
+- [`ItchOrderSide::from_byte`](src/venues/nasdaq/itch_order_book.rs#L23),
+  [`ItchOrderSide::as_byte`](src/venues/nasdaq/itch_order_book.rs#L32)
+- [`ItchOrder::side`](src/venues/nasdaq/itch_order_book.rs#L67),
+  [`ItchOrder::symbol`](src/venues/nasdaq/itch_order_book.rs#L72),
+  [`ItchOrder::attribution`](src/venues/nasdaq/itch_order_book.rs#L77)
+- [`ItchOrderBook::new`](src/venues/nasdaq/itch_order_book.rs#L571),
+  [`ItchOrderBook::capacity`](src/venues/nasdaq/itch_order_book.rs#L587),
+  [`ItchOrderBook::len`](src/venues/nasdaq/itch_order_book.rs#L592),
+  [`ItchOrderBook::is_empty`](src/venues/nasdaq/itch_order_book.rs#L597),
+  [`ItchOrderBook::get`](src/venues/nasdaq/itch_order_book.rs#L602),
+  [`ItchOrderBook::contains`](src/venues/nasdaq/itch_order_book.rs#L611),
+  [`ItchOrderBook::iter`](src/venues/nasdaq/itch_order_book.rs#L616),
+  [`ItchOrderBook::apply_message`](src/venues/nasdaq/itch_order_book.rs#L629),
+  [`ItchOrderBook::apply_message_detailed`](src/venues/nasdaq/itch_order_book.rs#L692),
+  [`ItchOrderBook::install_snapshot`](src/venues/nasdaq/itch_order_book.rs#L718),
+  [`ItchOrderBook::remove`](src/venues/nasdaq/itch_order_book.rs#L739),
+  [`ItchOrderBook::reset`](src/venues/nasdaq/itch_order_book.rs#L751)
+- [`ItchOrderBookSnapshot::new`](src/venues/nasdaq/itch_order_book.rs#L409),
+  [`ItchOrderBookSnapshot::capacity`](src/venues/nasdaq/itch_order_book.rs#L420),
+  [`ItchOrderBookSnapshot::len`](src/venues/nasdaq/itch_order_book.rs#L425),
+  [`ItchOrderBookSnapshot::is_empty`](src/venues/nasdaq/itch_order_book.rs#L430),
+  [`ItchOrderBookSnapshot::iter`](src/venues/nasdaq/itch_order_book.rs#L435),
+  [`ItchOrderBookSnapshot::push_order`](src/venues/nasdaq/itch_order_book.rs#L440),
+  [`ItchOrderBookSnapshot::push_message`](src/venues/nasdaq/itch_order_book.rs#L463),
+  [`ItchOrderBookSnapshot::install_into`](src/venues/nasdaq/itch_order_book.rs#L504),
+  [`ItchOrderBookSnapshot::reset`](src/venues/nasdaq/itch_order_book.rs#L514)
+- [`ItchOrderBookRecovery::new`](src/venues/nasdaq/itch_recovery.rs#L165),
+  [`ItchOrderBookRecovery::state`](src/venues/nasdaq/itch_recovery.rs#L179),
+  [`ItchOrderBookRecovery::domain`](src/venues/nasdaq/itch_recovery.rs#L184),
+  [`ItchOrderBookRecovery::last_sequence`](src/venues/nasdaq/itch_recovery.rs#L189),
+  [`ItchOrderBookRecovery::next_expected`](src/venues/nasdaq/itch_recovery.rs#L194),
+  [`ItchOrderBookRecovery::max_buffered_incrementals`](src/venues/nasdaq/itch_recovery.rs#L199),
+  [`ItchOrderBookRecovery::buffered_incrementals`](src/venues/nasdaq/itch_recovery.rs#L204),
+  [`ItchOrderBookRecovery::recovery`](src/venues/nasdaq/itch_recovery.rs#L209),
+  [`ItchOrderBookRecovery::order_book`](src/venues/nasdaq/itch_recovery.rs#L214),
+  [`ItchOrderBookRecovery::mark_live`](src/venues/nasdaq/itch_recovery.rs#L219),
+  [`ItchOrderBookRecovery::request_snapshot`](src/venues/nasdaq/itch_recovery.rs#L225),
+  [`ItchOrderBookRecovery::install_snapshot`](src/venues/nasdaq/itch_recovery.rs#L295),
+  [`ItchOrderBookRecovery::observe_message`](src/venues/nasdaq/itch_recovery.rs#L314),
+  [`ItchOrderBookRecovery::discard_replayed`](src/venues/nasdaq/itch_recovery.rs#L275),
+  [`ItchOrderBookRecovery::complete_replay`](src/venues/nasdaq/itch_recovery.rs#L231),
+  [`ItchOrderBookRecovery::reset`](src/venues/nasdaq/itch_recovery.rs#L384)
+- [`ItchOrderBookRecoveryDecision::is_applied`](src/venues/nasdaq/itch_recovery.rs#L133)
+- [`ItchProjectedSymbol::symbol`](src/venues/nasdaq/itch_projection.rs#L64)
+- [`ItchEventProjector::new`](src/venues/nasdaq/itch_projection.rs#L257),
+  [`ItchEventProjector::project_message`](src/venues/nasdaq/itch_projection.rs#L269)
+- [`NasdaqItchSoupBinTcpProfile::new`](src/venues/nasdaq/itch_soupbintcp.rs#L138),
+  [`NasdaqItchSoupBinTcpProfile::session`](src/venues/nasdaq/itch_soupbintcp.rs#L147),
+  [`NasdaqItchSoupBinTcpProfile::directory`](src/venues/nasdaq/itch_soupbintcp.rs#L152),
+  [`NasdaqItchSoupBinTcpProfile::order_book`](src/venues/nasdaq/itch_soupbintcp.rs#L157),
+  [`NasdaqItchSoupBinTcpProfile::begin_login`](src/venues/nasdaq/itch_soupbintcp.rs#L177),
+  [`NasdaqItchSoupBinTcpProfile::on_server_packet`](src/venues/nasdaq/itch_soupbintcp.rs#L190),
+  [`NasdaqItchSoupBinTcpProfile::on_server_packet_projected`](src/venues/nasdaq/itch_soupbintcp.rs#L206),
+  [`NasdaqItchSoupBinTcpProfile::install_order_book_snapshot`](src/venues/nasdaq/itch_soupbintcp.rs#L169),
+  [`NasdaqItchSoupBinTcpProfile::reset_market_state`](src/venues/nasdaq/itch_soupbintcp.rs#L297),
+  [`NasdaqItchSoupBinTcpProfile::disconnect`](src/venues/nasdaq/itch_soupbintcp.rs#L303)
+- [`NasdaqItchMoldUdp64Profile::new`](src/venues/nasdaq/itch_moldupd64.rs#L195),
+  [`NasdaqItchMoldUdp64Profile::for_session`](src/venues/nasdaq/itch_moldupd64.rs#L204),
+  [`NasdaqItchMoldUdp64Profile::receiver`](src/venues/nasdaq/itch_moldupd64.rs#L216),
+  [`NasdaqItchMoldUdp64Profile::directory`](src/venues/nasdaq/itch_moldupd64.rs#L221),
+  [`NasdaqItchMoldUdp64Profile::order_book`](src/venues/nasdaq/itch_moldupd64.rs#L226),
+  [`NasdaqItchMoldUdp64Profile::on_datagram`](src/venues/nasdaq/itch_moldupd64.rs#L252),
+  [`NasdaqItchMoldUdp64Profile::on_datagram_projected`](src/venues/nasdaq/itch_moldupd64.rs#L272),
+  [`NasdaqItchMoldUdp64Profile::on_packet`](src/venues/nasdaq/itch_moldupd64.rs#L294),
+  [`NasdaqItchMoldUdp64Profile::on_packet_projected`](src/venues/nasdaq/itch_moldupd64.rs#L312),
+  [`NasdaqItchMoldUdp64Profile::install_order_book_snapshot`](src/venues/nasdaq/itch_moldupd64.rs#L238),
+  [`NasdaqItchMoldUdp64Profile::reset_market_state`](src/venues/nasdaq/itch_moldupd64.rs#L410),
+  [`NasdaqItchMoldUdp64Profile::reset_session`](src/venues/nasdaq/itch_moldupd64.rs#L416)
+- [`ItchMoldUdp64Event::observation`](src/venues/nasdaq/itch_moldupd64.rs#L155),
+  [`ItchMoldUdp64Event::is_data`](src/venues/nasdaq/itch_moldupd64.rs#L167),
+  [`ItchMoldUdp64Event::requires_recovery`](src/venues/nasdaq/itch_moldupd64.rs#L172)
+- [`UpdateRange::new`](src/recovery/rest_snapshot.rs#L33),
+  [`UpdateRange::first`](src/recovery/rest_snapshot.rs#L41),
+  [`UpdateRange::last`](src/recovery/rest_snapshot.rs#L46),
+  [`UpdateRange::contains`](src/recovery/rest_snapshot.rs#L51)
+- [`RestSnapshotRecovery::new`](src/recovery/rest_snapshot.rs#L236),
+  [`RestSnapshotRecovery::state`](src/recovery/rest_snapshot.rs#L250),
+  [`RestSnapshotRecovery::domain`](src/recovery/rest_snapshot.rs#L255),
+  [`RestSnapshotRecovery::last_sequence`](src/recovery/rest_snapshot.rs#L260),
+  [`RestSnapshotRecovery::next_expected`](src/recovery/rest_snapshot.rs#L265),
+  [`RestSnapshotRecovery::max_buffered_incrementals`](src/recovery/rest_snapshot.rs#L270),
+  [`RestSnapshotRecovery::buffered_incrementals`](src/recovery/rest_snapshot.rs#L275),
+  [`RestSnapshotRecovery::first_buffered_update_id`](src/recovery/rest_snapshot.rs#L280),
+  [`RestSnapshotRecovery::start_live`](src/recovery/rest_snapshot.rs#L289),
+  [`RestSnapshotRecovery::mark_live`](src/recovery/rest_snapshot.rs#L294),
+  [`RestSnapshotRecovery::request_snapshot`](src/recovery/rest_snapshot.rs#L299),
+  [`RestSnapshotRecovery::observe_incremental`](src/recovery/rest_snapshot.rs#L309),
+  [`RestSnapshotRecovery::observe_live_range`](src/recovery/rest_snapshot.rs#L361),
+  [`RestSnapshotRecovery::install_snapshot`](src/recovery/rest_snapshot.rs#L384),
+  [`RestSnapshotRecovery::complete_replay`](src/recovery/rest_snapshot.rs#L401),
+  [`RestSnapshotRecovery::reset`](src/recovery/rest_snapshot.rs#L408)
+- [`RestSnapshotRecoveryDecision::is_applied`](src/recovery/rest_snapshot.rs#L201),
+  [`RestSnapshotRecoveryDecision::range`](src/recovery/rest_snapshot.rs#L206)
+- [`WebSocketPolicy::new`](src/websocket/websocket_policy.rs#L33),
+  [`WebSocketPolicy::binance_spot`](src/websocket/websocket_policy.rs#L60),
+  [`WebSocketPolicy::max_connection_age`](src/websocket/websocket_policy.rs#L69),
+  [`WebSocketPolicy::max_control_messages_per_second`](src/websocket/websocket_policy.rs#L75),
+  [`WebSocketPolicy::max_streams`](src/websocket/websocket_policy.rs#L80)
+- [`WebSocketPolicyState::new`](src/websocket/websocket_policy.rs#L167),
+  [`WebSocketPolicyState::policy`](src/websocket/websocket_policy.rs#L178),
+  [`WebSocketPolicyState::set_policy`](src/websocket/websocket_policy.rs#L183),
+  [`WebSocketPolicyState::connected`](src/websocket/websocket_policy.rs#L188),
+  [`WebSocketPolicyState::disconnected`](src/websocket/websocket_policy.rs#L196),
+  [`WebSocketPolicyState::connection_age`](src/websocket/websocket_policy.rs#L204),
+  [`WebSocketPolicyState::rotation_due`](src/websocket/websocket_policy.rs#L211),
+  [`WebSocketPolicyState::active_streams`](src/websocket/websocket_policy.rs#L217),
+  [`WebSocketPolicyState::admit_control`](src/websocket/websocket_policy.rs#L222),
+  [`WebSocketPolicyState::reserve_streams`](src/websocket/websocket_policy.rs#L229),
+  [`WebSocketPolicyState::release_streams`](src/websocket/websocket_policy.rs#L248)
+- [`SbeMessageHeader::new`](src/protocols/sbe.rs#L188), [`SbeMessageHeader::decode`](src/protocols/sbe.rs#L198),
+  [`SbeMessageHeader::decode_from`](src/protocols/sbe.rs#L204),
+  [`SbeMessageHeader::block_length`](src/protocols/sbe.rs#L217),
+  [`SbeMessageHeader::template_id`](src/protocols/sbe.rs#L222),
+  [`SbeMessageHeader::schema_id`](src/protocols/sbe.rs#L227),
+  [`SbeMessageHeader::version`](src/protocols/sbe.rs#L232),
+  [`SbeMessageHeader::validate`](src/protocols/sbe.rs#L237)
+- [`SbeMessage::decode`](src/protocols/sbe.rs#L274), [`SbeMessage::decode_sized`](src/protocols/sbe.rs#L287),
+  [`SbeMessage::header`](src/protocols/sbe.rs#L315), [`SbeMessage::body`](src/protocols/sbe.rs#L320),
+  [`SbeMessage::fixed_body`](src/protocols/sbe.rs#L325), [`SbeMessage::extension_body`](src/protocols/sbe.rs#L337)
+- [`SbeGroupLimits::new`](src/protocols/sbe.rs#L353), [`SbeGroupLimits::max_entries`](src/protocols/sbe.rs#L371),
+  [`SbeGroupLimits::max_total_bytes`](src/protocols/sbe.rs#L376)
+- [`SbeRepeatingGroup::decode`](src/protocols/sbe.rs#L437),
+  [`SbeRepeatingGroup::block_length`](src/protocols/sbe.rs#L493),
+  [`SbeRepeatingGroup::len`](src/protocols/sbe.rs#L498), [`SbeRepeatingGroup::is_empty`](src/protocols/sbe.rs#L503),
+  [`SbeRepeatingGroup::entries`](src/protocols/sbe.rs#L508)
+- [`SbeGroupEntry::index`](src/protocols/sbe.rs#L531), [`SbeGroupEntry::bytes`](src/protocols/sbe.rs#L536)
+- [`SbeGroupEntry::cursor`](src/protocols/sbe.rs#L546)
+- [`SbeRepeatingGroupCursor::decode`](src/protocols/sbe_group.rs#L102),
+  [`SbeRepeatingGroupCursor::block_length`](src/protocols/sbe_group.rs#L139),
+  [`SbeRepeatingGroupCursor::remaining_entries`](src/protocols/sbe_group.rs#L144),
+  [`SbeRepeatingGroupCursor::is_complete`](src/protocols/sbe_group.rs#L149),
+  [`SbeRepeatingGroupCursor::remaining_bytes`](src/protocols/sbe_group.rs#L154),
+  [`SbeRepeatingGroupCursor::next_fixed`](src/protocols/sbe_group.rs#L163),
+  [`SbeRepeatingGroupCursor::entry_tail_cursor`](src/protocols/sbe_group.rs#L176),
+  [`SbeRepeatingGroupCursor::finish_entry`](src/protocols/sbe_group.rs#L184),
+  [`SbeRepeatingGroupCursor::into_cursor`](src/protocols/sbe_group.rs#L203)
+- [`SbeVariableDataLength::encoded_len`](src/protocols/sbe_variable.rs#L25),
+  [`SbeVariableDataLength::read`](src/protocols/sbe_variable.rs#L33)
+- [`SbeVariableData::decode`](src/protocols/sbe_variable.rs#L97),
+  [`SbeVariableData::length_encoding`](src/protocols/sbe_variable.rs#L118),
+  [`SbeVariableData::len`](src/protocols/sbe_variable.rs#L123),
+  [`SbeVariableData::is_empty`](src/protocols/sbe_variable.rs#L128),
+  [`SbeVariableData::bytes`](src/protocols/sbe_variable.rs#L133)
+- [`CmeMdpBookTemplate::from_template_id`](src/venues/cme/cme_mdp_profile.rs#L47),
+  [`CmeMdpBookTemplate::template_id`](src/venues/cme/cme_mdp_profile.rs#L56)
+- [`CmeMdpChannel310BookProfile::new`](src/venues/cme/cme_mdp_profile.rs#L170),
+  [`CmeMdpChannel310BookProfile::channel_id`](src/venues/cme/cme_mdp_profile.rs#L175),
+  [`CmeMdpChannel310BookProfile::schema_id`](src/venues/cme/cme_mdp_profile.rs#L180),
+  [`CmeMdpChannel310BookProfile::schema_version`](src/venues/cme/cme_mdp_profile.rs#L185),
+  [`CmeMdpChannel310BookProfile::byte_order`](src/venues/cme/cme_mdp_profile.rs#L190),
+  [`CmeMdpChannel310BookProfile::template`](src/venues/cme/cme_mdp_profile.rs#L195),
+  [`CmeMdpChannel310BookProfile::validate_header`](src/venues/cme/cme_mdp_profile.rs#L206),
+  [`CmeMdpChannel310BookProfile::validate_message`](src/venues/cme/cme_mdp_profile.rs#L242)
+- [`CmeMdpMbpNullValues::new`](src/venues/cme/cme_incremental.rs#L35)
+- [`CmeMdpMbpEntryLayout::new`](src/venues/cme/cme_incremental.rs#L73),
+  [`CmeMdpMbpEntryLayout::with_null_values`](src/venues/cme/cme_incremental.rs#L99),
+  [`CmeMdpMbpEntryLayout::block_length_min`](src/venues/cme/cme_incremental.rs#L105),
+  [`CmeMdpMbpEntryLayout::null_values`](src/venues/cme/cme_incremental.rs#L110)
+- [`CmeMdpMbpIncrementalLayout::new`](src/venues/cme/cme_incremental.rs#L179),
+  [`CmeMdpMbpIncrementalLayout::root_block_length_min`](src/venues/cme/cme_incremental.rs#L194),
+  [`CmeMdpMbpIncrementalLayout::entry`](src/venues/cme/cme_incremental.rs#L199)
+- [`CmeMdpMbpIncremental::decode`](src/venues/cme/cme_incremental.rs#L506),
+  [`CmeMdpMbpIncremental::template`](src/venues/cme/cme_incremental.rs#L564),
+  [`CmeMdpMbpIncremental::transact_time_ns`](src/venues/cme/cme_incremental.rs#L569),
+  [`CmeMdpMbpIncremental::match_event_indicator`](src/venues/cme/cme_incremental.rs#L574),
+  [`CmeMdpMbpIncremental::len`](src/venues/cme/cme_incremental.rs#L579),
+  [`CmeMdpMbpIncremental::is_empty`](src/venues/cme/cme_incremental.rs#L584),
+  [`CmeMdpMbpIncremental::entries`](src/venues/cme/cme_incremental.rs#L589),
+  [`CmeMdpMbpIncremental::event_timestamps`](src/venues/cme/cme_incremental.rs#L619),
+  [`CmeMdpMbpIncremental::trailing_bytes`](src/venues/cme/cme_incremental.rs#L628)
+- [`CmeMdpMbpEntry::into_update`](src/venues/cme/cme_incremental.rs#L448)
+- [`CmeMdpUdpPacket::decode`](src/venues/cme/cme_mdp.rs#L68),
+  [`CmeMdpUdpPacket::sequence`](src/venues/cme/cme_mdp.rs#L81),
+  [`CmeMdpUdpPacket::sending_time_ns`](src/venues/cme/cme_mdp.rs#L86),
+  [`CmeMdpUdpPacket::message_bytes`](src/venues/cme/cme_mdp.rs#L91),
+  [`CmeMdpUdpPacket::messages`](src/venues/cme/cme_mdp.rs#L98),
+  [`CmeMdpUdpPacket::wire_messages`](src/venues/cme/cme_wire.rs#L89)
+- [`CmeMdpMessageIter::remaining_bytes`](src/venues/cme/cme_mdp.rs#L115),
+  [`CmeMdpMessageIter::is_empty`](src/venues/cme/cme_mdp.rs#L120),
+  [`CmeMdpMessageIter::next`](src/venues/cme/cme_mdp.rs#L128)
+- [`CmeMdpAdmittedPacket::source`](src/venues/cme/cme_channel.rs#L95),
+  [`CmeMdpAdmittedPacket::sequence`](src/venues/cme/cme_channel.rs#L100),
+  [`CmeMdpAdmittedPacket::sending_time_ns`](src/venues/cme/cme_channel.rs#L105),
+  [`CmeMdpAdmittedPacket::message_bytes`](src/venues/cme/cme_channel.rs#L110),
+  [`CmeMdpAdmittedPacket::messages`](src/venues/cme/cme_channel.rs#L115),
+  [`CmeMdpAdmittedPacket::wire_messages`](src/venues/cme/cme_wire.rs#L16),
+  [`CmeMdpAdmittedPacket::packet`](src/venues/cme/cme_channel.rs#L120)
+- [`CmeMdpChannelAdmission::packet`](src/venues/cme/cme_channel.rs#L177),
+  [`CmeMdpChannelAdmission::is_admitted`](src/venues/cme/cme_channel.rs#L185),
+  [`CmeMdpChannelAdmission::source`](src/venues/cme/cme_channel.rs#L190)
+- [`CmeMdpChannelSequencer::new`](src/venues/cme/cme_channel.rs#L214),
+  [`CmeMdpChannelSequencer::admit_bytes`](src/venues/cme/cme_channel.rs#L227),
+  [`CmeMdpChannelSequencer::admit_packet`](src/venues/cme/cme_channel.rs#L237),
+  [`CmeMdpChannelSequencer::admit_wire_bytes`](src/venues/cme/cme_wire.rs#L104),
+  [`CmeMdpChannelSequencer::admit_wire_packet`](src/venues/cme/cme_wire.rs#L115),
+  [`CmeMdpChannelSequencer::reset_after_recovery`](src/venues/cme/cme_channel.rs#L279),
+  [`CmeMdpChannelSequencer::reset`](src/venues/cme/cme_channel.rs#L284),
+  [`CmeMdpChannelSequencer::next_sequence`](src/venues/cme/cme_channel.rs#L289),
+  [`CmeMdpChannelSequencer::last_sequence`](src/venues/cme/cme_channel.rs#L294),
+  [`CmeMdpChannelSequencer::recovery_required`](src/venues/cme/cme_channel.rs#L299),
+  [`CmeMdpChannelSequencer::gap_count`](src/venues/cme/cme_channel.rs#L304),
+  [`CmeMdpChannelSequencer::duplicate_count`](src/venues/cme/cme_channel.rs#L309)
+- [`CmeMdpArbitrator::new`](src/venues/cme/cme_mdp.rs#L228),
+  [`CmeMdpArbitrator::observe_packet`](src/venues/cme/cme_mdp.rs#L239),
+  [`CmeMdpArbitrator::observe_sequence`](src/venues/cme/cme_mdp.rs#L247),
+  [`CmeMdpArbitrator::reset_after_recovery`](src/venues/cme/cme_mdp.rs#L290),
+  [`CmeMdpArbitrator::reset`](src/venues/cme/cme_mdp.rs#L297),
+  [`CmeMdpArbitrator::next_sequence`](src/venues/cme/cme_mdp.rs#L306),
+  [`CmeMdpArbitrator::last_sequence`](src/venues/cme/cme_mdp.rs#L311),
+  [`CmeMdpArbitrator::recovery_required`](src/venues/cme/cme_mdp.rs#L316),
+  [`CmeMdpArbitrator::gap_count`](src/venues/cme/cme_mdp.rs#L321),
+  [`CmeMdpArbitrator::duplicate_count`](src/venues/cme/cme_mdp.rs#L326)
+- [`CmeMdpInstrumentSequenceTable::new`](src/venues/cme/cme_instrument_sequence.rs#L114),
+  [`CmeMdpInstrumentSequenceTable::capacity`](src/venues/cme/cme_instrument_sequence.rs#L125),
+  [`CmeMdpInstrumentSequenceTable::len`](src/venues/cme/cme_instrument_sequence.rs#L130),
+  [`CmeMdpInstrumentSequenceTable::is_empty`](src/venues/cme/cme_instrument_sequence.rs#L135),
+  [`CmeMdpInstrumentSequenceTable::observe`](src/venues/cme/cme_instrument_sequence.rs#L140),
+  [`CmeMdpInstrumentSequenceTable::reset_after_recovery`](src/venues/cme/cme_instrument_sequence.rs#L189),
+  [`CmeMdpInstrumentSequenceTable::last_sequence`](src/venues/cme/cme_instrument_sequence.rs#L205),
+  [`CmeMdpInstrumentSequenceTable::recovery_required`](src/venues/cme/cme_instrument_sequence.rs#L211),
+  [`CmeMdpInstrumentSequenceTable::remove`](src/venues/cme/cme_instrument_sequence.rs#L218),
+  [`CmeMdpInstrumentSequenceTable::reset`](src/venues/cme/cme_instrument_sequence.rs#L229)
+- [`CmeMdpInstrumentDefinitionAction::from_wire`](src/venues/cme/cme_instrument_definition/contracts.rs#L33),
+  [`CmeMdpInstrumentDefinitionAction::wire_value`](src/venues/cme/cme_instrument_definition/contracts.rs#L43)
+- [`CmeMdpInstrumentDefinition::new`](src/venues/cme/cme_instrument_definition/state.rs#L44)
+- [`CmeMdpInstrumentDefinitionTable::new`](src/venues/cme/cme_instrument_definition/state.rs#L185),
+  [`CmeMdpInstrumentDefinitionTable::capacity`](src/venues/cme/cme_instrument_definition/state.rs#L196),
+  [`CmeMdpInstrumentDefinitionTable::len`](src/venues/cme/cme_instrument_definition/state.rs#L201),
+  [`CmeMdpInstrumentDefinitionTable::is_empty`](src/venues/cme/cme_instrument_definition/state.rs#L206),
+  [`CmeMdpInstrumentDefinitionTable::get`](src/venues/cme/cme_instrument_definition/state.rs#L211),
+  [`CmeMdpInstrumentDefinitionTable::contains`](src/venues/cme/cme_instrument_definition/state.rs#L217),
+  [`CmeMdpInstrumentDefinitionTable::iter`](src/venues/cme/cme_instrument_definition/state.rs#L226),
+  [`CmeMdpInstrumentDefinitionTable::apply`](src/venues/cme/cme_instrument_definition/state.rs#L238),
+  [`CmeMdpInstrumentDefinitionTable::remove`](src/venues/cme/cme_instrument_definition/state.rs#L286),
+  [`CmeMdpInstrumentDefinitionTable::reset`](src/venues/cme/cme_instrument_definition/state.rs#L303)
+- [`CmeMdpEventTimestamps::new`](src/venues/cme/cme_identity.rs#L32),
+  [`CmeMdpEventTimestamps::gateway_latency_ns`](src/venues/cme/cme_identity.rs#L44),
+  [`CmeMdpEventTimestamps::ingress_latency_ns`](src/venues/cme/cme_identity.rs#L49),
+  [`CmeMdpEventTimestamps::end_to_end_latency_ns`](src/venues/cme/cme_identity.rs#L54),
+  [`CmeMdpEventTimestamps::is_ordered`](src/venues/cme/cme_identity.rs#L59)
+- [`CmeMdpInstrumentDirectoryEntry::new`](src/venues/cme/cme_identity.rs#L81),
+  [`CmeMdpInstrumentDirectoryEntry::definition`](src/venues/cme/cme_identity.rs#L95),
+  [`CmeMdpInstrumentDirectoryEntry::security_id`](src/venues/cme/cme_identity.rs#L100),
+  [`CmeMdpInstrumentDirectoryEntry::symbol`](src/venues/cme/cme_identity.rs#L105),
+  [`CmeMdpInstrumentDirectoryEntry::symbol_capacity`](src/venues/cme/cme_identity.rs#L110),
+  [`CmeMdpInstrumentDirectoryEntry::last_update_time_ns`](src/venues/cme/cme_identity.rs#L115)
+- [`CmeMdpInstrumentDirectory::new`](src/venues/cme/cme_identity.rs#L272),
+  [`CmeMdpInstrumentDirectory::capacity`](src/venues/cme/cme_identity.rs#L286),
+  [`CmeMdpInstrumentDirectory::symbol_capacity`](src/venues/cme/cme_identity.rs#L291),
+  [`CmeMdpInstrumentDirectory::len`](src/venues/cme/cme_identity.rs#L296),
+  [`CmeMdpInstrumentDirectory::is_empty`](src/venues/cme/cme_identity.rs#L301),
+  [`CmeMdpInstrumentDirectory::get`](src/venues/cme/cme_identity.rs#L306),
+  [`CmeMdpInstrumentDirectory::iter`](src/venues/cme/cme_identity.rs#L312),
+  [`CmeMdpInstrumentDirectory::apply`](src/venues/cme/cme_identity.rs#L325),
+  [`CmeMdpInstrumentDirectory::remove`](src/venues/cme/cme_identity.rs#L378),
+  [`CmeMdpInstrumentDirectory::reset`](src/venues/cme/cme_identity.rs#L394)
+- [`CmeMdpMbpUpdateAction::from_wire`](src/venues/cme/cme_mbp.rs#L37),
+  [`CmeMdpMbpUpdateAction::wire_value`](src/venues/cme/cme_mbp.rs#L48)
+- [`CmeMdpMbpLevel::new`](src/venues/cme/cme_mbp.rs#L72)
+- [`CmeMdpMbpUpdate::new`](src/venues/cme/cme_mbp.rs#L98)
+- [`CmeMdpMbpBook::new`](src/venues/cme/cme_mbp.rs#L305),
+  [`CmeMdpMbpBook::security_id`](src/venues/cme/cme_mbp.rs#L324),
+  [`CmeMdpMbpBook::depth`](src/venues/cme/cme_mbp.rs#L329), [`CmeMdpMbpBook::bids`](src/venues/cme/cme_mbp.rs#L335),
+  [`CmeMdpMbpBook::offers`](src/venues/cme/cme_mbp.rs#L341), [`CmeMdpMbpBook::bid`](src/venues/cme/cme_mbp.rs#L346),
+  [`CmeMdpMbpBook::offer`](src/venues/cme/cme_mbp.rs#L351),
+  [`CmeMdpMbpBook::best_bid`](src/venues/cme/cme_mbp.rs#L356),
+  [`CmeMdpMbpBook::best_offer`](src/venues/cme/cme_mbp.rs#L361),
+  [`CmeMdpMbpBook::is_empty`](src/venues/cme/cme_mbp.rs#L366),
+  [`CmeMdpMbpBook::apply`](src/venues/cme/cme_mbp.rs#L371),
+  [`CmeMdpMbpBook::install_snapshot`](src/venues/cme/cme_mbp.rs#L426),
+  [`CmeMdpMbpBook::reset`](src/venues/cme/cme_mbp.rs#L445)
+- [`CmeMdpMbpRecoverySnapshot::new`](src/venues/cme/cme_recovery.rs#L145),
+  [`CmeMdpMbpRecoverySnapshot::security_id`](src/venues/cme/cme_recovery.rs#L160),
+  [`CmeMdpMbpRecoverySnapshot::last_msg_seq_num_processed`](src/venues/cme/cme_recovery.rs#L165),
+  [`CmeMdpMbpRecoverySnapshot::rpt_seq`](src/venues/cme/cme_recovery.rs#L170),
+  [`CmeMdpMbpRecoverySnapshot::transact_time_ns`](src/venues/cme/cme_recovery.rs#L175)
+- [`CmeMdpMbpRecoveryCoordinator::new`](src/venues/cme/cme_recovery.rs#L248),
+  [`CmeMdpMbpRecoveryCoordinator::security_id`](src/venues/cme/cme_recovery.rs#L261),
+  [`CmeMdpMbpRecoveryCoordinator::state`](src/venues/cme/cme_recovery.rs#L266),
+  [`CmeMdpMbpRecoveryCoordinator::last_packet_sequence`](src/venues/cme/cme_recovery.rs#L272),
+  [`CmeMdpMbpRecoveryCoordinator::last_channel_sequence`](src/venues/cme/cme_recovery.rs#L280),
+  [`CmeMdpMbpRecoveryCoordinator::last_rpt_seq`](src/venues/cme/cme_recovery.rs#L319),
+  [`CmeMdpMbpRecoveryCoordinator::last_transact_time_ns`](src/venues/cme/cme_recovery.rs#L324),
+  [`CmeMdpMbpRecoveryCoordinator::snapshot`](src/venues/cme/cme_recovery.rs#L329),
+  [`CmeMdpMbpRecoveryCoordinator::mark_live`](src/venues/cme/cme_recovery.rs#L334),
+  [`CmeMdpMbpRecoveryCoordinator::mark_recovery_required`](src/venues/cme/cme_recovery.rs#L352),
+  [`CmeMdpMbpRecoveryCoordinator::observe_incremental`](src/venues/cme/cme_recovery.rs#L373),
+  [`CmeMdpMbpRecoveryCoordinator::observe_channel_progress`](src/venues/cme/cme_recovery.rs#L296),
+  [`CmeMdpMbpRecoveryCoordinator::observe_replay_incremental`](src/venues/cme/cme_recovery.rs#L444),
+  [`CmeMdpMbpRecoveryCoordinator::observe_snapshot`](src/venues/cme/cme_recovery.rs#L487),
+  [`CmeMdpMbpRecoveryCoordinator::complete_snapshot_installation`](src/venues/cme/cme_recovery.rs#L543),
+  [`CmeMdpMbpRecoveryCoordinator::complete_recovery`](src/venues/cme/cme_recovery.rs#L564),
+  [`CmeMdpMbpRecoveryCoordinator::reset`](src/venues/cme/cme_recovery.rs#L597)
+- [`CmeMdpMbpRecoverySession::new`](src/venues/cme/cme_recovery_session.rs#L133),
+  [`CmeMdpMbpRecoverySession::security_id`](src/venues/cme/cme_recovery_session.rs#L143),
+  [`CmeMdpMbpRecoverySession::depth`](src/venues/cme/cme_recovery_session.rs#L148),
+  [`CmeMdpMbpRecoverySession::state`](src/venues/cme/cme_recovery_session.rs#L153),
+  [`CmeMdpMbpRecoverySession::is_ready`](src/venues/cme/cme_recovery_session.rs#L162),
+  [`CmeMdpMbpRecoverySession::book`](src/venues/cme/cme_recovery_session.rs#L167),
+  [`CmeMdpMbpRecoverySession::recovery`](src/venues/cme/cme_recovery_session.rs#L198),
+  [`CmeMdpMbpRecoverySession::mark_live`](src/venues/cme/cme_recovery_session.rs#L203),
+  [`CmeMdpMbpRecoverySession::mark_recovery_required`](src/venues/cme/cme_recovery_session.rs#L215),
+  [`CmeMdpMbpRecoverySession::observe_incremental`](src/venues/cme/cme_recovery_session.rs#L257),
+  [`CmeMdpMbpRecoverySession::observe_channel_progress`](src/venues/cme/cme_recovery_session.rs#L242),
+  [`CmeMdpMbpRecoverySession::observe_replay_incremental`](src/venues/cme/cme_recovery_session.rs#L343),
+  [`CmeMdpMbpRecoverySession::observe_snapshot`](src/venues/cme/cme_recovery_session.rs#L391),
+  [`CmeMdpMbpRecoverySession::complete_snapshot_installation`](src/venues/cme/cme_recovery_session.rs#L408),
+  [`CmeMdpMbpRecoverySession::complete_recovery`](src/venues/cme/cme_recovery_session.rs#L415),
+  [`CmeMdpMbpRecoverySession::reset`](src/venues/cme/cme_recovery_session.rs#L430)
+- [`CmeMdpMbpRecoverySessionDecision::is_applied`](src/venues/cme/cme_recovery_session.rs#L85),
+  [`CmeMdpMbpRecoverySessionDecision::book_apply`](src/venues/cme/cme_recovery_session.rs#L90),
+  [`CmeMdpMbpRecoverySessionDecision::recovery_decision`](src/venues/cme/cme_recovery_session.rs#L98)
+- [`encode_soupbintcp_packet`](src/protocols/soupbintcp.rs#L463)
+- [`encode_moldupd64_packet`](src/protocols/moldupd64.rs#L767)
+- [`encode_moldupd64_control`](src/protocols/moldupd64.rs#L821)
+- [`redact_adapter_endpoint`](src/contracts/adapter_status.rs#L242)
+- [`combine_timestamp_parts`](src/contracts/normalization.rs#L96)
+- [`parse_fixed_point`](src/contracts/normalization.rs#L229)
+- [`format_fixed_point`](src/contracts/normalization.rs#L324)
+- [`MockAdapter::push_event`](src/contracts/adapter_mock.rs#L21)
 
-- `connect()`
-- `subscribe(SubscribeReq)`
-- `unsubscribe(SymbolId)`
-- `poll(&mut Vec<RawEvent>)`
-- `health() -> AdapterHealth`
-- `operational_status() -> AdapterOperationalStatus`
+[`MarketDataAdapter`](src/contracts/adapter_contract.rs#L49) trait methods:
+
+- [`MarketDataAdapter::connect`](src/contracts/adapter_contract.rs#L51) establishes the provider connection.
+- [`MarketDataAdapter::subscribe`](src/contracts/adapter_contract.rs#L53) starts or updates a symbol subscription.
+- [`MarketDataAdapter::unsubscribe`](src/contracts/adapter_contract.rs#L55) stops a symbol subscription.
+- [`MarketDataAdapter::poll`](src/contracts/adapter_contract.rs#L57) drains ready events into caller-owned storage.
+- [`MarketDataAdapter::health`](src/contracts/adapter_contract.rs#L59) returns the latest compatibility health snapshot.
+- [`MarketDataAdapter::operational_status`](src/contracts/adapter_contract.rs#L64) returns structured supervision diagnostics.
 
 ### What these public items mean
 
-`MarketDataAdapter` is the provider boundary. `connect` establishes the
-provider session, `subscribe` requests a canonical symbol/depth, `poll` moves
+[`MarketDataAdapter`](src/contracts/adapter_contract.rs#L49) is the provider boundary. [`connect`](src/contracts/adapter_contract.rs#L51) establishes the
+provider session, [`subscribe`](src/contracts/adapter_contract.rs#L53) requests a canonical symbol/depth, [`poll`](src/contracts/adapter_contract.rs#L57) moves
 already-received normalized events into the caller-owned output vector, and
-`health` reports the compatibility health view. `operational_status` is the
+[`health`](src/contracts/adapter_contract.rs#L59) reports the compatibility health view. [`operational_status`](src/contracts/adapter_contract.rs#L64) is the
 additive structured control-plane view for queue, freshness, reconnect,
 sequence, capture, and endpoint diagnostics.
 
-`RawEvent` is the only event vocabulary the runtime consumes: a normalized book
-mutation or trade print. `SubscribeReq` carries the canonical subscription
-request. `AdapterConfig`, `ProviderKind`, and `CredentialsRef` describe how an
+[`RawEvent`](src/contracts/adapter_contract.rs#L12) is the only event vocabulary the runtime consumes: a normalized book
+mutation or trade print. [`SubscribeReq`](src/contracts/adapter_status.rs#L12) carries the canonical subscription
+request. [`AdapterConfig`](src/contracts/adapter_config.rs#L11), [`ProviderKind`](src/contracts/adapter_discovery.rs#L10), and [`CredentialsRef`](src/contracts/adapter_config.rs#L35) describe how an
 adapter is selected and configured; credentials are references, not secret
-values. `AdapterError` and `AdapterResult` distinguish connection, parameter,
+values. [`AdapterError`](src/contracts/adapter_contract.rs#L21) and [`AdapterResult`](src/contracts/adapter_contract.rs#L46) distinguish connection, parameter,
 sequence, provider, and queue failures without requiring string parsing.
 
-`AdapterDescriptor`, `AdapterQualityLevel`, and the discovery functions describe
+[`AdapterDescriptor`](src/contracts/adapter_discovery.rs#L97), [`AdapterQualityLevel`](src/contracts/adapter_discovery.rs#L36), and the discovery functions describe
 what is compiled and what is actually supported before an adapter is created.
-`MockAdapter` is deterministic test/replay infrastructure, not a live-provider
+[`MockAdapter`](src/contracts/adapter_mock.rs#L11) is deterministic test/replay infrastructure, not a live-provider
 implementation. Factory and discovery calls are control-plane operations;
-event normalization and `poll` are the latency-sensitive path and must remain
+event normalization and [`poll`](src/contracts/adapter_contract.rs#L57) are the latency-sensitive path and must remain
 bounded, allocation-aware, and explicit about loss or reordering.
 
 ## Shared Binary Foundation
@@ -1170,11 +1782,11 @@ extend a message while preserving its older prefix. The shared binary
 foundation gives codec authors two small building blocks without choosing a
 transport or a venue profile.
 
-[`ByteCursor`] borrows one frame and tracks an offset. It checks every read
+[`ByteCursor`](src/protocols/binary.rs#L78) borrows one frame and tracks an offset. It checks every read
 before advancing, returns borrowed slices for variable-length payloads, and
 never allocates. A failed read leaves the offset unchanged, so a caller can
-classify `UnexpectedEof` as an incomplete frame and retry after collecting more
-bytes. [`BinaryByteOrder`] is passed explicitly to each multi-byte read; the
+classify [`UnexpectedEof`](src/protocols/binary.rs#L24) as an incomplete frame and retry after collecting more
+bytes. [`BinaryByteOrder`](src/protocols/binary.rs#L12) is passed explicitly to each multi-byte read; the
 decoder therefore cannot accidentally inherit the host machine's native byte
 order.
 
@@ -1195,9 +1807,9 @@ assert_eq!(symbol, b"ESM");
 The cursor is intentionally a primitive, not a protocol decoder. It does not
 interpret message types, silently clamp lengths, skip unknown fields, or
 normalize provider semantics. A profile must make those decisions explicitly
-after it has checked the frame boundary. `BinaryDecodeError::UnexpectedEof`
-means that more bytes may be needed; `LengthOverflow` means the requested
-range cannot be represented; `InvalidValue` is for a complete field whose
+after it has checked the frame boundary. [`BinaryDecodeError::UnexpectedEof`](src/protocols/binary.rs#L24)
+means that more bytes may be needed; [`LengthOverflow`](src/protocols/binary.rs#L33) means the requested
+range cannot be represented; [`InvalidValue`](src/protocols/binary.rs#L40) is for a complete field whose
 value violates a profile rule.
 
 ### SBE wire foundation
@@ -1205,24 +1817,24 @@ value violates a profile rule.
 FIX Simple Binary Encoding (SBE) is schema-driven rather than self-describing.
 The wire header identifies a fixed root block length, template, schema, and
 schema version; the schema supplied by the venue tells the decoder what those
-identifiers mean. [`SbeMessageHeader`] exposes those four values without
-guessing a venue. [`SbeMessage`] then borrows the body after the eight-byte
-header, with `fixed_body()` checking that the header-declared root block fits
-before a profile reads fields from it. `extension_body()` returns the bytes
+identifiers mean. [`SbeMessageHeader`](src/protocols/sbe.rs#L176) exposes those four values without
+guessing a venue. [`SbeMessage`](src/protocols/sbe.rs#L267) then borrows the body after the eight-byte
+header, with [`fixed_body()`](src/protocols/sbe.rs#L325) checking that the header-declared root block fits
+before a profile reads fields from it. [`extension_body()`](src/protocols/sbe.rs#L337) returns the bytes
 after that known root block so a decoder can handle a newer schema version
 without reading beyond the message boundary.
 
 Some transports place a two-byte message-size prefix before each SBE message.
-`SbeMessage::decode_sized` consumes exactly that declared payload and returns a
+[`SbeMessage::decode_sized`](src/protocols/sbe.rs#L287) consumes exactly that declared payload and returns a
 borrowed remainder for the next message. Prefix byte order and message byte
 order are separate arguments because they are transport/schema decisions, not
 universal properties of SBE. A truncated prefix is reported as an error and
 never produces a partial message view.
 
 Repeating groups begin with SBE dimensions containing an entry block length and
-entry count. [`SbeGroupLimits`] makes both the count and aggregate entry bytes
-explicit before [`SbeRepeatingGroup::decode`] borrows the entries. The iterator
-returns [`SbeGroupEntry`] values with a stable zero-based index and borrowed
+entry count. [`SbeGroupLimits`](src/protocols/sbe.rs#L346) makes both the count and aggregate entry bytes
+explicit before [`SbeRepeatingGroup::decode`](src/protocols/sbe.rs#L437) borrows the entries. The iterator
+returns [`SbeGroupEntry`](src/protocols/sbe.rs#L520) values with a stable zero-based index and borrowed
 bytes. No entry vector is allocated, and a malformed or over-budget group does
 not advance the cursor past the dimension header. A generated or handwritten
 venue decoder remains responsible for interpreting each entry's fields and
@@ -1260,18 +1872,18 @@ assert_eq!(group.entries().nth(1).map(|entry| entry.bytes()), Some(&[22, 23][..]
 SBE places the fixed block of each group entry before that entry's nested
 groups and variable-data fields. Consequently, an outer group cannot always
 be represented as one contiguous `count * block_length` slice: entry zero may
-have a different tail length from entry one. [`SbeRepeatingGroupCursor`]
+have a different tail length from entry one. [`SbeRepeatingGroupCursor`](src/protocols/sbe_group.rs#L88)
 models that layout directly. It opens one fixed block, gives the profile a
-borrowed cursor over its tail, and requires an explicit `finish_entry` call
+borrowed cursor over its tail, and requires an explicit [`SbeRepeatingGroupCursor::finish_entry`](src/protocols/sbe_group.rs#L184) call
 with the number of tail bytes consumed.
 
 The explicit commit is a correctness boundary. It prevents a decoder from
 silently interpreting an unconsumed nested group or variable field as the
 fixed block of the next entry. It also makes resource accounting visible:
 the outer group limits the count and fixed-block budget, while each nested
-group or variable field receives its own [`SbeGroupLimits`] or byte budget.
+group or variable field receives its own [`SbeGroupLimits`](src/protocols/sbe.rs#L346) or byte budget.
 
-[`SbeVariableData`] implements the SBE variable-data rule: a `uint8` or
+[`SbeVariableData`](src/protocols/sbe_variable.rs#L85) implements the SBE variable-data rule: a `uint8` or
 `uint16` length member immediately precedes the raw octets. The length width
 and byte order are supplied by the schema profile. The decoder rejects a
 payload above the caller's maximum before borrowing it, accepts an explicitly
@@ -1324,8 +1936,8 @@ assert_eq!(group.into_cursor()?.remaining_bytes(), &[99]);
 
 The cursor does not allocate an entry collection, infer a length width, or
 interpret raw bytes as text. A schema-generated or handwritten profile owns
-those choices. `SbeGroupEntry::cursor()` is available for decoding fields in a
-fixed entry block; `entry_tail_cursor()` is the correct boundary for nested
+those choices. [`SbeGroupEntry::cursor()`](src/protocols/sbe.rs#L520) is available for decoding fields in a
+fixed entry block; [`entry_tail_cursor()`](src/protocols/sbe_group.rs#L176) is the correct boundary for nested
 groups and variable data that follow that block.
 
 This foundation is intentionally not a CME adapter. CME MDP 3.0 profiles must
@@ -1345,19 +1957,19 @@ epoch). Each embedded message is preceded by its message size and then carries
 the ordinary SBE header. The packet sequence, rather than an individual SBE
 message sequence, is the recovery boundary.
 
-[`CmeMdpUdpPacket::decode`] reads that 12-byte little-endian technical header
+[`CmeMdpUdpPacket::decode`](src/venues/cme/cme_mdp.rs#L68) reads that 12-byte little-endian technical header
 and borrows the remaining packet bytes. It performs no socket I/O, packet
 copying, message allocation, or venue-template interpretation. `wire_messages()`
-returns [`CmeMdpWireMessageIter`], using CME's total-message `MsgSize` convention.
-The existing `messages()` / [`CmeMdpMessageIter`] retain their generic-prefix
-convention through [`SbeMessage::decode_sized`] for compatibility. If one embedded
+returns [`CmeMdpWireMessageIter`](src/venues/cme/cme_wire.rs#L27), using CME's total-message `MsgSize` convention.
+The existing `messages()` / [`CmeMdpMessageIter`](src/venues/cme/cme_mdp.rs#L108) retain their generic-prefix
+convention through [`SbeMessage::decode_sized`](src/protocols/sbe.rs#L287) for compatibility. If one embedded
 message is malformed, the iterator returns one typed error and then stops;
 later bytes are not guessed as independent valid events.
 
 The official CME client-systems guidance recommends consuming both
 Incremental Feed A and Feed B. The same packet can arrive first on either
 feed, so the host must arbitrate by packet sequence and discard a sequence
-already applied. [`CmeMdpArbitrator`] is that allocation-free boundary:
+already applied. [`CmeMdpArbitrator`](src/venues/cme/cme_mdp.rs#L218) is that allocation-free boundary:
 
 | Observation | Host action |
 | --- | --- |
@@ -1371,7 +1983,7 @@ The arbitrator does not retain the missing packet range or queue out-of-order
 packets. This is deliberate: a packet queue would require a memory budget and
 would still not prove that the reconstructed book is valid. A host must choose
 the appropriate CME recovery service, such as bounded TCP historical replay or
-market recovery, and call `reset_after_recovery(last_sequence)` only after it
+market recovery, and call [`reset_after_recovery(last_sequence)`](src/venues/cme/cme_instrument_sequence.rs#L189) only after it
 has validated that service's complete boundary. Packets offered after a gap
 are never silently applied, including a late packet whose sequence equals the
 old expected value.
@@ -1397,10 +2009,10 @@ and an atomic per-instrument snapshot/replay readiness session. It remains a
 host-integrated profile, not a complete CME feed handler: this crate does not
 join multicast, tune firewalls/NICs, load CME's environment-specific
 configuration, issue TCP replay or market-recovery requests, or implement the
-full channel-reset workflow. The optional `CmeMdpBufferedRecovery` owns bounded
+full channel-reset workflow. The optional [`CmeMdpBufferedRecovery`](src/venues/cme/cme_buffered.rs#L37) owns bounded
 retention/application separately from service orchestration. Local conformance and
 benchmark results are not AutoCert+ or production evidence. See the
-[channel-310 operations runbook](../../docs/ops/cme-mdp3-channel310.md) for the
+[CME channel and MBP reference](../../docs_v1/api-reference/cme-channel-and-mbp.md) for the
 deployment contract, recovery barriers, and certification boundary.
 
 ## CME Instrument-Level Sequence Boundary
@@ -1412,7 +2024,7 @@ contiguously. Packet continuity does not prove instrument continuity: one
 packet can contain updates for many instruments, and a message for one
 instrument can be missing even while surrounding packet numbers are present.
 
-[`CmeMdpInstrumentSequenceTable`] makes the second scope explicit. It is a
+[`CmeMdpInstrumentSequenceTable`](src/venues/cme/cme_instrument_sequence.rs#L107) makes the second scope explicit. It is a
 const-generic, caller-owned open-address table. Each slot stores only a
 `SecurityID`, its last accepted `RptSeq`, and a recovery flag. The table never
 copies SBE entries and has no dependency on a generated schema or order-book
@@ -1428,11 +2040,11 @@ on a feed.
 | `Gap` | `RptSeq` skips one or more values | Stop this instrument and begin recovery |
 | `AwaitingRecovery` | A gap was already detected | Do not apply later entries until the boundary is reset |
 
-`reset_after_recovery(security_id, last_sequence)` installs a trusted boundary
+[`reset_after_recovery(security_id, last_sequence)`](src/venues/cme/cme_instrument_sequence.rs#L189) installs a trusted boundary
 after the host validates the selected CME recovery service. It does not claim
 that a snapshot is complete, because completeness depends on the profile's
 snapshot iteration, event timestamp, instrument definitions, and recovery
-message semantics. `remove` supports explicit instrument/session lifecycle;
+message semantics. [`remove`](src/venues/cme/cme_instrument_sequence.rs#L218) supports explicit instrument/session lifecycle;
 `reset` clears all slots without reallocating.
 
 ```rust
@@ -1467,14 +2079,14 @@ instrument-level hole.
 
 ## CME Instrument Definition State
 
-[`CmeMdpInstrumentDefinitionTable`] is the reference-data boundary that sits
+[`CmeMdpInstrumentDefinitionTable`](src/venues/cme/cme_instrument_definition/state.rs#L178) is the reference-data boundary that sits
 between a decoded CME Security Definition message and the MBP book. A
 Security Definition identifies the instrument and its channel context; it is
 not optional metadata. The profile needs its `MarketDepth` tag 264 to size the
 active book, its `SecurityID` tag 48 to bind updates, and its `LastUpdateTime`
 tag 779 to reject delayed reference-data changes.
 
-The table stores only fixed-width scalar values. `CmeMdpInstrumentDefinition`
+The table stores only fixed-width scalar values. [`CmeMdpInstrumentDefinition`](src/venues/cme/cme_instrument_definition/state.rs#L21)
 contains `ApplID` tag 1180, `MarketSegmentID` tag 1300, `MarketDepth` tag 264,
 `LastUpdateTime` tag 779, and raw `MDSecurityTradingStatus` tag 1682 in
 addition to `SecurityID`. It does not store the variable-length symbol or
@@ -1482,9 +2094,9 @@ security-group fields from an SBE message. A profile should keep those fields
 in its own bounded mapping and must not assume that a symbol string is a
 permanent identity across trade dates.
 
-`CmeMdpInstrumentDefinitionAction::Initial` is used for an instrument replay
-or snapshot. `Modify` and `Delete` correspond to CME `SecurityUpdateAction`
-bytes `M` and `D`. `apply` validates the definition before mutating the open-
+[`CmeMdpInstrumentDefinitionAction::Initial`](src/venues/cme/cme_instrument_definition/contracts.rs#L21) is used for an instrument replay
+or snapshot. [`Modify`](src/venues/cme/cme_instrument_definition/contracts.rs#L23) and [`Delete`](src/venues/cme/cme_instrument_definition/contracts.rs#L25) correspond to CME `SecurityUpdateAction`
+bytes `M` and `D`. [`apply`](src/venues/cme/cme_mbp.rs#L371) validates the definition before mutating the open-
 addressed table. A strictly older tag 779 update returns `StaleUpdate`. A
 different definition with the same timestamp returns `AmbiguousUpdate` because
 the feed does not provide a deterministic ordering for those two values. An
@@ -1525,7 +2137,7 @@ assert_eq!(definitions.get(12345).map(|value| value.market_depth), Some(10));
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-This table does not select a CME channel, download `config.xml`, decode the
+This table does not select a CME channel, download [`config.xml`](src/transport/datagram.rs#L135), decode the
 SBE `MDInstrumentDefinitionFuture` or option templates, or declare an
 instrument tradable. Those are exact profile and deployment responsibilities.
 The table provides the reusable, bounded state primitive that lets those
@@ -1537,7 +2149,7 @@ allocation to the feed path.
 The schema-13 definition decoder exposes the tag 969 minimum increment and
 tag 9787 display factor as exact Decimal9 mantissas. For instruments whose
 profile establishes non-fractional decimal display, use
-`CmeMdpDecimalPriceScale` to apply the display factor into the integer scale
+[`CmeMdpDecimalPriceScale`](src/venues/cme/cme_instrument_definition/pricing.rs#L19) to apply the display factor into the integer scale
 used by `BookUpdate`. It checks the full integer arithmetic, preserves negative
 prices, rejects precision loss instead of rounding, and preserves a missing
 minimum increment as `None`.
@@ -1568,32 +2180,32 @@ unavailable for variable-tick-table instruments. The caller must establish
 eligibility from the selected profile before choosing this scale. Option
 strike prices can also require the underlying future's display factor, which
 this helper does not infer. The additive
-`decode_cme_mdp_instrument_definition_with_price_display` entry point reports
-the schema's tag 872 fractional eligibility bit as `Fractional`,
-`NonFractional`, or `Unknown`; use `for_display_format` to reject fractional
-and unknown formats before scaling. `NonFractional` does not establish VTT
-eligibility. For options, `decode_cme_mdp_option_definition_with_tick_rule`
-preserves tag 6350 as `NotVttEligible`, `Standard`, or `Variable { code }`.
-`CmeMdpVariableTickTable::from_code` supplies the currently published tables
-(codes 1–4 and 10–18), and `tick_mantissa_for_price` applies their exact
+[`decode_cme_mdp_instrument_definition_with_price_display`](src/venues/cme/cme_instrument_definition/decoder.rs#L575) entry point reports
+the schema's tag 872 fractional eligibility bit as [`Fractional`](src/venues/cme/cme_instrument_definition/contracts.rs#L94),
+[`NonFractional`](src/venues/cme/cme_instrument_definition/contracts.rs#L97), or `Unknown`; use [`CmeMdpDecimalPriceScale::for_display_format`](src/venues/cme/cme_instrument_definition/pricing.rs#L45) to reject fractional
+and unknown formats before scaling. [`NonFractional`](src/venues/cme/cme_instrument_definition/contracts.rs#L97) does not establish VTT
+eligibility. For options, [`decode_cme_mdp_option_definition_with_tick_rule`](src/venues/cme/cme_instrument_definition/decoder.rs#L606)
+preserves tag 6350 as [`NotVttEligible`](src/venues/cme/cme_instrument_definition/pricing.rs#L206), [`Standard`](src/venues/cme/cme_instrument_definition/pricing.rs#L208), or [`Variable { code }`](src/venues/cme/cme_instrument_definition/pricing.rs#L210).
+[`CmeMdpVariableTickTable::from_code`](src/venues/cme/cme_instrument_definition/pricing.rs#L242) supplies the currently published tables
+(codes 1–4 and 10–18), and [`CmeMdpVariableTickTable::tick_mantissa_for_price`](src/venues/cme/cme_instrument_definition/pricing.rs#L262) applies their exact
 inclusive/exclusive bands to Decimal9 Globex prices. Use
-`normalize_tick_for_price` to apply the selected display factor and integer
+[`CmeMdpVariableTickTable::normalize_tick_for_price`](src/venues/cme/cme_instrument_definition/pricing.rs#L342) to apply the selected display factor and integer
 output scale after choosing a band. An unsupported or future code returns an
 error; it never falls back to tag 969. CME can update this published table, so
 review the source before changing supported codes. The additive
-`decode_cme_mdp_option_definition_with_pricing_and_underlyings` decoder
+[`decode_cme_mdp_option_definition_with_pricing_and_underlyings`](src/venues/cme/cme_instrument_definition/decoder.rs#L648) decoder
 preserves tag 202 as an optional Decimal9 strike mantissa and returns the
-underlying ID rows. `normalize_cme_mdp_option_strike` enforces a single
+underlying ID rows. [`normalize_cme_mdp_option_strike`](src/venues/cme/cme_instrument_definition/pricing.rs#L420) enforces a single
 underlying and exact SecurityID match, then applies that future definition's
 tag-9787 factor. See
 [CME Globex pricing guidance](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457225869/MDP+3.0+-+CME+Globex+Pricing), the [CME options Security Definition specification](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457575167/MDP+3.0+-+Market+Data+Security+Definition+-+Options), and the [CME futures Security Definition specification](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457327569/MDP+3.0+-+Market+Data+Security+Definition+-+Futures).
 
-`normalize_cme_mdp_futures_book_entry` projects one decoded outright futures
-row to the existing `RawEvent::Book` type. It requires the row, directory entry,
+[`normalize_cme_mdp_futures_book_entry`](src/venues/cme/cme_runtime.rs#L333) projects one decoded outright futures
+row to the existing [`RawEvent::Book`](src/contracts/adapter_contract.rs#L14) type. It requires the row, directory entry,
 and current futures definition to share a SecurityID, rejects implied rows and
 fractional/unknown display formats, and applies exact Decimal9 display scaling.
 The caller supplies exchange and receive timestamps in the runtime's expected
-UTC nanosecond domain. `append_cme_mdp_futures_book_snapshot_delta` compares two
+UTC nanosecond domain. [`append_cme_mdp_futures_book_snapshot_delta`](src/venues/cme/cme_runtime.rs#L124) compares two
 ready snapshots for the same instrument and appends only changed levels as
 upsert/delete events. It stages and validates the complete delta before changing
 the caller's output, so a later invalid level or allocation failure cannot leak a
@@ -1607,11 +2219,11 @@ table of bid and offer price levels. The exchange documents bids in descending
 price order and offers in ascending price order. The number of levels is not a
 universal channel constant: the profile must read tag 264 `MarketDepth` from
 the instrument's Security Definition and construct a book with that depth.
-`CmeMdpMbpBook::<CAPACITY>` makes the memory budget explicit while allowing
+[`CmeMdpMbpBook::<CAPACITY>`](src/venues/cme/cme_mbp.rs#L296) makes the memory budget explicit while allowing
 each instrument to use a different depth up to that capacity.
 
-The book consumes a [`CmeMdpMbpUpdate`] after the exact SBE template has been
-decoded. `CmeMdpMbpUpdateAction::from_wire` maps CME tag 279 values `0`, `1`,
+The book consumes a [`CmeMdpMbpUpdate`](src/venues/cme/cme_mbp.rs#L83) after the exact SBE template has been
+decoded. [`CmeMdpMbpUpdateAction::from_wire`](src/venues/cme/cme_mbp.rs#L37) maps CME tag 279 values `0`, `1`,
 `2`, and `5` to New, Change, Delete, and Overlay. New inserts a price at its
 one-based level and shifts worse levels down, dropping an over-capacity tail.
 Change replaces aggregate quantity and order count at an existing price.
@@ -1637,12 +2249,12 @@ flowchart LR
     State --> Snapshot[Book snapshot or normalized events]
 ```
 
-`install_snapshot` validates both candidate slices before clearing or writing
+[`install_snapshot`](src/venues/nasdaq/itch_order_book.rs#L718) validates both candidate slices before clearing or writing
 the current book, so an invalid recovery snapshot cannot partially erase a
 trusted book. The method expects bids best-to-worst and offers worst-to-best;
 it does not sort the input because sorting would hide a profile or recovery
-bug and add unpredictable work. `bids`, `offers`, `bid`, `offer`,
-`best_bid`, and `best_offer` are read-only accessors over caller-configured
+bug and add unpredictable work. [`CmeMdpMbpBook::bids`](src/venues/cme/cme_mbp.rs#L335), [`CmeMdpMbpBook::offers`](src/venues/cme/cme_mbp.rs#L341), [`CmeMdpMbpBook::bid`](src/venues/cme/cme_mbp.rs#L346), [`CmeMdpMbpBook::offer`](src/venues/cme/cme_mbp.rs#L351),
+[`CmeMdpMbpBook::best_bid`](src/venues/cme/cme_mbp.rs#L356), and [`CmeMdpMbpBook::best_offer`](src/venues/cme/cme_mbp.rs#L361) are read-only accessors over caller-configured
 fixed storage. The book does not retain SBE bytes, allocate on updates, track
 `RptSeq`, merge implied prices, or claim that a snapshot is ready for trading.
 
@@ -1671,7 +2283,7 @@ assert_eq!(book.best_bid().map(|level| level.price), Some(1001));
 This is the MBP state boundary, not the complete CME profile. A profile still
 has to decode the selected MDP Core schema and template, classify `MDEntryType`
 including implied books where supported, admit `RptSeq` through
-`CmeMdpInstrumentSequenceTable`, coordinate packet and snapshot sequence
+[`CmeMdpInstrumentSequenceTable`](src/venues/cme/cme_instrument_sequence.rs#L107), coordinate packet and snapshot sequence
 boundaries, and withhold a ready signal until its recovery policy is complete.
 For instruments with implied functionality, the direct MBP and implied books
 must remain separate until the profile's consolidation policy merges them;
@@ -1680,7 +2292,7 @@ semantics to every caller.
 
 ## CME MBP Snapshot And Incremental Recovery
 
-[`CmeMdpMbpRecoveryCoordinator`] is the boundary between CME packet recovery
+[`CmeMdpMbpRecoveryCoordinator`](src/venues/cme/cme_recovery.rs#L236) is the boundary between CME packet recovery
 and the state owners that actually decode and install a market-recovery
 snapshot. It is deliberately smaller than an adapter. The packet arbitrator
 decides whether a UDP packet is a first, contiguous, duplicate, or gap event;
@@ -1690,9 +2302,9 @@ those pieces describe one trustworthy recovery cycle.
 
 The snapshot boundary contains the instrument's tag 48 `SecurityID`, tag 369
 `LastMsgSeqNumProcessed`, tag 83 `RptSeq`, and tag 60 `TransactTime`.
-[`CmeMdpRecoverySnapshotMessage`] decodes the pinned channel-310 schema-13
+[`CmeMdpRecoverySnapshotMessage`](src/venues/cme/cme_recovery_snapshot.rs#L197) decodes the pinned channel-310 schema-13
 template 52 and exposes the boundary plus borrowed entries. Its entry iterator
-preserves statistics rows; `into_book_level` selects validated bid/offer rows
+preserves statistics rows; [`CmeMdpRecoverySnapshotEntry::into_book_level`](src/venues/cme/cme_recovery_snapshot.rs#L400) selects validated bid/offer rows
 as aggregate levels. The caller still owns conversion into the configured book
 depth and supplies those levels to the atomic snapshot/replay owner. The decoder
 does not retain message bytes or allocate.
@@ -1714,16 +2326,16 @@ The state is intentionally explicit:
 
 | State | Meaning | Permitted host behavior |
 | --- | --- | --- |
-| `AwaitingLiveBoundary` | No initial packet/instrument boundary exists | Call `mark_live` after the profile establishes one |
+| [`AwaitingLiveBoundary`](src/venues/cme/cme_recovery.rs#L16) | No initial packet/instrument boundary exists | Call `mark_live` after the profile establishes one |
 | `Live` | Incrementals may be applied to the verified book | Call `observe_incremental` for admitted live updates |
-| `RecoveryRequired` | A packet, `RptSeq`, book, or timestamp invariant failed | Stop book mutation and obtain an authoritative snapshot |
-| `Synchronizing` | A snapshot is pending or has been accepted | Keep live arrivals outside the book and complete the snapshot step |
+| [`RecoveryRequired`](src/venues/cme/cme_recovery.rs#L20) | A packet, `RptSeq`, book, or timestamp invariant failed | Stop book mutation and obtain an authoritative snapshot |
+| [`Synchronizing`](src/venues/cme/cme_recovery.rs#L23) | A snapshot is pending or has been accepted | Keep live arrivals outside the book and complete the snapshot step |
 | `Ready` | Snapshot installation succeeded; retained replay is pending | Call `observe_replay_incremental`, then `complete_recovery` |
 | `Failed` | Reserved fail-closed state for an unrecoverable profile transition | Reset the instrument/session explicitly |
 
 `mark_recovery_required` is idempotent while recovery is already in progress.
-`observe_incremental` never stores an update. In `RecoveryRequired` or
-`Synchronizing`, the caller must retain the complete decoded update in its own
+`observe_incremental` never stores an update. In [`RecoveryRequired`](src/venues/cme/cme_recovery.rs#L20) or
+[`Synchronizing`](src/venues/cme/cme_recovery.rs#L23), the caller must retain the complete decoded update in its own
 fixed-capacity queue if it is newer than the snapshot boundary. A packet below
 tag 369 is already represented by the snapshot and is returned as `Discarded`.
 At the equal boundary, tag 60 must match; a timestamp conflict rejects the
@@ -1816,20 +2428,20 @@ per-instrument recovery rules that must be bound by that profile.
 
 ## Nasdaq TotalView-ITCH 5.0 Payload Codec
 
-The optional `nasdaq_itch` feature provides `NasdaqItch5Codec`, a borrowed
+The optional [`nasdaq_itch`](Cargo.toml#L27) feature provides [`NasdaqItch5Codec`](src/venues/nasdaq/itch.rs#L675), a borrowed
 decoder for the complete Nasdaq TotalView-ITCH 5.0 payload message set. Enable
 it explicitly:
 
 ```toml
 [dependencies]
-of_adapters = { version = "0.5", features = ["nasdaq_itch"] }
+of_adapters = { version = "0.6", features = ["nasdaq_itch"] }
 ```
 
 The codec is pinned to the official [Nasdaq TotalView-ITCH 5.0
 specification](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHSpecification_5.0.pdf).
 The specification defines a sequence of variable-length binary messages,
 big-endian integer fields, ASCII fields padded with spaces, nanoseconds since
-midnight timestamps, and fixed-point prices. `decode_itch5` checks the first
+midnight timestamps, and fixed-point prices. [`decode_itch5`](src/venues/nasdaq/itch.rs#L723) checks the first
 message byte, validates the payload length, reads all numeric values in
 network byte order, and returns borrowed slices for symbols, MPIDs, reasons,
 and attribution fields.
@@ -1837,9 +2449,9 @@ and attribution fields.
 Stock Trading Action (`H`) has a canonical 25-byte payload in the pinned
 specification: its four-byte reason occupies offsets 21 through 24. The codec
 also accepts the historical 26-byte form and ignores its final extra byte for
-compatibility. `ItchMessageType::wire_length` and `itch5_wire_message_length`
-report the canonical length; the existing `expected_length` and
-`itch5_message_length` keep returning 26 for `H`. All other supported types have
+compatibility. [`ItchMessageType::wire_length`](src/venues/nasdaq/itch.rs#L153) and [`itch5_wire_message_length`](src/venues/nasdaq/itch.rs#L710)
+report the canonical length; the existing [`ItchMessageType::expected_length`](src/venues/nasdaq/itch.rs#L123) and
+[`itch5_message_length`](src/venues/nasdaq/itch.rs#L693) keep returning 26 for `H`. All other supported types have
 identical canonical and legacy lengths. A host requiring canonical-only input
 should compare the framed payload length with the new wire-length helper before
 decoding. The decoder does not interpret trading-state flags or establish
@@ -1867,7 +2479,7 @@ mistaken for a ready market-data feed.
 
 ### Nasdaq GLIMPSE 5.0 snapshot payloads
 
-The optional GLIMPSE codec is enabled by the same `nasdaq_itch` feature. Nasdaq
+The optional GLIMPSE codec is enabled by the same [`nasdaq_itch`](Cargo.toml#L27) feature. Nasdaq
 documents GLIMPSE as a point-to-point SoupBinTCP complement to TotalView-ITCH:
 the snapshot stream uses the regular ITCH message layouts and ends with a
 `G` Snapshot message. The `G` payload is one byte of message type followed by
@@ -1875,11 +2487,11 @@ the snapshot stream uses the regular ITCH message layouts and ends with a
 sequence represented when the snapshot was taken; they are not a new live
 sequence to apply as an incremental.
 
-`decode_glimpse5` recognizes `G` and delegates every other message to
-`decode_itch5`. It returns `ItchGlimpseMessage::Itch` for borrowed regular
-messages and `ItchGlimpseMessage::SnapshotEnd { sequence }` for the terminal
+[`decode_glimpse5`](src/venues/nasdaq/itch_glimpse.rs#L136) recognizes `G` and delegates every other message to
+[`decode_itch5`](src/venues/nasdaq/itch.rs#L723). It returns [`ItchGlimpseMessage::Itch`](src/venues/nasdaq/itch_glimpse.rs#L77) for borrowed regular
+messages and [`ItchGlimpseMessage::SnapshotEnd { sequence }`](src/venues/nasdaq/itch_glimpse.rs#L79) for the terminal
 marker. The decoder does not allocate, request a snapshot, log in, or own a
-socket. A caller can therefore use it with the existing `SoupBinTcpFramer`, a
+socket. A caller can therefore use it with the existing [`SoupBinTcpFramer`](src/protocols/soupbintcp.rs#L375), a
 replay file, or a certification fixture while retaining its own credentials and
 TLS policy.
 
@@ -1908,26 +2520,26 @@ fn consume_glimpse_payload(
 }
 ```
 
-The host must reject any snapshot that never produces `SnapshotEnd`, verify
+The host must reject any snapshot that never produces [`SnapshotEnd`](src/venues/nasdaq/itch_glimpse.rs#L79), verify
 that its directory and order entries belong to the same provider snapshot,
-install the completed [`ItchOrderBookSnapshot`] atomically, and pass the
-reported sequence to [`RecoveryController`] before replaying retained
+install the completed [`ItchOrderBookSnapshot`](src/venues/nasdaq/itch_order_book.rs#L398) atomically, and pass the
+reported sequence to [`RecoveryController`](src/recovery/recovery.rs#L157) before replaying retained
 incrementals. The codec intentionally does not silently apply non-order
 messages to the order table or declare the feed live. Those decisions require
 the venue's complete recovery procedure and remain auditable at the host
 composition boundary.
 
-For the displayed-order portion, [`ItchGlimpseOrderSnapshot`] composes the
-existing decoder, bounded order collector, and [`ItchOrderBookRecovery`].
-`push_payload` accepts complete `A`/`F` payloads and a terminal `G`. Directory
+For the displayed-order portion, [`ItchGlimpseOrderSnapshot`](src/venues/nasdaq/itch_glimpse_snapshot.rs#L96) composes the
+existing decoder, bounded order collector, and [`ItchOrderBookRecovery`](src/venues/nasdaq/itch_recovery.rs#L153).
+[`ItchGlimpseOrderSnapshot::push_payload`](src/venues/nasdaq/itch_glimpse_snapshot.rs#L163) accepts complete [`A`](src/venues/cme/cme_channel.rs#L40)/`F` payloads and a terminal `G`. Directory
 and administrative payloads must be routed to their separate owners first;
 the collector rejects all other ITCH types. Orders are copied into storage
 reserved at construction, so receive buffers can be reused immediately.
 
-`install_into` rejects candidates lacking a valid `G`. Once sealed, additional
+[`install_into`](src/venues/nasdaq/itch_order_book.rs#L504) rejects candidates lacking a valid `G`. Once sealed, additional
 payloads, including another terminal marker, are rejected until `reset`.
 Installation atomically replaces the destination's order book and sequence
-boundary, leaving it `Replaying`. Apply or discard every retained incremental
+boundary, leaving it [`Replaying`](src/recovery/recovery.rs#L23). Apply or discard every retained incremental
 before completing replay. Failed admission or installation preserves existing
 state; a rejected payload does not automatically poison the candidate, so the
 host must reset/restart captures its recovery policy considers invalid.
@@ -1940,7 +2552,7 @@ input, attributed orders, post-gap installation, overlap discard, and replay.
 
 ### Message coverage
 
-`ItchMessageType` maps the 20 message identifiers documented by ITCH 5.0:
+[`ItchMessageType`](src/venues/nasdaq/itch.rs#L21) maps the 20 message identifiers documented by ITCH 5.0:
 
 | Type | Rust variant | Meaning | Exact bytes |
 | --- | --- | --- | ---: |
@@ -1952,7 +2564,7 @@ input, attributed orders, post-gap installation, overlap discard, and replay.
 | `V` | `MwcbDeclineLevel` | Market-wide circuit-breaker levels | 35 |
 | `W` | `MwcbStatus` | Market-wide circuit-breaker breach | 12 |
 | `K` | `IpoQuotingPeriodUpdate` | IPO quotation release timing and price | 28 |
-| `A` | `AddOrder` | Displayable order without attribution | 36 |
+| [`A`](src/venues/cme/cme_channel.rs#L40) | `AddOrder` | Displayable order without attribution | 36 |
 | `F` | `AddOrderWithMpid` | Displayable order with MPID attribution | 40 |
 | `E` | `OrderExecuted` | Execution at the displayed price | 31 |
 | `C` | `OrderExecutedWithPrice` | Execution with printable flag and price | 36 |
@@ -1961,7 +2573,7 @@ input, attributed orders, post-gap installation, overlap discard, and replay.
 | `U` | `OrderReplace` | Cancel-replace with a new order reference | 35 |
 | `P` | `Trade` | Non-cross trade print | 44 |
 | `Q` | `CrossTrade` | Opening, closing, IPO, or halted cross | 40 |
-| `B` | `BrokenTrade` | Previously published execution break | 19 |
+| [`B`](src/venues/cme/cme_channel.rs#L42) | `BrokenTrade` | Previously published execution break | 19 |
 | `I` | `Noii` | Net order imbalance indicator | 50 |
 | `N` | `Rpii` | Retail price improvement indication | 20 |
 
@@ -1999,7 +2611,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-`ItchHeader::timestamp_ns` is the provider's nanoseconds-since-midnight value;
+[`ItchHeader::timestamp_ns`](src/venues/nasdaq/itch.rs#L265) is the provider's nanoseconds-since-midnight value;
 it is not a Unix timestamp and must be combined with a trading-date policy by
 the session/profile layer. Prices are returned as unsigned wire integers. A
 price field documented as `Price (4)` therefore represents `raw / 10_000`, but
@@ -2007,27 +2619,27 @@ the codec does not convert it to floating point or select a global tick size.
 The caller can use the shared fixed-point primitives after it has selected the
 instrument's normalization policy.
 
-`ItchDecodeError::InvalidLength` rejects unsupported sizes; its `expected`
+[`ItchDecodeError::InvalidLength`](src/venues/nasdaq/itch.rs#L201) rejects unsupported sizes; its `expected`
 field retains the legacy length, including 26 for `H`. Only the canonical
 25-byte and legacy 26-byte `H` forms are accepted. A stream framer
 should establish one complete payload before calling the codec; a truncated
 stream unit is a framing/incomplete-input event, not an unknown ITCH message.
-`ItchDecodeError::UnknownMessageType` allows the session to apply the profile's
-unknown-message policy. `NonAscii` rejects malformed alpha fields without
+[`ItchDecodeError::UnknownMessageType`](src/venues/nasdaq/itch.rs#L195) allows the session to apply the profile's
+unknown-message policy. [`NonAscii`](src/venues/nasdaq/itch.rs#L210) rejects malformed alpha fields without
 allocating a replacement string.
 
-`itch5_wire_message_length` is useful when a higher-level batch parser has already
+[`itch5_wire_message_length`](src/venues/nasdaq/itch.rs#L710) is useful when a higher-level batch parser has already
 read the type byte and needs to validate a bounded message slice. It returns
-`None` for an unknown type and never guesses a length. `ItchMessage::header`
-and `ItchMessage::message_type` expose common metadata without reparsing the
+`None` for an unknown type and never guesses a length. [`ItchMessage::header`](src/venues/nasdaq/itch.rs#L642)
+and [`ItchMessage::message_type`](src/venues/nasdaq/itch.rs#L668) expose common metadata without reparsing the
 borrowed payload.
 
 ### Day-scoped trading-action observations
 
-`ItchTradingActionTable` retains the latest accepted `H` observation per nonzero
+[`ItchTradingActionTable`](src/venues/nasdaq/itch_trading_action.rs#L215) retains the latest accepted `H` observation per nonzero
 stock locate. It allocates 65,536 slots at construction; updates and reset do
-not allocate. `observe_payload` uses the existing codec, including canonical
-and legacy `H` lengths. `observe` accepts an already-decoded trading action,
+not allocate. [`observe_payload`](src/venues/nasdaq/itch_trading_action.rs#L261) uses the existing codec, including canonical
+and legacy `H` lengths. [`observe`](src/venues/nasdaq/itch_trading_action.rs#L286) accepts an already-decoded trading action,
 validating fixed-width fields even if a caller modified the borrowed view.
 Owned observations preserve the symbol, reason, reserved byte, common header,
 and host-supplied feed sequence after receive-buffer reuse.
@@ -2055,11 +2667,11 @@ day/sequence boundary coverage.
 
 ### Day-scoped Reg SHO observations
 
-`ItchRegShoTable` retains the latest accepted `Y` observation per nonzero locate,
+[`ItchRegShoTable`](src/venues/nasdaq/itch_reg_sho.rs#L188) retains the latest accepted `Y` observation per nonzero locate,
 with an owned symbol, header, host-supplied application sequence, and typed
 action. Construction allocates 65,536 slots; admission and reset allocate
-nothing. `observe_payload` decodes a complete payload, `observe_message` accepts
-an admitted profile event's decoded variant, and `observe` accepts a borrowed
+nothing. [`observe_payload`](src/venues/nasdaq/itch_reg_sho.rs#L233) decodes a complete payload, [`observe_message`](src/venues/nasdaq/itch_reg_sho.rs#L250) accepts
+an admitted profile event's decoded variant, and [`observe`](src/venues/nasdaq/itch_reg_sho.rs#L273) accepts a borrowed
 record while validating its header and eight-byte ASCII stock field.
 
 The [pinned specification, section 4.2.3](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHSpecification_5.0.pdf)
@@ -2079,7 +2691,7 @@ rejection/reset, buffer-reuse, and fragmented SoupBinTCP integration evidence.
 
 ### Session-wide System Event observations
 
-`ItchSystemEventTracker` keeps one copied observation for an admitted `S`
+[`ItchSystemEventTracker`](src/venues/nasdaq/itch_system_event.rs#L193) keeps one copied observation for an admitted `S`
 application message. The [pinned specification, section 4.1](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHSpecification_5.0.pdf)
 defines the six daily event codes and requires stock locate zero. Known codes
 are typed; other raw bytes remain `Unknown(raw)` and replace the previous
@@ -2103,7 +2715,7 @@ atomic rejection, sequence boundaries, and MoldUDP64 integration.
 
 ### Market-wide circuit-breaker observations
 
-`ItchMwcbTracker` copies decline-level (`V`) and breach-status (`W`) observations
+[`ItchMwcbTracker`](src/venues/nasdaq/itch_mwcb_state.rs#L221) copies decline-level (`V`) and breach-status (`W`) observations
 without allocation. The [pinned specification, section 4.2.5](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHSpecification_5.0.pdf)
 defines zero stock locates, eight implied decimal places for the three prices,
 and ASCII `1`/`2`/`3` breach codes. Other raw codes remain `Unknown(raw)`; binary
@@ -2132,34 +2744,34 @@ not a durable symbol id and must not be carried into the next session without
 rebuilding the mapping. The `R` Stock Directory message supplies the security
 symbol and the instrument metadata needed to interpret later messages.
 
-`ItchStockLocateDirectory` makes this boundary explicit. Its constructor
+[`ItchStockLocateDirectory`](src/venues/nasdaq/itch_directory.rs#L149) makes this boundary explicit. Its constructor
 allocates a table with one slot for every possible `u16` locate value. Calling
-`apply` copies one decoded `ItchStockDirectory` record into its locate slot.
+[`apply`](src/venues/cme/cme_mbp.rs#L371) copies one decoded [`ItchStockDirectory`](src/venues/nasdaq/itch.rs#L281) record into its locate slot.
 Updating an already populated slot replaces the copied record and does not
 grow a map or allocate on the hot path. `get` and `contains` are direct indexed
-lookups; `iter` is intended for diagnostics, readiness reporting, and
+lookups; [`iter`](src/venues/cme/cme_identity.rs#L312) is intended for diagnostics, readiness reporting, and
 snapshots, not for every decoded message. `reset` clears the day/session state
 while retaining the table allocation.
 
 The directory deliberately copies the fixed-width metadata fields. The
-borrowed `ItchMessage` view is valid only while its input frame is alive,
+borrowed [`ItchMessage`](src/venues/nasdaq/itch.rs#L597) view is valid only while its input frame is alive,
 whereas a session directory must outlive individual packet buffers. The
-`ItchInstrument::stock` accessor returns the original eight-byte field,
-including right-padding; `symbol` returns a borrowed view with trailing ASCII
+[`ItchInstrument::stock`](src/venues/nasdaq/itch_directory.rs#L53) accessor returns the original eight-byte field,
+including right-padding; [`symbol`](src/contracts/adapter_status.rs#L14) returns a borrowed view with trailing ASCII
 spaces removed and still performs no allocation. This lets a profile choose
 its own symbol validation or interning policy rather than forcing a string
 allocation into the decoder.
 
-`apply_message` accepts only `ItchMessage::StockDirectory` and returns a typed
-`ItchDirectoryError` for every other message variant. A zero locate is rejected
+`apply_message` accepts only [`ItchMessage::StockDirectory`](src/venues/nasdaq/itch.rs#L601) and returns a typed
+[`ItchDirectoryError`](src/venues/nasdaq/itch_directory.rs#L93) for every other message variant. A zero locate is rejected
 because it is reserved for messages that do not identify a stock. Duplicate
 directory messages are not treated as an error: the later record is the
 current authoritative value for that day, which is useful when replaying a
 feed that republishes metadata.
 
-Both update paths check that `stock` contains eight bytes and `issue_sub_type`
+Both update paths check that `stock` contains eight bytes and [`ItchInstrument::issue_sub_type`](src/venues/nasdaq/itch_directory.rs#L63)
 contains two before changing the table. Modified decoded views or custom
-decoders with wrong-length fields return `ItchDirectoryError::InvalidFieldLength`.
+decoders with wrong-length fields return [`ItchDirectoryError::InvalidFieldLength`](src/venues/nasdaq/itch_directory.rs#L108).
 Every rejected update preserves all entries and the populated count. Valid
 updates copy the fields without allocation and retain same-locate replacement
 behavior; field contents remain subject to the host's validation policy.
@@ -2186,7 +2798,7 @@ fn begin_next_trading_day(directory: &mut ItchStockLocateDirectory) {
 ```
 
 The directory is intentionally not a complete Nasdaq venue adapter. It does
-not emit `BookUpdate` or `TradePrint`, convert an ITCH symbol into `SymbolId`,
+not emit `BookUpdate` or `TradePrint`, convert an ITCH symbol into [`SymbolId`](../of_core/src/domain/domain.rs#L15),
 maintain order references, or decide whether a session is ready after a
 snapshot. A production profile composes it with SoupBinTCP or MoldUDP64
 delivery, sequence/recovery policy, an order-level state machine, and an
@@ -2197,10 +2809,10 @@ from being mistaken for a market-data event.
 ### Fixed-capacity displayed-order state
 
 The ITCH payload decoder produces typed messages, but decoding alone does not
-reconstruct a displayed book. `ItchOrderBook` is the next stateful layer: it
+reconstruct a displayed book. [`ItchOrderBook`](src/venues/nasdaq/itch_order_book.rs#L564) is the next stateful layer: it
 owns the current state of each displayed order identified by its day-unique
 order reference. It uses an open-addressed table with caller-selected,
-power-of-two capacity. The table is allocated once by `new`; probing,
+power-of-two capacity. The table is allocated once by [`new`](src/venues/nasdaq/itch_order_book.rs#L571); probing,
 replacement, execution, cancellation, deletion, lookup, and reset do not
 allocate or use a general-purpose map.
 
@@ -2215,12 +2827,12 @@ The lifecycle rules follow the official Nasdaq specification:
 
 | ITCH message | State transition | Result |
 | --- | --- | --- |
-| `A` / `F` | Insert a new displayed order. | `Added` with copied symbol, side, price, quantity, locate, and optional MPID. |
-| `E` | Reduce displayed quantity at the original price. | `Executed` with match number and remaining quantity. |
-| `C` | Reduce displayed quantity at an execution price. | `Executed` preserving execution price and printable flag. |
-| `X` | Reduce displayed quantity because of a partial cancel. | `Canceled` with remaining quantity. |
+| [`A`](src/venues/cme/cme_channel.rs#L40) / `F` | Insert a new displayed order. | `Added` with copied symbol, side, price, quantity, locate, and optional MPID. |
+| `E` | Reduce displayed quantity at the original price. | [`Executed`](src/venues/nasdaq/itch_order_book.rs#L330) with match number and remaining quantity. |
+| `C` | Reduce displayed quantity at an execution price. | [`Executed`](src/venues/nasdaq/itch_order_book.rs#L330) preserving execution price and printable flag. |
+| `X` | Reduce displayed quantity because of a partial cancel. | [`Canceled`](src/venues/nasdaq/itch_order_book.rs#L347) with remaining quantity. |
 | `D` | Remove all remaining displayed quantity. | `Deleted` with the final order state. |
-| `U` | Retire the old reference and install the new reference. | `Replaced`, retaining side, symbol, and attribution. |
+| `U` | Retire the old reference and install the new reference. | [`Replaced`](src/venues/nasdaq/itch_order_book.rs#L363), retaining side, symbol, and attribution. |
 
 Execution and cancellation quantities are cumulative only through the state
 transition: the table subtracts each accepted message from the current
@@ -2256,15 +2868,15 @@ fn inspect_order(book: &ItchOrderBook, reference: u64) {
 }
 ```
 
-`ItchOrder` copies the fixed-width fields because a decoded message borrows a
-transport buffer. Its `shares` field always means current displayed shares;
+[`ItchOrder`](src/venues/nasdaq/itch_order_book.rs#L46) copies the fixed-width fields because a decoded message borrows a
+transport buffer. Its [`shares`](src/venues/nasdaq/itch_order_book.rs#L54) field always means current displayed shares;
 the original add quantity is intentionally not retained as a second mutable
-truth. `symbol()` trims only right-padding spaces, and `attribution()` returns
-an MPID only for `F` orders. `ItchOrderBookUpdate` carries the exact accepted
+truth. [`symbol()`](src/venues/nasdaq/itch_order_book.rs#L72) trims only right-padding spaces, and [`attribution()`](src/venues/nasdaq/itch_order_book.rs#L60) returns
+an MPID only for `F` orders. [`ItchOrderBookUpdate`](src/venues/nasdaq/itch_order_book.rs#L323) carries the exact accepted
 transition so a higher layer can update price-level aggregates, execution
 statistics, audit records, or a replay checksum without rereading the table.
 
-`P` non-cross trades, `Q` cross trades, `B` broken trades, directory messages,
+`P` non-cross trades, `Q` cross trades, [`B`](src/venues/cme/cme_channel.rs#L42) broken trades, directory messages,
 and administrative messages are rejected by `apply_message`. Nasdaq documents
 that non-cross trade messages do not change the displayed book and broken
 trades are final execution-history corrections rather than order restoration.
@@ -2274,7 +2886,7 @@ applied as a displayed-order mutation.
 
 The order table is still not a complete venue adapter. It does not aggregate
 price levels, maintain FIFO queues after a replace, join a locate to a
-canonical `SymbolId`, infer trade aggressor side, or declare snapshot
+canonical [`SymbolId`](../of_core/src/domain/domain.rs#L15), infer trade aggressor side, or declare snapshot
 readiness. Compose it with the directory, transport sequence tracker, bounded
 recovery controller, and a venue-specific event projection before emitting
 normalized Orderflow events.
@@ -2282,21 +2894,21 @@ normalized Orderflow events.
 ### Bounded snapshot assembly and installation
 
 Recovery needs a safe boundary between a provider snapshot and the incremental
-stream. `ItchOrderBookSnapshot` is the reusable assembly layer for that
-boundary. It accepts copied `A` and `F` add-order messages, or already-owned
-`ItchOrder` values, up to a capacity selected by the caller. It rejects
+stream. [`ItchOrderBookSnapshot`](src/venues/nasdaq/itch_order_book.rs#L398) is the reusable assembly layer for that
+boundary. It accepts copied [`A`](src/venues/cme/cme_channel.rs#L40) and `F` add-order messages, or already-owned
+[`ItchOrder`](src/venues/nasdaq/itch_order_book.rs#L46) values, up to a capacity selected by the caller. It rejects
 executions, cancels, deletes, replacements, trades, and administrative messages
 because those messages describe changes from a previous state; applying them
 while assembling a snapshot would make the result depend on an unknown book.
 
 The builder validates stock locate, side, quantity, duplicate references, and
-capacity before retaining an entry. `install_into` then asks
-`ItchOrderBook::install_snapshot` to validate the complete slice again against
+capacity before retaining an entry. [`install_into`](src/venues/nasdaq/itch_order_book.rs#L504) then asks
+[`ItchOrderBook::install_snapshot`](src/venues/nasdaq/itch_order_book.rs#L718) to validate the complete slice again against
 the destination and replace the table only after the full input is known to be
 valid. A rejected snapshot therefore leaves the current book available for
 diagnostics or an alternative recovery action. Installation changes only
 displayed-order state; it does not update the stock-locate directory, transport
-sequence, session phase, or [`RecoveryController`].
+sequence, session phase, or [`RecoveryController`](src/recovery/recovery.rs#L157).
 
 ```rust,ignore
 use of_adapters::itch::{decode_itch5, ItchMessage};
@@ -2340,20 +2952,20 @@ adapters.
 
 The order table and the normalized Orderflow core intentionally speak different
 languages. Nasdaq TotalView-ITCH describes individual displayed orders and
-wire-level trade records. `of_core::RawEvent::Book`, by contrast, is a
-price-level update using an owned `SymbolId`, and `TradePrint` has semantics
+wire-level trade records. [`of_core::RawEvent::Book`](src/contracts/adapter_contract.rs#L14), by contrast, is a
+price-level update using an owned [`SymbolId`](../of_core/src/domain/domain.rs#L15), and `TradePrint` has semantics
 that can require a chosen aggressor-side policy. Treating those types as
 interchangeable would make the adapter appear convenient while silently losing
 information or inventing information that the feed does not contain.
 
-The `nasdaq_itch` projection layer provides the safe intermediate contract:
+The [`nasdaq_itch`](Cargo.toml#L27) projection layer provides the safe intermediate contract:
 
-1. `ItchOrderBook::apply_message_detailed` applies the same validated
-   lifecycle transition as `apply_message` and returns copied `before` and
-   `after` order records.
-2. `ItchEventProjector` resolves the day-scoped stock locate through
-   `ItchStockLocateDirectory`.
-3. The projector emits one or two copied `ItchProjectedEvent` values through a
+1. [`ItchOrderBook::apply_message_detailed`](src/venues/nasdaq/itch_order_book.rs#L692) applies the same validated
+   lifecycle transition as `apply_message` and returns copied [`before`](src/venues/nasdaq/itch_order_book.rs#L383) and
+   [`after`](src/venues/nasdaq/itch_order_book.rs#L385) order records.
+2. [`ItchEventProjector`](src/venues/nasdaq/itch_projection.rs#L253) resolves the day-scoped stock locate through
+   [`ItchStockLocateDirectory`](src/venues/nasdaq/itch_directory.rs#L149).
+3. The projector emits one or two copied [`ItchProjectedEvent`](src/venues/nasdaq/itch_projection.rs#L99) values through a
    caller callback. The callback can update a bounded price-level accumulator,
    write an audit record, feed a strategy-specific symbol registry, or apply a
    deliberate conversion into core events.
@@ -2373,15 +2985,15 @@ flowchart LR
     Callback --> Core[Optional owned core event conversion]
 ```
 
-### What `ItchOrderBookTransition` means
+### What [`ItchOrderBookTransition`](src/venues/nasdaq/itch_order_book.rs#L379) means
 
-`ItchOrderBookTransition` is an immutable evidence record for one accepted
-order message. `update` is the existing compact classification. `before` is
-the copied order state observed before mutation, and `after` is the copied
+[`ItchOrderBookTransition`](src/venues/nasdaq/itch_order_book.rs#L379) is an immutable evidence record for one accepted
+order message. [`update`](src/venues/nasdaq/itch_order_book.rs#L381) is the existing compact classification. [`before`](src/venues/nasdaq/itch_order_book.rs#L383) is
+the copied order state observed before mutation, and [`after`](src/venues/nasdaq/itch_order_book.rs#L385) is the copied
 state that remains after mutation. A terminal execution, cancellation, or
-delete has `before: Some(order)` and `after: None`. A partial reduction has
-both values. A replace has the old reference in `before` and the new reference
-in `after`. An add has `before: None` and `after: Some(order)`.
+delete has [`before: Some(order)`](src/venues/nasdaq/itch_order_book.rs#L383) and [`after: None`](src/venues/nasdaq/itch_order_book.rs#L385). A partial reduction has
+both values. A replace has the old reference in [`before`](src/venues/nasdaq/itch_order_book.rs#L383) and the new reference
+in [`after`](src/venues/nasdaq/itch_order_book.rs#L385). An add has [`before: None`](src/venues/nasdaq/itch_order_book.rs#L383) and [`after: Some(order)`](src/venues/nasdaq/itch_order_book.rs#L385).
 
 This shape matters because a terminal delete removes the order from the table.
 A caller that only reads the table after applying the message cannot discover
@@ -2403,31 +3015,31 @@ fn apply_lifecycle_message(
 ```
 
 The ordinary `apply_message` API remains unchanged. Use it when the compact
-`ItchOrderBookUpdate` is sufficient. Use `apply_message_detailed` when a
+[`ItchOrderBookUpdate`](src/venues/nasdaq/itch_order_book.rs#L323) is sufficient. Use [`ItchOrderBook::apply_message_detailed`](src/venues/nasdaq/itch_order_book.rs#L692) when a
 downstream consumer must explain a mutation after the table has changed.
 
-### What `ItchProjectedEvent` means
+### What [`ItchProjectedEvent`](src/venues/nasdaq/itch_projection.rs#L99) means
 
-`ItchProjectedEvent` is an owned, fixed-width description of the message's
-meaning at the ITCH boundary. It is not a replacement for `RawEvent`; it is a
+[`ItchProjectedEvent`](src/venues/nasdaq/itch_projection.rs#L99) is an owned, fixed-width description of the message's
+meaning at the ITCH boundary. It is not a replacement for [`RawEvent`](src/contracts/adapter_contract.rs#L12); it is a
 loss-conscious venue event vocabulary that can be consumed before a caller
 chooses its own symbol, price-level, and trade classification policies.
 
 | Variant | Source | Meaning | State effect |
 | --- | --- | --- | --- |
-| `Book` with `Upsert` | `A`, `F`, partial `E`, `C`, or `X` | One displayed order at its current wire price and quantity | Add or replace one order-level contribution. |
+| `Book` with [`Upsert`](src/venues/nasdaq/itch_projection.rs#L85) | [`A`](src/venues/cme/cme_channel.rs#L40), `F`, partial `E`, `C`, or `X` | One displayed order at its current wire price and quantity | Add or replace one order-level contribution. |
 | `Book` with `Delete` | Terminal `E`, `C`, `X`, `D`, or first half of `U` | One previously displayed order is no longer present | Remove one order-level contribution. |
-| `Book` with `Upsert` after `U` | Second half of `U` | The replacement reference is now displayed | Add the replacement order contribution. |
-| `Trade` | `P` | A non-cross execution with the feed's `B` or `S` indicator | Trade history only; it does not mutate the displayed table. |
+| `Book` with [`Upsert`](src/venues/nasdaq/itch_projection.rs#L85) after `U` | Second half of `U` | The replacement reference is now displayed | Add the replacement order contribution. |
+| `Trade` | `P` | A non-cross execution with the feed's [`B`](src/venues/cme/cme_channel.rs#L42) or `S` indicator | Trade history only; it does not mutate the displayed table. |
 | `CrossTrade` | `Q` | A cross print with its cross type and match number | Cross history only; it does not mutate the displayed table. |
-| `BrokenTrade` | `B` | A final correction identifying a previously published match | Consumers retract history according to their policy; no book restoration occurs. |
+| `BrokenTrade` | [`B`](src/venues/cme/cme_channel.rs#L42) | A final correction identifying a previously published match | Consumers retract history according to their policy; no book restoration occurs. |
 | `Directory` | `R` | The copied instrument record after directory application | Refreshes metadata for the locate. |
-| `Control` | Administrative messages | A valid message with no direct book/trade projection | Preserve for supervision, audit, or a specialized handler. |
+| [`Control`](src/venues/nasdaq/itch_projection.rs#L186) | Administrative messages | A valid message with no direct book/trade projection | Preserve for supervision, audit, or a specialized handler. |
 
-`ItchProjectedSymbol::symbol()` returns the right-padding-trimmed byte slice
+[`ItchProjectedSymbol::symbol()`](src/venues/nasdaq/itch_projection.rs#L64) returns the right-padding-trimmed byte slice
 from the copied eight-byte symbol. It does not allocate a Rust `String`,
 perform Unicode normalization, or claim that the display symbol is a globally
-unique identity. A caller that needs `SymbolId` must own the mapping policy and
+unique identity. A caller that needs [`SymbolId`](../of_core/src/domain/domain.rs#L15) must own the mapping policy and
 must define what happens when an instrument is renamed, reused, delisted, or
 absent from the directory.
 
@@ -2509,26 +3121,26 @@ fn handle_itch_message(
 # fn record_non_book_event(_event: ItchProjectedEvent) {}
 ```
 
-The example uses an `Option<ItchOrderBookTransition>` because the projector
+The example uses an [`Option<ItchOrderBookTransition>`](src/venues/nasdaq/itch_order_book.rs#L379) because the projector
 requires evidence for order messages and does not need it for trade or control
-messages. In a hot loop, construct one `ItchEventProjector` outside the loop;
+messages. In a hot loop, construct one [`ItchEventProjector`](src/venues/nasdaq/itch_projection.rs#L253) outside the loop;
 it is zero-sized, so construction itself has no state or allocation cost. The
 caller should also keep its price-level aggregate bounded and preallocated.
 
 ### Failure and readiness rules
 
-`ItchProjectionError::MissingInstrument` means that a stock-locate-dependent
+[`ItchProjectionError::MissingInstrument`](src/venues/nasdaq/itch_projection.rs#L205) means that a stock-locate-dependent
 message arrived without an accepted directory mapping. This is a readiness
 failure, not a reason to invent a symbol from the payload. The host should
 stop normalized output and recover a coherent directory or snapshot according
 to its venue policy.
 
-`MissingOrderTransition` means that an order lifecycle message was passed to
-the projector without the result of `apply_message_detailed`. The projector
+[`MissingOrderTransition`](src/venues/nasdaq/itch_projection.rs#L212) means that an order lifecycle message was passed to
+the projector without the result of [`ItchOrderBook::apply_message_detailed`](src/venues/nasdaq/itch_order_book.rs#L692). The projector
 does not inspect or mutate the order table itself, which keeps ownership and
 failure ordering explicit.
 
-`InvalidSide` protects the event contract if a caller constructs an `ItchOrder`
+`InvalidSide` protects the event contract if a caller constructs an [`ItchOrder`](src/venues/nasdaq/itch_order_book.rs#L46)
 manually or if future venue extensions carry an unsupported side byte. The
 payload decoder remains responsible for message-shape validation; the
 projector remains responsible for semantic conversion at its boundary.
@@ -2541,22 +3153,22 @@ certification, and audit.
 
 ## Composed Nasdaq ITCH over SoupBinTCP Profile
 
-`NasdaqItchSoupBinTcpProfile` is the first composed venue profile in this
+[`NasdaqItchSoupBinTcpProfile`](src/venues/nasdaq/itch_soupbintcp.rs#L130) is the first composed venue profile in this
 feature family. It connects the existing protocol layers at the point where a
 real Nasdaq TotalView-ITCH stream needs them together:
 
-1. `SoupBinTcpFramer` reassembles TCP bytes into borrowed SoupBinTCP packets.
-2. `SoupBinTcpSession` validates the login lifecycle and assigns the implicit
+1. [`SoupBinTcpFramer`](src/protocols/soupbintcp.rs#L375) reassembles TCP bytes into borrowed SoupBinTCP packets.
+2. [`SoupBinTcpSession`](src/protocols/soupbintcp.rs#L741) validates the login lifecycle and assigns the implicit
    application sequence to each accepted `S` packet.
-3. `decode_itch5` validates the complete higher-level payload and returns a
-   borrowed typed `ItchMessage`.
-4. `ItchStockLocateDirectory` maintains day-scoped `R` instrument metadata.
-5. `ItchOrderBook` applies displayed-order lifecycle messages without growing
+3. [`decode_itch5`](src/venues/nasdaq/itch.rs#L723) validates the complete higher-level payload and returns a
+   borrowed typed [`ItchMessage`](src/venues/nasdaq/itch.rs#L597).
+4. [`ItchStockLocateDirectory`](src/venues/nasdaq/itch_directory.rs#L149) maintains day-scoped `R` instrument metadata.
+5. [`ItchOrderBook`](src/venues/nasdaq/itch_order_book.rs#L564) applies displayed-order lifecycle messages without growing
    or allocating on the message path.
 
 The profile deliberately stops before I/O. It does not open a TCP socket,
 perform TLS handshakes, store credentials, schedule reconnects, own framer
-storage, or decide how a host maps an ITCH symbol to `SymbolId`. Those are
+storage, or decide how a host maps an ITCH symbol to [`SymbolId`](../of_core/src/domain/domain.rs#L15). Those are
 deployment and application policies. Keeping them outside the profile means
 the same state machine can consume a live socket, a captured byte stream, a
 deterministic replay fixture, or a certification harness.
@@ -2577,10 +3189,10 @@ flowchart LR
 
 ### Construction and ownership
 
-`NasdaqItchSoupBinTcpProfile::new(order_capacity)` allocates the fixed
+[`NasdaqItchSoupBinTcpProfile::new(order_capacity)`](src/venues/nasdaq/itch_soupbintcp.rs#L138) allocates the fixed
 stock-locate directory and the configured displayed-order table once. The
-`order_capacity` value must satisfy the same power-of-two and minimum-capacity
-rules as `ItchOrderBook::new`. A profile sized too small for the venue's live
+[`ItchServiceConfig::order_capacity`](src/venues/nasdaq/itch_service/contracts.rs#L200) value must satisfy the same power-of-two and minimum-capacity
+rules as [`ItchOrderBook::new`](src/venues/nasdaq/itch_order_book.rs#L571). A profile sized too small for the venue's live
 displayed-order population returns `CapacityExceeded`; it never evicts an
 unrelated order to keep going.
 
@@ -2588,7 +3200,7 @@ The profile exposes read-only `session()`, `directory()`, and `order_book()`
 views. These accessors make supervision, diagnostics, and downstream
 projection possible without exposing mutable internals. Mutable state changes
 are intentionally concentrated in `begin_login`, `on_server_packet`,
-`install_order_book_snapshot`, `reset_market_state`, and `disconnect`, which
+`install_order_book_snapshot`, `reset_market_state`, and [`disconnect`](src/venues/nasdaq/itch_soupbintcp.rs#L303), which
 makes the lifecycle auditable in code review and in a replay test. Snapshot
 installation replaces displayed orders only; the host still coordinates the
 provider sequence boundary and any retained incremental replay.
@@ -2602,40 +3214,40 @@ The profile owns state, not resources. The caller owns:
 | SoupBinTCP framer scratch storage | The caller chooses memory placement, size, and pooling strategy. |
 | Login credential material | The profile must not retain or log secrets. |
 | Reconnect and backoff policy | Operators may require venue-specific limits and circuit breakers. |
-| Symbol registry and normalized event projection | ITCH stock names are not automatically `SymbolId` values. |
+| Symbol registry and normalized event projection | ITCH stock names are not automatically [`SymbolId`](../of_core/src/domain/domain.rs#L15) values. |
 | Snapshot/recovery orchestration | A live feed may require a separate snapshot source or controlled restart. |
 
 ### Lifecycle methods
 
 `begin_login()` records that the host has sent a login request. It does not
 encode or transmit credentials. The host can use
-`SoupBinTcpLoginRequest::encode` with its own caller-provided output buffer,
+[`SoupBinTcpLoginRequest::encode`](src/protocols/soupbintcp.rs#L496) with its own caller-provided output buffer,
 then call `begin_login()` only after the request has been accepted by the
 transport layer.
 
-`on_server_packet(packet)` accepts one borrowed packet returned by
-`SoupBinTcpFramer::next_packet`. The result is an `ItchSoupBinTcpEvent`:
+[`on_server_packet(packet)`](src/venues/cme/cme_buffered/contracts.rs#L163) accepts one borrowed packet returned by
+[`SoupBinTcpFramer::next_packet`](src/protocols/soupbintcp.rs#L442). The result is an [`ItchSoupBinTcpEvent`](src/venues/nasdaq/itch_soupbintcp.rs#L87):
 
 | Event | Meaning and host action |
 | --- | --- |
 | `Debug` | Diagnostic bytes were received. Record or ignore them according to the host logging policy. |
-| `LoginAccepted` | The session is active and `next_sequence` is the sequence expected for the next `S` packet. Start normal application processing. |
+| `LoginAccepted` | The session is active and [`next_sequence`](src/protocols/moldupd64.rs#L397) is the sequence expected for the next `S` packet. Start normal application processing. |
 | `LoginRejected` | The server rejected login. Inspect the typed reason, close the connection, and apply operator-approved retry policy. |
-| `SequencedMessage` | One complete ITCH message was validated and assigned a sequence. Inspect `message`, `directory_updated`, and `order_update`. |
+| [`SequencedMessage`](src/venues/nasdaq/itch_soupbintcp.rs#L106) | One complete ITCH message was validated and assigned a sequence. Inspect [`message`](src/venues/nasdaq/itch_bridge/normalizer/mod.rs#L232), [`directory_updated`](src/venues/nasdaq/itch_moldupd64.rs#L111), and [`order_update`](src/venues/nasdaq/itch_moldupd64.rs#L113). |
 | `ServerHeartbeat` | Liveness packet with no application data. Refresh transport liveness only. |
 | `EndOfSession` | The server ended the session. The profile clears day-specific directory and displayed-order state. |
 
-The `SequencedMessage` event borrows the framer's packet storage. Consume or
+The [`SequencedMessage`](src/venues/nasdaq/itch_soupbintcp.rs#L106) event borrows the framer's packet storage. Consume or
 copy the information required by a downstream projection before mutating the
 framer or reusing its scratch buffer. The profile event itself is `Copy`, but
 the underlying message and byte fields remain borrowed views, so copying the
 event does not copy the wire payload.
 
-The `directory_updated` flag is true only for an accepted `R` Stock Directory
-message. The `order_update` field is `Some` for accepted `A`, `F`, `E`, `C`,
+The [`directory_updated`](src/venues/nasdaq/itch_moldupd64.rs#L111) flag is true only for an accepted `R` Stock Directory
+message. The [`order_update`](src/venues/nasdaq/itch_moldupd64.rs#L113) field is `Some` for accepted [`A`](src/venues/cme/cme_channel.rs#L40), `F`, `E`, `C`,
 `X`, `D`, and `U` transitions. It is `None` for valid messages that do not
 mutate displayed-order state, including trades and administrative messages.
-The original typed `message` is always available, so a venue projection can
+The original typed [`message`](src/venues/nasdaq/itch_bridge/normalizer/mod.rs#L232) is always available, so a venue projection can
 maintain a trade or execution-history ledger without pretending that every
 trade is an order-book operation.
 
@@ -2643,7 +3255,7 @@ trade is an order-book operation.
 
 For a sequenced packet, the profile decodes ITCH before passing the packet to
 the SoupBinTCP session. A truncated or unknown ITCH message therefore returns
-`ItchSoupBinTcpProfileError::ItchDecode` while the session's next sequence is
+[`ItchSoupBinTcpProfileError::ItchDecode`](src/venues/nasdaq/itch_soupbintcp.rs#L32) while the session's next sequence is
 unchanged. The host can discard the malformed packet, close the connection,
 and request a fresh session without having silently skipped a sequence.
 
@@ -2658,15 +3270,15 @@ displayed book unverifiable.
 
 ### Direct projected callback
 
-`on_server_packet_projected(packet, ts_recv_ns, callback)` is the additive
+[`on_server_packet_projected(packet, ts_recv_ns, callback)`](src/venues/nasdaq/itch_soupbintcp.rs#L206) is the additive
 convenience path for hosts that want wire-semantic events directly from the
 composed profile. It follows the same session admission and decode ordering as
 `on_server_packet`, but applies order messages with
-`ItchOrderBook::apply_message_detailed` and invokes `ItchEventProjector` with
+[`ItchOrderBook::apply_message_detailed`](src/venues/nasdaq/itch_order_book.rs#L692) and invokes [`ItchEventProjector`](src/venues/nasdaq/itch_projection.rs#L253) with
 the resulting transition. The existing `on_server_packet` method and
-`ItchSoupBinTcpEvent` shape remain unchanged.
+[`ItchSoupBinTcpEvent`](src/venues/nasdaq/itch_soupbintcp.rs#L87) shape remain unchanged.
 
-The callback receives copied `ItchProjectedEvent` values. It is not invoked for
+The callback receives copied [`ItchProjectedEvent`](src/venues/nasdaq/itch_projection.rs#L99) values. It is not invoked for
 login responses, debug packets, heartbeats, rejected packets, or end markers.
 For an accepted ITCH message it runs after the profile has admitted the
 message and applied the relevant directory or order transition. The receive
@@ -2675,7 +3287,7 @@ replay deterministic and makes latency measurement a host policy.
 
 The projected method checks that an order, trade, or cross message has a
 directory mapping before session admission. A missing mapping returns
-`ItchSoupBinTcpProfileError::Projection` and does not consume the SoupBinTCP
+[`ItchSoupBinTcpProfileError::Projection`](src/venues/nasdaq/itch_soupbintcp.rs#L38) and does not consume the SoupBinTCP
 sequence. Projection errors are deliberately typed so a host can stop
 normalized output and invoke its snapshot or reconnect policy rather than
 silently dropping an event.
@@ -2715,7 +3327,7 @@ fn handle_packet(
 
 `reset_market_state()` retains the connected SoupBinTCP session while clearing
 the directory and displayed-order table. Use it only when a higher-level
-snapshot or venue recovery procedure will repopulate state. `disconnect()`
+snapshot or venue recovery procedure will repopulate state. [`disconnect()`](src/venues/nasdaq/itch_soupbintcp.rs#L303)
 returns the session to `Disconnected` and clears both day-specific state
 stores, which is the appropriate boundary for a new login or trading day.
 
@@ -2803,11 +3415,11 @@ traditional millisecond form. A profile must preserve the exact wire value
 while converting it to Orderflow's existing `u64` nanosecond timestamps and
 `i64` integer price/size values.
 
-[`TimestampUnit`] provides checked conversions for whole seconds,
-milliseconds, microseconds, and nanoseconds. `to_nanoseconds` multiplies with
-overflow checking. `from_nanoseconds` requires exact divisibility and returns
-`TimestampConversionError::PrecisionLoss` instead of silently truncating a
-subunit timestamp. `combine_timestamp_parts` handles feeds that split a
+[`TimestampUnit`](src/contracts/normalization.rs#L16) provides checked conversions for whole seconds,
+milliseconds, microseconds, and nanoseconds. [`TimestampUnit::to_nanoseconds`](src/contracts/normalization.rs#L39) multiplies with
+overflow checking. [`TimestampUnit::from_nanoseconds`](src/contracts/normalization.rs#L48) requires exact divisibility and returns
+[`TimestampConversionError::PrecisionLoss`](src/contracts/normalization.rs#L64) instead of silently truncating a
+subunit timestamp. [`combine_timestamp_parts`](src/contracts/normalization.rs#L96) handles feeds that split a
 timestamp into whole seconds plus a nanosecond fraction, rejecting a fraction
 greater than one second and rejecting `u64` overflow.
 
@@ -2830,8 +3442,8 @@ assert_eq!(itch_timestamp, 34_200_125_000_000);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-[`FixedPointScale`] expresses a decimal precision from zero through 18 places.
-[`parse_fixed_point`] accepts an ASCII decimal byte slice and returns the
+[`FixedPointScale`](src/contracts/normalization.rs#L116) expresses a decimal precision from zero through 18 places.
+[`parse_fixed_point`](src/contracts/normalization.rs#L229) accepts an ASCII decimal byte slice and returns the
 exact scaled integer. It permits an optional sign, a decimal point, and fewer
 fractional digits than the configured precision; missing digits are padded
 with zero. Extra fractional digits are accepted only when they are trailing
@@ -2842,10 +3454,10 @@ values outside `i64`. It never rounds and never allocates. This is appropriate f
 quantities where a rounded value can move an order across a tick or quantity
 boundary.
 
-[`format_fixed_point`] performs the inverse operation into caller-owned
+[`format_fixed_point`](src/contracts/normalization.rs#L324) performs the inverse operation into caller-owned
 storage. It writes exactly the configured number of fractional digits and
 returns the byte length without writing a terminator. A short output buffer
-returns `FixedPointError::BufferTooSmall` with the exact required length.
+returns [`FixedPointError::BufferTooSmall`](src/contracts/normalization.rs#L183) with the exact required length.
 
 ```rust
 use of_adapters::{format_fixed_point, parse_fixed_point, FixedPointScale};
@@ -2872,14 +3484,14 @@ for the wire-format distinctions that profiles must preserve.
 
 Market-data feeds do not all sequence the same thing. A sequence may belong to
 a UDP packet, a decoded application message, a channel, a partition, or one
-instrument. [`SequenceDomain`] records that distinction so a profile does not
+instrument. [`SequenceDomain`](src/recovery/sequence.rs#L9) records that distinction so a profile does not
 pretend that every provider has one global counter.
 
-[`SequenceTracker`] accepts only the first value and the next contiguous value.
+[`SequenceTracker`](src/recovery/sequence.rs#L78) accepts only the first value and the next contiguous value.
 It does not advance on a gap, duplicate, or older out-of-order value. This is
 important for order-book correctness: a caller can stop applying incrementals,
 recover the missing range, and retry the boundary value after the recovery
-barrier. `SequenceObservation::Gap` and `Exhausted` require recovery; a
+barrier. [`SequenceObservation::Gap`](src/recovery/sequence.rs#L42) and [`Exhausted`](src/recovery/sequence.rs#L56) require recovery; a
 duplicate can normally be dropped; an older out-of-order value must be handled
 according to the venue's duplicate/reordering policy.
 
@@ -2905,7 +3517,7 @@ assert!(matches!(
 assert_eq!(tracker.last(), Some(101));
 ```
 
-These types are deliberately independent of `MarketDataAdapter`, sockets,
+These types are deliberately independent of [`MarketDataAdapter`](src/contracts/adapter_contract.rs#L49), sockets,
 Tokio, JSON, and persistence. They can be used by a synchronous poll adapter,
 an externally managed async transport, a replay tool, or a future ITCH/SBE
 profile. They do not make a gap safe by themselves; the profile still owns the
@@ -2920,7 +3532,7 @@ snapshot boundary. A missing packet, a reconnect without a fresh book, or an
 incremental received before the snapshot can otherwise produce a book that
 looks valid while representing a state the venue never published.
 
-[`RecoveryController`] provides the control-plane state machine for this
+[`RecoveryController`](src/recovery/recovery.rs#L157) provides the control-plane state machine for this
 barrier. It is intentionally separate from transport and payload storage. The
 controller records the sequence domain, the last accepted sequence, the
 number of incrementals awaiting replay, and a configured maximum. The adapter
@@ -2933,15 +3545,15 @@ The states have operational meaning:
 
 | State | Meaning | Accepted work |
 | --- | --- | --- |
-| `AwaitingSnapshot` | No trusted book boundary is installed. | Buffer incrementals or install a verified snapshot. |
+| [`AwaitingSnapshot`](src/recovery/recovery.rs#L17) | No trusted book boundary is installed. | Buffer incrementals or install a verified snapshot. |
 | `Live` | The last accepted sequence is a contiguous book boundary. | Apply contiguous updates; classify duplicates, older values, and gaps. |
 | `GapDetected` | An update skipped the next expected sequence. | Request a snapshot and retain bounded input. |
-| `Replaying` | A snapshot is installed and retained incrementals are being reapplied. | Apply only contiguous replay input, then complete replay. |
+| [`Replaying`](src/recovery/recovery.rs#L23) | A snapshot is installed and retained incrementals are being reapplied. | Apply only contiguous replay input, then complete replay. |
 | `Failed` | The configured buffer was exceeded or the sequence domain exhausted. | Reset explicitly before accepting new input. |
 
-The normal flow is `AwaitingSnapshot -> Replaying -> Live`. A live gap moves
+The normal flow is [`AwaitingSnapshot -> Replaying -> Live`](src/recovery/recovery.rs#L17). A live gap moves
 to `GapDetected`; the adapter requests a snapshot, transitions to
-`AwaitingSnapshot`, installs the verified snapshot, replays retained
+[`AwaitingSnapshot`](src/recovery/recovery.rs#L17), installs the verified snapshot, replays retained
 incrementals, and calls `complete_replay` only when the retained count reaches
 zero. A full buffer fails closed. It does not silently discard the oldest
 update, because doing that would make the resulting book unknowable.
@@ -2980,7 +3592,7 @@ assert_eq!(recovery.state(), RecoveryState::Live);
 
 `observe_incremental` never stores the payload and never advances past a gap,
 duplicate, older value, or exhausted sequence. `Buffered` and `Gap` decisions
-tell the caller which sequence must be retained. While `Replaying`, a
+tell the caller which sequence must be retained. While [`Replaying`](src/recovery/recovery.rs#L23), a
 contiguous observation decrements the controller's pending count; therefore
 the caller must feed retained messages in sequence and must not call
 `complete_replay` while any retained message remains. `Duplicate` and
@@ -2992,16 +3604,16 @@ escalate them according to its own contract.
 already an authoritative boundary and does not provide a separate snapshot.
 It must not be used to bypass a detected gap. `reset` returns a failed or
 completed controller to the initial snapshot barrier. All transitions return a
-typed [`RecoveryError`] when the caller attempts an operation that is unsafe
+typed [`RecoveryError`](src/recovery/recovery.rs#L52) when the caller attempts an operation that is unsafe
 for the current state, making accidental readiness promotion visible in tests
 and operational logs.
 
 ### Atomic ITCH order-book recovery composition
 
-[`ItchOrderBookRecovery`] is the convenience composition layer for a host that
+[`ItchOrderBookRecovery`](src/venues/nasdaq/itch_recovery.rs#L153) is the convenience composition layer for a host that
 needs one Nasdaq displayed-order book and one sequence-recovery boundary to
-move together. It owns the existing [`RecoveryController`] and
-[`ItchOrderBook`], but it does not replace either contract. The controller
+move together. It owns the existing [`RecoveryController`](src/recovery/recovery.rs#L157) and
+[`ItchOrderBook`](src/venues/nasdaq/itch_order_book.rs#L564), but it does not replace either contract. The controller
 still owns readiness and sequence classification; the order table still owns
 validation and order-lifecycle state. The coordinator only defines when those
 two pieces are allowed to commit together.
@@ -3017,11 +3629,11 @@ attempts the order-book transition, and stores the candidate only after the
 transition succeeds. A book error leaves the cursor and book unchanged.
 
 Valid ITCH messages that do not change displayed-order state, such as `P`, `Q`,
-`B`, directory, and administrative messages, are still part of the feed's
+[`B`](src/venues/cme/cme_channel.rs#L42), directory, and administrative messages, are still part of the feed's
 sequence domain. They return `Applied { transition: None }`, so the sequence
 advances without incorrectly mutating the displayed-order table. Book-changing
 messages return `Applied { transition: Some(...) }` with the copied
-before/after evidence from [`ItchOrderBook::apply_message_detailed`]. Duplicate,
+before/after evidence from [`ItchOrderBook::apply_message_detailed`](src/venues/nasdaq/itch_order_book.rs#L692). Duplicate,
 out-of-order, gap, and buffered results are returned without applying the
 message, and the caller remains responsible for retaining payloads associated
 with `Buffered` and `Gap` decisions.
@@ -3044,7 +3656,7 @@ duplicate entries after an earlier replay update was applied. Each successful
 discard reduces the pending count by one without changing the book, sequence,
 or readiness state. Entries newer than the boundary must still be decoded and
 applied through `observe_message`; an attempted discard returns
-`UncoveredReplaySequence` and leaves all state unchanged. `complete_replay`
+[`UncoveredReplaySequence`](src/venues/nasdaq/itch_recovery.rs#L32) and leaves all state unchanged. `complete_replay`
 still gates readiness until every retained entry is applied or discarded.
 
 The host must release exactly one not-yet-accounted retained entry after each
@@ -3056,19 +3668,19 @@ snapshot service, or live-feed certification.
 
 ### Owned bounded ITCH recovery payloads
 
-[`ItchBufferedOrderBookRecovery`] pairs one coordinator with preallocated
+[`ItchBufferedOrderBookRecovery`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L164) pairs one coordinator with preallocated
 message descriptors and a packed payload byte buffer. It copies raw ITCH
 messages and sequence numbers only when admission requires `Buffered` or `Gap`.
 Count and payload-byte budgets are independent; byte limits exclude descriptor
 and order-table memory. Live accepted, duplicate, and older messages do not
 consume recovery storage. Receive buffers may be reused after admission.
 
-Install a sealed `ItchGlimpseOrderSnapshot`, then call `replay_next` until it
+Install a sealed [`ItchGlimpseOrderSnapshot`](src/venues/nasdaq/itch_glimpse_snapshot.rs#L96), then call [`ItchBufferedOrderBookRecovery::replay_next`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L306) until it
 returns `None`. Covered entries are discarded; newer entries must be exactly
 contiguous before reaching the book. A successful application or discard
 releases exactly one entry and decrements its pending count. Decode, book,
 snapshot, and replay-gap errors leave the queue and accepted state unchanged.
-Failed fronts remain available through `front()` for diagnosis. Input admission
+Failed fronts remain available through [`front()`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L213) for diagnosis. Input admission
 is paused during replay; drain before reading additional transport data.
 
 Count or byte overflow preserves existing payloads, book, sequence, and pending
@@ -3087,17 +3699,17 @@ independent capacity failures, replay retry, and reset/reuse scenarios.
 
 ### Recovery deadlines
 
-`RecoveryDeadline` is an immutable monotonic start plus a positive duration
+[`RecoveryDeadline`](src/recovery/recovery_deadline.rs#L68) is an immutable monotonic start plus a positive duration
 budget. Hosts supply `Instant` samples explicitly; checks do not sleep,
 allocate, or extend the budget on traffic, snapshots, or replay progress.
 Expiry includes the exact duration boundary. A sample before the start is a
 typed clock error, and even `Duration::MAX` needs no absolute end-time addition.
 
-For owned ITCH recovery, call `check_recovery_deadline(&deadline, now)` during
-`AwaitingSnapshot`, `GapDetected`, and `Replaying`. Expiry preserves the book,
+For owned ITCH recovery, call [`check_recovery_deadline(&deadline, now)`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L362) during
+[`AwaitingSnapshot`](src/recovery/recovery.rs#L17), `GapDetected`, and [`Replaying`](src/recovery/recovery.rs#L23). Expiry preserves the book,
 sequence, payload queue, and pending count but closes readiness as `Failed`.
 Invalid clock samples leave all state unchanged. Checks in `Live` do nothing;
-checks in `Failed` return `RecoveryAlreadyFailed` and cannot restart recovery.
+checks in `Failed` return [`RecoveryAlreadyFailed`](src/venues/nasdaq/itch_buffered_recovery/mod.rs#L56) and cannot restart recovery.
 Reset after failure and use a fresh deadline for the new attempt. A later gap
 after successful recovery also needs its own new deadline.
 
@@ -3178,7 +3790,7 @@ fn recover_one_book() -> Result<(), Box<dyn std::error::Error>> {
 The live message path performs no allocation in the coordinator. The copied
 controller is a small value, the order table is preallocated, and the returned
 transition contains fixed-width copied fields. Snapshot assembly may allocate
-in its explicitly bounded [`ItchOrderBookSnapshot`] builder, but the caller
+in its explicitly bounded [`ItchOrderBookSnapshot`](src/venues/nasdaq/itch_order_book.rs#L398) builder, but the caller
 can account for that control-plane memory separately from live processing.
 This design is suitable for synchronous polling, an externally managed async
 transport, deterministic replay, or a custom venue adapter without forcing a
@@ -3186,7 +3798,7 @@ Tokio dependency into `of_adapters`.
 
 ## Incremental Length-Prefixed Framing
 
-[`LengthPrefixedFramer`] handles a common stream boundary without pretending
+[`LengthPrefixedFramer`](src/protocols/framing.rs#L148) handles a common stream boundary without pretending
 that all binary protocols have the same message layout. It expects a fixed
 1-, 2-, 4-, or 8-byte integer prefix whose value is the payload length. The
 byte order is explicit and the maximum payload length is required at
@@ -3196,9 +3808,9 @@ or translate it into a bounded payload before invoking this framer.
 
 The framer borrows a caller-owned scratch slice. `push` copies an input chunk
 into available capacity and either accepts the complete chunk or returns
-`FramingError::BufferFull` without changing the buffer. `next_frame` returns
+[`FramingError::BufferFull`](src/protocols/framing.rs#L45) without changing the buffer. [`LengthPrefixedFramer::next_frame`](src/protocols/framing.rs#L320) returns
 `None` when the prefix or payload is incomplete, and returns a
-[`LengthPrefixedFrame`] when a complete payload is present. The payload remains
+[`LengthPrefixedFrame`](src/protocols/framing.rs#L120) when a complete payload is present. The payload remains
 borrowed from scratch storage, so the caller must finish decoding it before
 calling `push`, `reset`, or another mutating method. The framer does not
 allocate per frame and never silently truncates input.
@@ -3226,14 +3838,14 @@ The error contract is intentionally fail-closed:
 
 | Error | Meaning | Recommended action |
 | --- | --- | --- |
-| `InvalidPrefixWidth` | The protocol configuration is unsupported | Reject configuration before connecting |
+| [`InvalidPrefixWidth`](src/protocols/framing.rs#L17) | The protocol configuration is unsupported | Reject configuration before connecting |
 | `ZeroCapacity` | No scratch storage was supplied | Allocate a bounded buffer or fail startup |
-| `MaxFrameTooLarge` | The configured limit cannot fit in scratch storage | Increase bounded capacity or reduce the profile limit |
+| [`MaxFrameTooLarge`](src/protocols/framing.rs#L24) | The configured limit cannot fit in scratch storage | Increase bounded capacity or reduce the profile limit |
 | `LengthOverflow` | The wire length cannot fit in `usize` | Reject the frame and mark the source malformed |
-| `FrameTooLarge` | The complete prefix exceeds the profile limit | Reject the frame and recover according to the venue policy |
+| [`FrameTooLarge`](src/protocols/framing.rs#L38) | The complete prefix exceeds the profile limit | Reject the frame and recover according to the venue policy |
 | `BufferFull` | A caller chunk would exceed bounded storage | Process a frame, use smaller reads, or reset the session |
 
-`LengthPrefixedFrame` exposes only `payload()`, `len()`, and `is_empty()`.
+[`LengthPrefixedFrame`](src/protocols/framing.rs#L120) exposes only `payload()`, `len()`, and `is_empty()`.
 It does not retain a copy of the prefix, infer a message type, or parse fields.
 That keeps framing reusable for SoupBinTCP-like envelopes, provider sessions,
 and future binary profiles while leaving codec and session policy explicit.
@@ -3250,10 +3862,10 @@ session-end, and implicit sequence semantics to a host transport.
 Enable it explicitly in the consumer's `Cargo.toml`:
 
 ```toml
-of_adapters = { version = "0.5", features = ["soupbintcp"] }
+of_adapters = { version = "0.6", features = ["soupbintcp"] }
 ```
 
-The `nasdaq_itch` feature enables both `soupbintcp` and `moldupd64` as
+The [`nasdaq_itch`](Cargo.toml#L27) feature enables both `soupbintcp` and `moldupd64` as
 dependencies, but the modules remain independently usable. A host that
 already owns another higher-level codec can select only `soupbintcp`.
 
@@ -3283,52 +3895,52 @@ to choose a maximum before connecting. The bound prevents a peer from turning
 one encoded length into an unbounded allocation and makes the required TCP
 scratch memory part of deployment configuration.
 
-### `SoupBinTcpPacketType`
+### [`SoupBinTcpPacketType`](src/protocols/soupbintcp.rs#L37)
 
-`SoupBinTcpPacketType` maps the standard one-byte packet identifiers. The
-`Unknown(u8)` variant preserves an extension or future packet type instead of
-silently dropping it. The `is_server_packet` and `is_client_packet` methods
+[`SoupBinTcpPacketType`](src/protocols/soupbintcp.rs#L37) maps the standard one-byte packet identifiers. The
+[`Unknown(u8)`](src/protocols/soupbintcp.rs#L59) variant preserves an extension or future packet type instead of
+silently dropping it. The [`SoupBinTcpPacketType::is_server_packet`](src/protocols/soupbintcp.rs#L98) and [`SoupBinTcpPacketType::is_client_packet`](src/protocols/soupbintcp.rs#L111) methods
 describe the normal direction only; generic encoding remains available for
 test harnesses and protocol gateways that need to construct either direction.
 
 | Variant | Wire byte | Meaning |
 | --- | --- | --- |
 | `Debug` | `+` | Human-readable diagnostic text; application code may ignore it |
-| `LoginAccepted` | `A` | Server accepted credentials and selected a session |
+| `LoginAccepted` | [`A`](src/venues/cme/cme_channel.rs#L40) | Server accepted credentials and selected a session |
 | `LoginRejected` | `J` | Server rejected credentials or requested session |
 | `SequencedData` | `S` | One higher-level message in the server stream |
 | `ServerHeartbeat` | `H` | Server liveness packet with no payload |
 | `EndOfSession` | `Z` | Current server session is complete |
-| `LoginRequest` | `L` | Client credentials and sequence request |
-| `UnsequencedData` | `U` | Client higher-level message without delivery guarantee |
-| `ClientHeartbeat` | `R` | Client liveness packet with no payload |
-| `LogoutRequest` | `O` | Client request to close the connection |
+| [`LoginRequest`](src/protocols/soupbintcp.rs#L51) | `L` | Client credentials and sequence request |
+| [`UnsequencedData`](src/protocols/soupbintcp.rs#L53) | `U` | Client higher-level message without delivery guarantee |
+| [`ClientHeartbeat`](src/protocols/soupbintcp.rs#L55) | `R` | Client liveness packet with no payload |
+| [`LogoutRequest`](src/protocols/soupbintcp.rs#L57) | `O` | Client request to close the connection |
 | `Unknown(byte)` | any other byte | Extension retained for explicit policy handling |
 
-### `SoupBinTcpFramer<'a>` and `SoupBinTcpPacket<'a>`
+### [`SoupBinTcpFramer<'a>`](src/protocols/soupbintcp.rs#L375) and [`SoupBinTcpPacket<'a>`](src/protocols/soupbintcp.rs#L295)
 
-`SoupBinTcpFramer` wraps the shared big-endian length-prefix machinery with
-SoupBinTCP's type-byte rule. It borrows caller-owned scratch storage. `push`
-copies one complete bounded read chunk into that storage; `next_packet` returns
-`None` for an incomplete prefix or payload and a `SoupBinTcpPacket` for one
+[`SoupBinTcpFramer`](src/protocols/soupbintcp.rs#L375) wraps the shared big-endian length-prefix machinery with
+SoupBinTCP's type-byte rule. It borrows caller-owned scratch storage. [`push`](src/protocols/soupbintcp.rs#L437)
+copies one complete bounded read chunk into that storage; [`SoupBinTcpFramer::next_packet`](src/protocols/soupbintcp.rs#L442) returns
+`None` for an incomplete prefix or payload and a [`SoupBinTcpPacket`](src/protocols/soupbintcp.rs#L295) for one
 complete logical packet. No per-packet heap allocation occurs. A caller must
 finish using the packet before calling another mutating framer method because
 the payload is borrowed from scratch storage.
 
 | Method | Meaning |
 | --- | --- |
-| `SoupBinTcpFramer::new(storage, max_payload_len)` | Validates bounded scratch and wire limits |
+| [`SoupBinTcpFramer::new(storage, max_payload_len)`](src/protocols/soupbintcp.rs#L386) | Validates bounded scratch and wire limits |
 | `max_payload_len()` | Returns the configured higher-level payload bound |
 | `buffered_len()` | Returns bytes retained across TCP reads |
-| `push(input)` | Accepts an entire bounded read chunk or returns a typed error |
-| `next_packet()` | Returns one borrowed logical packet or `None` when incomplete |
-| `reset()` | Discards buffered bytes without changing the bound |
-| `SoupBinTcpPacket::packet_type()` | Returns the decoded packet type |
-| `SoupBinTcpPacket::payload()` | Returns opaque higher-level bytes |
-| `SoupBinTcpPacket::payload_len()` | Returns the payload byte count |
+| [`push(input)`](src/protocols/soupbintcp.rs#L437) | Accepts an entire bounded read chunk or returns a typed error |
+| [`next_packet()`](src/protocols/soupbintcp.rs#L442) | Returns one borrowed logical packet or `None` when incomplete |
+| [`reset()`](src/protocols/soupbintcp.rs#L457) | Discards buffered bytes without changing the bound |
+| [`SoupBinTcpPacket::packet_type()`](src/protocols/soupbintcp.rs#L295) | Returns the decoded packet type |
+| [`SoupBinTcpPacket::payload()`](src/protocols/soupbintcp.rs#L295) | Returns opaque higher-level bytes |
+| [`SoupBinTcpPacket::payload_len()`](src/protocols/soupbintcp.rs#L295) | Returns the payload byte count |
 
-Malformed empty bodies return `SoupBinTcpDecodeError::EmptyPacket`. Oversized
-wire lengths return the shared `FramingError::FrameTooLarge` through the
+Malformed empty bodies return [`SoupBinTcpDecodeError::EmptyPacket`](src/protocols/soupbintcp.rs#L148). Oversized
+wire lengths return the shared [`FramingError::FrameTooLarge`](src/protocols/framing.rs#L38) through the
 SoupBinTCP error wrapper. Unknown packet types remain decodable so a host can
 choose whether to reject, preserve, or ignore them after collecting bounded
 evidence.
@@ -3351,18 +3963,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ### Login request and server responses
 
-`SoupBinTcpLoginRequest` validates caller-owned username, password, and
+[`SoupBinTcpLoginRequest`](src/protocols/soupbintcp.rs#L496) validates caller-owned username, password, and
 requested-session bytes as ASCII and rejects fields that exceed their fixed
-widths. `encode_into` writes the exact 49-byte packet required by the
+widths. [`encode_into`](src/protocols/soupbintcp.rs#L551) writes the exact 49-byte packet required by the
 specification: six username bytes, ten password bytes, ten requested-session
 bytes, and a twenty-byte left-padded ASCII sequence. It pads short fields with
 spaces and never stores or logs the password. A host should keep the original
 credential buffers under its own secret-management policy.
 
-`SoupBinTcpPacket::login_accepted` validates the ten-byte session field and
-the twenty-byte decimal next-sequence field. `login_rejected` maps the
-standard `A` unauthorized and `S` session-unavailable codes while preserving
-unknown venue codes through `SoupBinTcpRejectReason::Unknown`. Typed parsing
+[`SoupBinTcpPacket::login_accepted`](src/protocols/soupbintcp.rs#L317) validates the ten-byte session field and
+the twenty-byte decimal next-sequence field. [`SoupBinTcpPacket::login_rejected`](src/protocols/soupbintcp.rs#L337) maps the
+standard [`A`](src/venues/cme/cme_channel.rs#L40) unauthorized and `S` session-unavailable codes while preserving
+unknown venue codes through [`SoupBinTcpRejectReason::Unknown`](src/protocols/soupbintcp.rs#L602). Typed parsing
 does not trim or reinterpret session bytes; the fixed-width value remains
 available for capture and diagnostics exactly as received.
 
@@ -3380,11 +3992,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-### `SoupBinTcpSession`
+### [`SoupBinTcpSession`](src/protocols/soupbintcp.rs#L741)
 
-`SoupBinTcpSession` is a synchronous control-plane state machine. It does not
-open a socket or decide when to reconnect. The host calls `begin_login` after
-writing a login request, then supplies server packets to `on_server_packet`.
+[`SoupBinTcpSession`](src/protocols/soupbintcp.rs#L741) is a synchronous control-plane state machine. It does not
+open a socket or decide when to reconnect. The host calls [`begin_login`](src/protocols/soupbintcp.rs#L779) after
+writing a login request, then supplies server packets to [`on_server_packet`](src/protocols/soupbintcp.rs#L802).
 The state machine accepts login response packets only while awaiting login,
 accepts sequenced data and server heartbeats only while active, and transitions
 to `Ended` when the server sends its end marker. Debug packets are surfaced in
@@ -3402,19 +4014,19 @@ source remain outside this module.
 | Phase | Accepted server packets | Result |
 | --- | --- | --- |
 | `Disconnected` | Debug only | Diagnostic event; login response is rejected |
-| `AwaitingLogin` | Login accepted/rejected, debug | Enters `Active` or `Rejected` |
+| [`AwaitingLogin`](src/protocols/soupbintcp.rs#L635) | Login accepted/rejected, debug | Enters `Active` or [`Rejected`](src/protocols/soupbintcp.rs#L639) |
 | `Active` | Sequenced data, server heartbeat, end marker, debug | Emits data/liveness or enters `Ended` |
-| `Rejected` | Debug only | Caller may begin a new login |
+| [`Rejected`](src/protocols/soupbintcp.rs#L639) | Debug only | Caller may begin a new login |
 | `Ended` | Debug only | Caller may begin a new login for the next session |
 
-`SoupBinTcpSessionError` distinguishes invalid phase transitions, unexpected
+[`SoupBinTcpSessionError`](src/protocols/soupbintcp.rs#L680) distinguishes invalid phase transitions, unexpected
 packet direction, malformed typed payloads, invalid sequence starts, and
 sequence exhaustion. This prevents a transport reconnect or a server marker
 from being mistaken for a valid order-book boundary.
 
 The session does not implement GLIMPSE, retransmission, or order-book replay.
 Those are feed-specific recovery operations and must be composed with
-`RecoveryController` and the selected ITCH/MoldUDP64 profile. It also does
+[`RecoveryController`](src/recovery/recovery.rs#L157) and the selected ITCH/MoldUDP64 profile. It also does
 not expose credentials through a binding or accept a certificate: TLS and
 secret ownership remain responsibilities of the host transport.
 
@@ -3428,7 +4040,7 @@ with optional unicast re-request servers. It is not a reliable socket
 abstraction: packets can be duplicated, lost, reordered, or received from a
 different session. The module exposes those facts explicitly to the caller.
 
-Enable it explicitly with `of_adapters = { version = "0.5", features =
+Enable it explicitly with `of_adapters = { version = "0.6", features =
 ["moldupd64"] }`. The `nasdaq_itch` feature enables it transitively. A host
 that already has a different higher-level binary codec can select only
 `moldupd64` and keep the same packet and recovery boundaries.
@@ -3467,13 +4079,13 @@ messages. The decoder validates every declared block and rejects truncation,
 trailing bytes, oversized messages, malformed sessions, and sequence-range
 overflow before returning a packet view.
 
-### `MoldUdp64Packet<'a>` and message iteration
+### [`MoldUdp64Packet<'a>`](src/protocols/moldupd64.rs#L271) and message iteration
 
-`MoldUdp64Packet::decode(datagram, max_message_len)` borrows one complete UDP
+[`MoldUdp64Packet::decode`](src/protocols/moldupd64.rs#L284)(`datagram`, `max_message_len`) borrows one complete UDP
 datagram and applies a caller-selected per-message bound. It does not copy the
 session or message bytes. The returned packet exposes its category, first
-sequence, count, last sequence, and next sequence. `messages()` yields
-`MoldUdp64Message` views in wire order, assigning each message its implicit
+sequence, count, last sequence, and next sequence. [`messages()`](src/protocols/moldupd64.rs#L408) yields
+[`MoldUdp64Message`](src/protocols/moldupd64.rs#L203) views in wire order, assigning each message its implicit
 sequence.
 
 | Item | Meaning |
@@ -3483,7 +4095,7 @@ sequence.
 | `message_count()` | Data count, heartbeat zero, or end marker `0xFFFF` |
 | `kind()` | `Data`, `Heartbeat`, or `EndOfSession` |
 | `last_sequence()` | Final data sequence, or `None` for control packets |
-| `next_sequence()` | First sequence required after data, or advertised control sequence |
+| [`next_sequence()`](src/protocols/moldupd64.rs#L397) | First sequence required after data, or advertised control sequence |
 | `messages()` | Allocation-free exact-size iterator over data blocks |
 
 The packet is fully validated before `messages()` can be called. The iterator
@@ -3491,19 +4103,19 @@ therefore does not return a per-message error and does not need to re-check
 network bounds on the hot path. It still borrows the original datagram, so a
 receiver must process every message before reusing its UDP buffer.
 
-### `MoldUdp64Receiver`
+### [`MoldUdp64Receiver`](src/protocols/moldupd64.rs#L560)
 
-`MoldUdp64Receiver` is the sequence and session admission boundary. It can
+[`MoldUdp64Receiver`](src/protocols/moldupd64.rs#L560) is the sequence and session admission boundary. It can
 learn the session from the first packet with `new`, or pin an expected
-ten-byte ASCII session using `for_session`. `observe_packet` classifies a
+ten-byte ASCII session using [`for_session`](src/protocols/moldupd64.rs#L585). [`observe_packet`](src/protocols/moldupd64.rs#L626) classifies a
 validated packet but does not apply its higher-level messages. The caller
 must only mutate a book after receiving a contiguous observation and should
 iterate the corresponding packet afterward.
 
 | Observation | Meaning | Receiver mutation |
 | --- | --- | --- |
-| `FirstData` | First data packet establishes the stream boundary | Stores next sequence after the packet and enters `Live` |
-| `NextData` | Packet starts exactly at the expected sequence | Advances by its full message count |
+| [`FirstData`](src/protocols/moldupd64.rs#L440) | First data packet establishes the stream boundary | Stores next sequence after the packet and enters `Live` |
+| [`NextData`](src/protocols/moldupd64.rs#L447) | Packet starts exactly at the expected sequence | Advances by its full message count |
 | `Heartbeat` | Control packet advertises the current expected sequence | Does not advance the sequence |
 | `EndOfSession` | End marker is exactly at the expected boundary | Enters `Ended` without advancing |
 | `Gap` | Packet starts after the expected sequence | Enters `GapDetected` and preserves the boundary |
@@ -3517,22 +4129,22 @@ book-readiness policy separately. A gap never advances state, so a re-request
 response can be decoded and passed to `observe_packet` again after the missing
 range has been received.
 
-`MoldUdp64ReceiverError::SessionMismatch` prevents a stale packet from a
-previous trading session from entering the current book. `AfterEndOfSession`
+[`MoldUdp64ReceiverError::SessionMismatch`](src/protocols/moldupd64.rs#L511) prevents a stale packet from a
+previous trading session from entering the current book. [`AfterEndOfSession`](src/protocols/moldupd64.rs#L530)
 prevents a late packet from mutating a stream already declared complete. The
 receiver does not send a request or decide how many messages to ask for; that
 belongs to the re-request encoder and host recovery policy.
 
 ### Re-request and encoding helpers
 
-`MoldUdp64Request` represents a non-empty retransmission request. Its encoded
+[`MoldUdp64Request`](src/protocols/moldupd64.rs#L719) represents a non-empty retransmission request. Its encoded
 20-byte layout reuses the session, first sequence, and message-count header.
 It rejects a zero request and the reserved end-of-session count. The caller
 decides how to split a large missing range because the re-request server may
 return only the messages that fit in one response packet.
 
-`encode_moldupd64_packet` builds a downstream data packet from borrowed
-message slices, while `encode_moldupd64_control` builds a heartbeat or end
+[`encode_moldupd64_packet`](src/protocols/moldupd64.rs#L767) builds a downstream data packet from borrowed
+message slices, while [`encode_moldupd64_control`](src/protocols/moldupd64.rs#L821) builds a heartbeat or end
 marker. These helpers are useful for deterministic simulators, replay
 transcripts, conformance fixtures, and re-request test servers. They do not
 imply that the library owns a multicast transmitter.
@@ -3545,7 +4157,7 @@ that those layers can test independently.
 
 ## Composed Nasdaq ITCH over MoldUDP64 Profile
 
-`NasdaqItchMoldUdp64Profile` composes the MoldUDP64 1.00 transport boundary
+[`NasdaqItchMoldUdp64Profile`](src/venues/nasdaq/itch_moldupd64.rs#L186) composes the MoldUDP64 1.00 transport boundary
 with the pinned TotalView-ITCH 5.0 decoder, stock-locate directory, and bounded
 displayed-order table. It is intended for feeds where a UDP or multicast
 datagram contains one or more ITCH messages. The profile validates the entire
@@ -3571,17 +4183,17 @@ The profile owns state, not the network:
 | Datagram storage | The host chooses packet-buffer pooling, NUMA placement, and capacity. |
 | Re-request socket and scheduler | The venue may provide UDP or TCP request servers and application-specific retry limits. |
 | Credentials and certificates | MoldUDP64 itself does not define authentication or TLS. |
-| Symbol-to-`SymbolId` registry | ITCH stock names are fixed-width venue identifiers, not universal Orderflow identities. |
+| Symbol-to-[`SymbolId`](../of_core/src/domain/domain.rs#L15) registry | ITCH stock names are fixed-width venue identifiers, not universal Orderflow identities. |
 | Snapshot and readiness barrier | Receiving a contiguous stream does not prove that the book began from an authoritative snapshot. |
 
-### `ItchMoldUdp64ProfileError`
+### [`ItchMoldUdp64ProfileError`](src/venues/nasdaq/itch_moldupd64.rs#L28)
 
 The error retains the layer that failed:
 
 | Variant | Meaning | Required host behavior |
 | --- | --- | --- |
 | `Datagram` | The 20-byte header, block lengths, message bound, or sequence range is malformed | Discard the datagram and record a bounded protocol error. |
-| `Receiver` | Session mismatch, packet after end, or MoldUDP64 receiver failure | Stop applying the stream and follow session/reconnect policy. |
+| [`Receiver`](src/venues/nasdaq/itch_moldupd64.rs#L32) | Session mismatch, packet after end, or MoldUDP64 receiver failure | Stop applying the stream and follow session/reconnect policy. |
 | `ItchDecode` | One variable-length block is not a complete known ITCH 5.0 message | Do not commit the candidate receiver sequence or apply any message from that datagram. |
 | `Directory` | A valid ITCH `R` message violates directory rules | Stop normalized emission and recover the profile as an untrusted state. |
 | `OrderBook` | A valid order lifecycle message cannot be applied or capacity is exhausted | Stop normalized emission and rebuild or discard the profile. |
@@ -3591,7 +4203,7 @@ The error retains the layer that failed:
 Errors are `Copy` and contain no owned diagnostic text. A low-latency host can
 count each variant and attach feed/channel context outside the packet path.
 
-### `ItchMoldUdp64MessageEvent<'a>`
+### [`ItchMoldUdp64MessageEvent<'a>`](src/venues/nasdaq/itch_moldupd64.rs#L105)
 
 The message callback receives this borrowed event once for each accepted data
 message, in the same order as the MoldUDP64 blocks:
@@ -3599,16 +4211,16 @@ message, in the same order as the MoldUDP64 blocks:
 | Field | Meaning |
 | --- | --- |
 | `sequence` | The first packet sequence plus the block's zero-based position. |
-| `message` | Borrowed typed ITCH view. It remains valid only while the datagram buffer is retained. |
-| `directory_updated` | True only when an `R` Stock Directory update was applied. |
-| `order_update` | Accepted `A`, `F`, `E`, `C`, `X`, `D`, or `U` transition; `None` for valid non-book messages. |
+| [`message`](src/venues/nasdaq/itch_bridge/normalizer/mod.rs#L232) | Borrowed typed ITCH view. It remains valid only while the datagram buffer is retained. |
+| [`directory_updated`](src/venues/nasdaq/itch_moldupd64.rs#L111) | True only when an `R` Stock Directory update was applied. |
+| [`order_update`](src/venues/nasdaq/itch_moldupd64.rs#L113) | Accepted [`A`](src/venues/cme/cme_channel.rs#L40), `F`, `E`, `C`, `X`, `D`, or `U` transition; `None` for valid non-book messages. |
 
-`P` non-cross trades, `Q` cross trades, `B` broken trades, and administrative
-messages still arrive through `message` but do not mutate `order_book`. A host
+`P` non-cross trades, `Q` cross trades, [`B`](src/venues/cme/cme_channel.rs#L42) broken trades, and administrative
+messages still arrive through [`message`](src/venues/nasdaq/itch_bridge/normalizer/mod.rs#L232) but do not mutate `order_book`. A host
 can therefore append them to an execution-history ledger without incorrectly
 restoring or removing displayed orders.
 
-### `ItchMoldUdp64Event`
+### [`ItchMoldUdp64Event`](src/venues/nasdaq/itch_moldupd64.rs#L119)
 
 The packet-level result distinguishes stream continuity from application
 content:
@@ -3622,29 +4234,29 @@ content:
 | `Duplicate` | The complete packet is older than the required boundary; ignore it. |
 | `OutOfOrder` | The packet overlaps or otherwise precedes the required boundary; do not apply it. |
 
-`observation()` returns the original `MoldUdp64SequenceObservation` for code
+`observation()` returns the original [`MoldUdp64SequenceObservation`](src/protocols/moldupd64.rs#L438) for code
 that needs exact expected/received values. `is_data()` identifies a packet
 whose callback ran. `requires_recovery()` is true only for a detected gap; a
 duplicate or overlap is not itself evidence of a missing range.
 
-### `NasdaqItchMoldUdp64Profile`
+### [`NasdaqItchMoldUdp64Profile`](src/venues/nasdaq/itch_moldupd64.rs#L186)
 
-The profile contains a `MoldUdp64Receiver`, the fixed 65,536-entry stock-locate
-directory, and an `ItchOrderBook` allocated with the caller's capacity.
+The profile contains a [`MoldUdp64Receiver`](src/protocols/moldupd64.rs#L560), the fixed 65,536-entry stock-locate
+directory, and an [`ItchOrderBook`](src/venues/nasdaq/itch_order_book.rs#L564) allocated with the caller's capacity.
 
 | Method | Meaning |
 | --- | --- |
-| `new(order_capacity)` | Creates an unpinned profile that learns its session from the first packet. |
-| `for_session(session, order_capacity)` | Creates a profile that rejects packets from any other ten-byte ASCII session. |
+| [`new(order_capacity)`](src/venues/nasdaq/itch_service/contracts.rs#L200) | Creates an unpinned profile that learns its session from the first packet. |
+| [`for_session(session, order_capacity)`](src/venues/nasdaq/itch_service/contracts.rs#L200) | Creates a profile that rejects packets from any other ten-byte ASCII session. |
 | `receiver()` | Returns read-only session, state, and next-sequence information. |
 | `directory()` | Returns the current day/session stock-locate mapping. |
 | `order_book()` | Returns current copied displayed-order state. |
-| `on_datagram(datagram, max_message_len, callback)` | Validates one complete datagram and forwards to `on_packet`. |
-| `on_packet(packet, callback)` | Applies an already-decoded packet without copying its bytes. |
-| `on_datagram_projected(datagram, max_message_len, ts_recv_ns, callback)` | Validates a datagram and emits copied `ItchProjectedEvent` values for contiguous data. |
-| `on_packet_projected(packet, ts_recv_ns, callback)` | Applies an already-decoded packet and emits copied projected events in block order. |
+| [`on_datagram(datagram, max_message_len, callback)`](src/venues/cme/cme_runtime_adapter.rs#L375) | Validates one complete datagram and forwards to [`NasdaqItchMoldUdp64Profile::on_packet`](src/venues/nasdaq/itch_moldupd64.rs#L294). |
+| [`on_packet(packet, callback)`](src/venues/nasdaq/itch_moldupd64.rs#L294) | Applies an already-decoded packet without copying its bytes. |
+| [`on_datagram_projected(datagram, max_message_len, ts_recv_ns, callback)`](src/venues/nasdaq/itch_moldupd64.rs#L272) | Validates a datagram and emits copied [`ItchProjectedEvent`](src/venues/nasdaq/itch_projection.rs#L99) values for contiguous data. |
+| [`on_packet_projected(packet, ts_recv_ns, callback)`](src/venues/nasdaq/itch_moldupd64.rs#L312) | Applies an already-decoded packet and emits copied projected events in block order. |
 | `reset_market_state()` | Clears directory and order state while retaining sequence state. |
-| `reset_session()` | Clears all state and returns to session discovery. |
+| [`reset_session()`](src/venues/nasdaq/itch_moldupd64.rs#L416) | Clears all state and returns to session discovery. |
 
 The callback is generic and statically dispatched. That lets the compiler inline
 simple projection code and avoids an `Arc`, boxed closure, virtual dispatch, or
@@ -3655,12 +4267,12 @@ audit record at that boundary.
 
 ### Direct projected callbacks
 
-The existing `on_datagram` and `on_packet` methods expose borrowed
-`ItchMoldUdp64MessageEvent` values for hosts that want the raw typed ITCH view.
-The additive `on_datagram_projected` and `on_packet_projected` methods are for
+The existing [`on_datagram`](src/venues/cme/cme_runtime_adapter.rs#L375) and [`NasdaqItchMoldUdp64Profile::on_packet`](src/venues/nasdaq/itch_moldupd64.rs#L294) methods expose borrowed
+[`ItchMoldUdp64MessageEvent`](src/venues/nasdaq/itch_moldupd64.rs#L105) values for hosts that want the raw typed ITCH view.
+The additive [`NasdaqItchMoldUdp64Profile::on_datagram_projected`](src/venues/nasdaq/itch_moldupd64.rs#L272) and [`NasdaqItchMoldUdp64Profile::on_packet_projected`](src/venues/nasdaq/itch_moldupd64.rs#L312) methods are for
 hosts that want the next layer already composed. They apply the same candidate
 sequence validation, directory updates, and detailed order transitions, then
-invoke a callback with copied `ItchProjectedEvent` values in exact block order.
+invoke a callback with copied [`ItchProjectedEvent`](src/venues/nasdaq/itch_projection.rs#L99) values in exact block order.
 
 Only a first or contiguous `Data` packet can invoke the projected callback.
 Heartbeats, end markers, gaps, duplicates, and out-of-order packets return
@@ -3668,7 +4280,7 @@ their normal packet-level event and invoke no projected callback. The callback
 therefore has a simple invariant: every event it receives belongs to a packet
 that passed MoldUDP64 continuity validation.
 
-The callback is given `ts_recv_ns` by the host. Use the timestamp captured at
+The callback is given [`BinanceDepthReplayMessage::ts_recv_ns`](src/venues/binance/reconciled/replay.rs#L42) by the host. Use the timestamp captured at
 the receive boundary if measuring feed latency, or a deterministic fixture
 timestamp when replaying. The profile does not call a clock, allocate a
 temporary event vector, or take ownership of the datagram.
@@ -3770,13 +4382,13 @@ protocol-correct, bounded, low-latency foundation those decisions require.
 ## Bounded Datagram Input
 
 UDP and multicast profiles often receive several datagrams in one read cycle.
-[`DatagramBatch`] is the admission boundary for that batch. It borrows the
+[`DatagramBatch`](src/protocols/datagram.rs#L147) is the admission boundary for that batch. It borrows the
 caller-owned slice of datagram payloads, validates a maximum packet count, a
 maximum size for each packet, and a maximum aggregate byte count, then exposes
-the original order through `get` and `iter`. It stores no packet copies and
+the original order through [`get`](src/protocols/datagram.rs#L212) and [`iter`](src/venues/cme/cme_identity.rs#L312). It stores no packet copies and
 performs no heap allocation.
 
-The limits are explicit through [`DatagramBatchLimits`]. Zero limits are
+The limits are explicit through [`DatagramBatchLimits`](src/protocols/datagram.rs#L13). Zero limits are
 rejected because they make a disabled feed indistinguishable from a missing
 configuration. An empty batch is valid when the limits are non-zero; a
 non-blocking receive loop can therefore pass an empty result through the same
@@ -3797,31 +4409,31 @@ assert_eq!(batch.get(1), Some(&second[..]));
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-`DatagramBatchError` distinguishes count overflow, per-packet overflow,
+[`DatagramBatchError`](src/protocols/datagram.rs#L90) distinguishes count overflow, per-packet overflow,
 aggregate-size overflow, and arithmetic overflow while summing lengths. The
 batch does not deduplicate, reorder, sequence-check, decode, or recover
 datagrams. Those are deliberately separate responsibilities: UDP does not
 guarantee ordered delivery or duplicate protection, and each venue protocol
 defines its own packet sequence domain and recovery service. A profile should
-pass each packet to [`SequenceTracker`] before mutating a book and should
-discard or recover according to the resulting [`SequenceObservation`].
+pass each packet to [`SequenceTracker`](src/recovery/sequence.rs#L78) before mutating a book and should
+discard or recover according to the resulting [`SequenceObservation`](src/recovery/sequence.rs#L25).
 
 ## Message-Length and Unknown-Message Policy
 
 Binary feeds evolve. A profile must reject truncated known messages, reject
 known messages that exceed their declared bound, and make a deliberate choice
 when a newer venue version introduces an identifier the current build does not
-recognize. [`MessagePolicy`] provides that decision without allocating or
+recognize. [`MessagePolicy`](src/protocols/message_policy.rs#L209) provides that decision without allocating or
 copying the borrowed payload.
 
-Each [`MessageLengthRule`] binds one numeric identifier to inclusive minimum
-and maximum payload lengths. `MessagePolicy::new` rejects inverted bounds and
-duplicate identifiers before a session starts. `classify` then returns a
-[`MessageDisposition`]: `Known` when the rule matches and the length is valid,
-`UnknownSkipped` when [`UnknownMessagePolicy::Skip`] was selected, or
-`UnknownPreserved` when [`UnknownMessagePolicy::Preserve`] was selected. The
-fail-closed [`UnknownMessagePolicy::Reject`] option returns
-`MessagePolicyError::UnknownMessage`.
+Each [`MessageLengthRule`](src/protocols/message_policy.rs#L24) binds one numeric identifier to inclusive minimum
+and maximum payload lengths. [`MessagePolicy::new`](src/protocols/message_policy.rs#L216) rejects inverted bounds and
+duplicate identifiers before a session starts. [`classify`](src/protocols/message_policy.rs#L241) then returns a
+[`MessageDisposition`](src/protocols/message_policy.rs#L174): [`Known`](src/protocols/message_policy.rs#L176) when the rule matches and the length is valid,
+[`UnknownSkipped`](src/protocols/message_policy.rs#L178) when [`UnknownMessagePolicy::Skip`](src/protocols/message_policy.rs#L17) was selected, or
+[`UnknownPreserved`](src/protocols/message_policy.rs#L183) when [`UnknownMessagePolicy::Preserve`](src/protocols/message_policy.rs#L19) was selected. The
+fail-closed [`UnknownMessagePolicy::Reject`](src/protocols/message_policy.rs#L15) option returns
+[`MessagePolicyError::UnknownMessage`](src/protocols/message_policy.rs#L104).
 
 ```rust
 use of_adapters::{
@@ -3852,24 +4464,24 @@ message gives the session/recovery layer a chance to fail closed.
 
 ## Typed Operational Status
 
-[`AdapterHealth`] remains the small compatibility surface for connected,
-degraded, error, and provider diagnostic text. [`AdapterOperationalStatus`] is
+[`AdapterHealth`](src/contracts/adapter_status.rs#L21) remains the small compatibility surface for connected,
+degraded, error, and provider diagnostic text. [`AdapterOperationalStatus`](src/contracts/adapter_status.rs#L107) is
 the additive structured control-plane snapshot for code that must inspect
-adapter state without parsing `protocol_info`.
+adapter state without parsing [`protocol_info`](src/contracts/adapter_status.rs#L29).
 
 The snapshot reports:
 
 | Group | Fields |
 | --- | --- |
-| Lifecycle | `mode`, `connection_state`, `reconnect_attempt`, `stale` |
-| Identity | `endpoint_redacted`, `app_name` |
-| Subscriptions | `subscription_count`, sorted `subscribed_symbols` |
-| Backpressure | `queue_depth`, optional `queue_capacity`, `dropped_events` |
-| Integrity | `gap_count` |
-| Raw capture | `raw_capture_enabled`, `raw_capture_depth`, `raw_capture_capacity` |
-| Freshness | optional `last_message_age_ms`, `last_market_data_age_ms` |
+| Lifecycle | `mode`, [`connection_state`](src/contracts/adapter_status.rs#L111), [`reconnect_attempt`](src/contracts/adapter_status.rs#L117), [`stale`](src/contracts/adapter_status.rs#L131) |
+| Identity | [`endpoint_redacted`](src/contracts/adapter_status.rs#L113), `app_name` |
+| Subscriptions | [`subscription_count`](src/contracts/adapter_status.rs#L119), sorted [`subscribed_symbols`](src/contracts/adapter_status.rs#L121) |
+| Backpressure | [`queue_depth`](src/contracts/adapter_status.rs#L123), optional [`queue_capacity`](src/contracts/adapter_status.rs#L125), [`dropped_events`](src/contracts/adapter_status.rs#L127) |
+| Integrity | [`gap_count`](src/contracts/adapter_status.rs#L129) |
+| Raw capture | [`raw_capture_enabled`](src/contracts/adapter_status.rs#L133), [`raw_capture_depth`](src/contracts/adapter_status.rs#L135), [`BinanceAdapter::raw_capture_capacity`](src/venues/binance/mod.rs#L317) |
+| Freshness | optional [`last_message_age_ms`](src/contracts/adapter_status.rs#L139), [`last_market_data_age_ms`](src/contracts/adapter_status.rs#L141) |
 
-`MarketDataAdapter::operational_status()` has a default implementation that
+[`MarketDataAdapter::operational_status()`](src/contracts/adapter_contract.rs#L49) has a default implementation that
 returns unknown/default values. Existing third-party adapter implementations
 therefore continue to compile unchanged. Implementations should override it
 when they can provide authoritative state.
@@ -3879,7 +4491,7 @@ adapters sort cloned symbol identifiers and allocate redacted strings only when
 the method is queried; `poll()` and event normalization retain their existing
 cost model.
 
-[`redact_adapter_endpoint`] accepts URI-like endpoints and returns only the
+[`redact_adapter_endpoint`](src/contracts/adapter_status.rs#L242) accepts URI-like endpoints and returns only the
 lowercase scheme and authority. It removes user information, path, query, and
 fragment components because access tokens, listen keys, and private stream ids
 can appear in any of them. Malformed values produce `None`; credentials are
@@ -3907,12 +4519,12 @@ assert_eq!(status.connection_state, AdapterConnectionState::Disconnected);
 The crate is built around a feature-gated provider model:
 
 - Always available: `Mock` provider
-- Optional: `Rithmic`, `CQG`, `Binance` (enable via Cargo features)
+- Optional: [`Rithmic`](src/contracts/adapter_discovery.rs#L14), `CQG`, [`Binance`](src/contracts/adapter_discovery.rs#L18) (enable via Cargo features)
 - `binance`, `rithmic`, and `cqg` enable the shared synchronous WebSocket
   client and native TLS dependencies; the default feature set remains empty.
   Each provider retains its own authentication, session, payload, and
   normalization behavior above that transport boundary.
-- Optional protocol codec: `nasdaq_itch` (payload decoding only; enable via
+- Optional protocol codec: [`nasdaq_itch`](Cargo.toml#L27) (payload decoding only; enable via
   Cargo feature)
 
 This keeps the default build deterministic while allowing production adapters where needed.
@@ -3925,17 +4537,17 @@ to create or connect a provider.
 
 Discovery APIs:
 
-- [`adapter_descriptors`] returns every known provider descriptor.
-- [`compiled_adapter_descriptors`] returns only providers available in this
+- [`adapter_descriptors`](src/contracts/adapter_discovery.rs#L421) returns every known provider descriptor.
+- [`compiled_adapter_descriptors`](src/contracts/adapter_discovery.rs#L426) returns only providers available in this
   binary.
-- [`describe_adapter`] returns one descriptor for a [`ProviderKind`].
-- [`adapter_feature_enabled`] returns whether a provider can be constructed in
+- [`describe_adapter`](src/contracts/adapter_discovery.rs#L435) returns one descriptor for a [`ProviderKind`](src/contracts/adapter_discovery.rs#L10).
+- [`adapter_feature_enabled`](src/contracts/adapter_discovery.rs#L444) returns whether a provider can be constructed in
   this build.
-- [`adapter_quality_requirements`] returns the SDK conformance requirements for
+- [`adapter_quality_requirements`](src/contracts/adapter_discovery.rs#L303) returns the SDK conformance requirements for
   a target quality level.
-- [`evaluate_adapter_conformance`] checks one descriptor against a target
+- [`evaluate_adapter_conformance`](src/contracts/adapter_discovery.rs#L452) checks one descriptor against a target
   quality level.
-- [`adapter_conformance_report`] checks a known provider against a target
+- [`adapter_conformance_report`](src/contracts/adapter_discovery.rs#L486) checks a known provider against a target
   quality level.
 
 Descriptor fields include:
@@ -3944,7 +4556,7 @@ Descriptor fields include:
 - human-readable display name;
 - required Cargo feature, if any;
 - compiled/enabled state;
-- [`AdapterQualityLevel`];
+- [`AdapterQualityLevel`](src/contracts/adapter_discovery.rs#L36);
 - trade/book/level-2/reconnect/gap-recovery/backpressure/raw-capture/
   fixture-replay/stale-detection/latency-metrics/polling capability flags;
 - optional certification and production-observed evidence references;
@@ -3986,24 +4598,24 @@ The production adoption ladder is:
 
 | Level | Meaning |
 | --- | --- |
-| `Experimental` | Early implementation with no conformance claim |
-| `Simulation` | Deterministic local adapter for tests, demos, and replay |
-| `Scaffold` | Build-time integration scaffold, not live-production complete |
-| `SimulatedCertified` | Passed deterministic simulator/conformance scenarios |
-| `Functional` | Live-capable adapter that still requires operator validation |
-| `PaperTrading` | Exercised against a broker or exchange paper/sandbox environment |
-| `ProductionCandidate` | Has the recovery, runbook, backpressure, and metrics surface expected before live evaluation |
-| `Certified` | Passed provider certification for a documented profile |
-| `ProductionObserved` | Has documented production-observed behavior for a specific profile |
+| [`Experimental`](src/contracts/adapter_discovery.rs#L38) | Early implementation with no conformance claim |
+| [`Simulation`](src/contracts/adapter_discovery.rs#L40) | Deterministic local adapter for tests, demos, and replay |
+| [`Scaffold`](src/contracts/adapter_discovery.rs#L42) | Build-time integration scaffold, not live-production complete |
+| [`SimulatedCertified`](src/contracts/adapter_discovery.rs#L44) | Passed deterministic simulator/conformance scenarios |
+| [`Functional`](src/contracts/adapter_discovery.rs#L46) | Live-capable adapter that still requires operator validation |
+| [`PaperTrading`](src/contracts/adapter_discovery.rs#L48) | Exercised against a broker or exchange paper/sandbox environment |
+| [`ProductionCandidate`](src/contracts/adapter_discovery.rs#L50) | Has the recovery, runbook, backpressure, and metrics surface expected before live evaluation |
+| [`Certified`](src/contracts/adapter_discovery.rs#L52) | Passed provider certification for a documented profile |
+| [`ProductionObserved`](src/contracts/adapter_discovery.rs#L54) | Has documented production-observed behavior for a specific profile |
 
-The conformance report is deliberately fail-closed. `Certified` requires
-certification evidence, and `ProductionObserved` requires both certification and
+The conformance report is deliberately fail-closed. [`Certified`](src/contracts/adapter_discovery.rs#L52) requires
+certification evidence, and [`ProductionObserved`](src/contracts/adapter_discovery.rs#L54) requires both certification and
 production evidence. The built-in provider descriptors currently do not claim
 either level.
 
 ## Protocol Profile Registry
 
-`AdapterDescriptor` answers a provider-level question: which provider adapters
+[`AdapterDescriptor`](src/contracts/adapter_discovery.rs#L97) answers a provider-level question: which provider adapters
 are known to this crate, what broad capabilities do they advertise, and what
 quality level do they claim? That is not enough when one provider has several
 wire contracts. A provider can expose a binary market-data feed, a JSON
@@ -4011,7 +4623,7 @@ WebSocket stream, a recovery channel, and a paper-trading endpoint at the same
 time. Those profiles can differ in message identifiers, transport behavior,
 sequence scope, timestamp units, decimal precision, and recovery guarantees.
 
-`AdapterProfileDescriptor` is the additive registry for those rules of
+[`AdapterProfileDescriptor`](src/profiles/profile.rs#L46) is the additive registry for those rules of
 engagement. It is static metadata intended for startup screens, configuration
 validation, diagnostics, generated documentation, certification tooling, and
 binding control planes. It does not open a socket, read credentials, make a
@@ -4036,7 +4648,7 @@ flowchart LR
 | `profile_id` | Stable profile identifier | Configuration and diagnostics can refer to an exact profile rather than an ambiguous provider name. |
 | `provider` and `provider_id` | Provider identity | The profile can be joined to the existing provider discovery and factory APIs. |
 | `feature` and `compiled` | Build feature and availability | A host can show known profiles separately from profiles available in this binary. |
-| `protocol` and `transport` | Wire encoding and session stack | Operators can verify that the selected endpoint matches the implementation. |
+| `protocol` and [`transport`](src/venues/nasdaq/itch_service/contracts.rs#L47) | Wire encoding and session stack | Operators can verify that the selected endpoint matches the implementation. |
 | `specification_version` | Contract or specification revision | Protocol revisions can change message layouts and semantics even when the provider name is unchanged. |
 | `quality` | Conservative implementation maturity | A profile does not appear production-ready merely because it is listed. |
 | `supported_message_types` | Message identifiers currently understood | Hosts can reject an incompatible configuration before opening a session. |
@@ -4057,15 +4669,15 @@ an unknown scale unset than to invent a conversion factor.
 
 ### Evidence is not certification
 
-`AdapterEvidence` deliberately stores references and short summaries rather
+[`AdapterEvidence`](src/profiles/profile.rs#L29) deliberately stores references and short summaries rather
 than credentials, tokens, captured private messages, or claims that cannot be
-verified. `AdapterEvidenceKind` distinguishes the type of support:
+verified. [`AdapterEvidenceKind`](src/profiles/profile.rs#L14) distinguishes the type of support:
 
-- `Specification` points to the provider or standards-body wire contract.
+- [`Specification`](src/profiles/profile.rs#L16) points to the provider or standards-body wire contract.
 - `FixtureReplay` points to deterministic raw fixtures or parser replay tests.
-- `Conformance` points to a certification or conformance result.
-- `Benchmark` points to measured throughput, latency, or allocation evidence.
-- `ProductionObservation` points to an operator-owned record of observed
+- [`Conformance`](src/profiles/profile.rs#L20) points to a certification or conformance result.
+- [`Benchmark`](src/profiles/profile.rs#L22) points to measured throughput, latency, or allocation evidence.
+- [`ProductionObservation`](src/profiles/profile.rs#L24) points to an operator-owned record of observed
   behavior for a specific deployment and profile.
 
 An empty evidence list is meaningful. It means the repository has not attached
@@ -4075,10 +4687,10 @@ of the conservative readiness message.
 
 ### Querying profiles
 
-Use `adapter_profile_descriptors()` when a UI or tool needs the complete
+Use [`adapter_profile_descriptors()`](src/profiles/profile.rs#L236) when a UI or tool needs the complete
 registry, including profiles that are known but feature-disabled. Use
-`compiled_adapter_profile_descriptors()` when presenting choices that this
-binary can actually construct. Use `describe_adapter_profile()` when a config
+[`compiled_adapter_profile_descriptors()`](src/profiles/profile.rs#L241) when presenting choices that this
+binary can actually construct. Use [`describe_adapter_profile()`](src/profiles/profile.rs#L250) when a config
 file names one profile and the host needs deterministic validation before
 factory creation.
 
@@ -4129,24 +4741,24 @@ a host/provider integration responsibility.
 
 ### Exact wire-profile registry
 
-The legacy [`AdapterProfileDescriptor`] uses [`ProviderKind`] because it is
+The legacy [`AdapterProfileDescriptor`](src/profiles/profile.rs#L46) uses [`ProviderKind`](src/contracts/adapter_discovery.rs#L10) because it is
 joined to the existing factory registry. Adding Nasdaq or CME variants to that
 enum would break downstream exhaustive matches, so exact protocol profiles use
-the additive [`AdapterProtocolProfileDescriptor`] registry instead. It uses a
-stable string `provider_id` and can represent multiple transports for one
+the additive [`AdapterProtocolProfileDescriptor`](src/profiles/wire_profile.rs#L23) registry instead. It uses a
+stable string [`provider_id`](src/profiles/wire_profile.rs#L27) and can represent multiple transports for one
 venue without changing any existing factory or ABI type.
 
 The current exact profiles are:
 
 | Profile | Provider | Transport | Feature | Quality |
 | --- | --- | --- | --- | --- |
-| `nasdaq-totalview-itch5-soupbintcp` | `nasdaq` | SoupBinTCP 3.0 over TCP/TLS | `nasdaq_itch` | `Experimental` |
-| `nasdaq-totalview-itch5-moldupd64` | `nasdaq` | MoldUDP64 1.00 over UDP/multicast | `nasdaq_itch` | `Experimental` |
-| `cme-mdp3-channel310-mbp-template46` | `cme` | MDP 3.0 UDP/multicast Feed A/B | always compiled | `Experimental` |
+| `nasdaq-totalview-itch5-soupbintcp` | `nasdaq` | SoupBinTCP 3.0 over TCP/TLS | [`nasdaq_itch`](Cargo.toml#L27) | [`Experimental`](src/contracts/adapter_discovery.rs#L38) |
+| `nasdaq-totalview-itch5-moldupd64` | `nasdaq` | MoldUDP64 1.00 over UDP/multicast | [`nasdaq_itch`](Cargo.toml#L27) | [`Experimental`](src/contracts/adapter_discovery.rs#L38) |
+| `cme-mdp3-channel310-mbp-template46` | `cme` | MDP 3.0 UDP/multicast Feed A/B | always compiled | [`Experimental`](src/contracts/adapter_discovery.rs#L38) |
 
-Use [`adapter_protocol_profile_descriptors`] for the complete registry,
-[`compiled_adapter_protocol_profile_descriptors`] for profiles available in
-the current binary, and [`describe_adapter_protocol_profile`] for a stable-id
+Use [`adapter_protocol_profile_descriptors`](src/profiles/wire_profile.rs#L207) for the complete registry,
+[`compiled_adapter_protocol_profile_descriptors`](src/profiles/wire_profile.rs#L212) for profiles available in
+the current binary, and [`describe_adapter_protocol_profile`](src/profiles/wire_profile.rs#L221) for a stable-id
 lookup. These functions are control-plane operations and do not open sockets,
 load credentials, or run in `poll()`.
 
@@ -4172,7 +4784,7 @@ obtain venue-specific evidence before raising maturity.
 
 ### Profile evidence gates
 
-[`AdapterProtocolProfileConformanceReport`] is a metadata audit for a selected
+[`AdapterProtocolProfileConformanceReport`](src/profiles/wire_profile_conformance.rs#L56) is a metadata audit for a selected
 target maturity. It checks that the profile is compiled and that the descriptor
 contains the required categories of evidence. It is deliberately separate
 from the runtime parser and never claims that a local test is a provider
@@ -4182,13 +4794,13 @@ The requirements become stricter as maturity rises:
 
 | Target | Required evidence |
 | --- | --- |
-| `Experimental` or `Scaffold` | Advertised target quality, compiled profile, and pinned specification |
-| `Simulation` | Above plus deterministic fixture/replay evidence |
-| `SimulatedCertified`, `Functional`, or `PaperTrading` | Above plus conformance evidence |
-| `ProductionCandidate` or `Certified` | Above plus benchmark/allocation evidence |
-| `ProductionObserved` | Above plus an operator-owned production observation |
+| [`Experimental`](src/contracts/adapter_discovery.rs#L38) or [`Scaffold`](src/contracts/adapter_discovery.rs#L42) | Advertised target quality, compiled profile, and pinned specification |
+| [`Simulation`](src/contracts/adapter_discovery.rs#L40) | Above plus deterministic fixture/replay evidence |
+| [`SimulatedCertified`](src/contracts/adapter_discovery.rs#L44), [`Functional`](src/contracts/adapter_discovery.rs#L46), or [`PaperTrading`](src/contracts/adapter_discovery.rs#L48) | Above plus conformance evidence |
+| [`ProductionCandidate`](src/contracts/adapter_discovery.rs#L50) or [`Certified`](src/contracts/adapter_discovery.rs#L52) | Above plus benchmark/allocation evidence |
+| [`ProductionObserved`](src/contracts/adapter_discovery.rs#L54) | Above plus an operator-owned production observation |
 
-`adapter_protocol_profile_conformance_report()` returns `None` for an unknown
+[`adapter_protocol_profile_conformance_report()`](src/profiles/wire_profile_conformance.rs#L169) returns `None` for an unknown
 profile instead of silently selecting a default. A report can pass the static
 gate while the venue still requires credentials, entitlements, certification,
 network validation, or a deployment-specific runbook. Those obligations stay
@@ -4196,12 +4808,12 @@ visible in the profile's `limitations` and evidence references.
 
 ### Bounded replay transcripts
 
-[`AdapterReplayTranscript`] is a small control-plane evidence recorder for
+[`AdapterReplayTranscript`](src/capture/replay_transcript.rs#L57) is a small control-plane evidence recorder for
 profile tests, fixture replays, and certification preparation. It hashes
 caller-owned input payloads and deterministic output fields as they pass
 through a profile. It does not retain raw packets, decode messages, or assert
 that a venue's semantics are correct. Its fixed capacity bounds the number of
-observations; exceeding it returns [`AdapterReplayTranscriptError`] without
+observations; exceeding it returns [`AdapterReplayTranscriptError`](src/capture/replay_transcript.rs#L11) without
 changing the existing summary.
 
 The recorder is deliberately not a cryptographic evidence store. Its FNV-1a
@@ -4233,11 +4845,11 @@ generic registry can infer.
 
 Current provider notes:
 
-- `Rithmic`:
+- [`Rithmic`](src/contracts/adapter_discovery.rs#L14):
   - mock mode emits deterministic book and trade events for end-to-end testing
   - live `ws://` / `wss://` mode now performs websocket reachability validation before reporting connected
   - live mode tracks heartbeat/message activity, schedules reconnect with backoff, and replays subscriptions after reconnect
-  - live mode accepts normalized JSON `book` / `trade` / `heartbeat` payloads from bridge processes
+  - live mode accepts normalized JSON `book` / [`Normalizer::trade`](src/venues/nasdaq/itch_bridge/normalizer/trades.rs#L21) / `heartbeat` payloads from bridge processes
   - health metadata includes mode, endpoint, app name, uptime, reconnect attempt, subscription count, and activity ages
 - `CQG`:
   - reconnect/resubscribe and sequencing logic are implemented
@@ -4245,25 +4857,25 @@ Current provider notes:
   - subscription commands that encounter transport backpressure remain queued
     per symbol and are retried on later polls; request IDs become in-flight only
     after transport admission succeeds
-- `Binance`:
+- [`Binance`](src/contracts/adapter_discovery.rs#L18):
   - live websocket transport parses trade and depth events
   - depth updates track Binance `U`/`u`/`pu` continuity per symbol
   - duplicate depth updates are dropped before normalization
   - update-id gaps mark the adapter degraded and schedule rebuild/reconnect handling
-  - direct `BinanceAdapter` users can opt into a bounded pending event queue via
-    `with_max_queue_depth(...)` or `set_max_queue_depth(...)`; the default
+  - direct [`BinanceAdapter`](src/venues/binance/mod.rs#L147) users can opt into a bounded pending event queue via
+    [`with_max_queue_depth(...)`](src/venues/binance/mod.rs#L267) or [`set_max_queue_depth(...)`](src/venues/binance/mod.rs#L276); the default
     depth of `0` preserves the historical unbounded queue behavior
   - when the bounded queue is full, the candidate normalized event is shed,
-    `dropped_events` and `backpressure_events` increase, and health is marked
+    [`dropped_events`](src/contracts/adapter_status.rs#L127) and `backpressure_events` increase, and health is marked
     degraded rather than allowing unbounded memory growth
-  - direct `BinanceAdapter` users can opt into bounded raw inbound message
-    capture via `with_raw_capture_capacity(...)` or
-    `set_raw_capture_capacity(...)`; the default capacity of `0` keeps capture
+  - direct [`BinanceAdapter`](src/venues/binance/mod.rs#L147) users can opt into bounded raw inbound message
+    capture via [`with_raw_capture_capacity(...)`](src/venues/binance/mod.rs#L293) or
+    [`set_raw_capture_capacity(...)`](src/venues/binance/mod.rs#L302); the default capacity of `0` keeps capture
     disabled and avoids raw-message cloning on the normal path
   - raw capture keeps the newest provider messages, drops the oldest captured
     message when full, and exposes capture depth/capacity/drop counters in
     health metadata
-  - `replay_raw_messages(...)` replays captured or fixture Binance JSON through
+  - [`replay_raw_messages(...)`](src/venues/binance/mod.rs#L348) replays captured or fixture Binance JSON through
     the same parser/normalizer used by live ingestion and appends newly produced
     normalized events to a caller-owned buffer
   - live mode schedules reconnect with capped exponential backoff plus
@@ -4278,18 +4890,18 @@ Current provider notes:
 
 ### Opt-in Binance Spot depth reconciliation
 
-With `binance` enabled, `binance::BinanceAdapter` exposes:
+With `binance` enabled, [`binance::BinanceAdapter`](src/venues/binance/mod.rs#L147) exposes:
 
-- `configure_depth_reconciliation(level_capacity, payload_capacity, event_capacity)`
-- `install_depth_snapshot(symbol, payload, ts_recv_ns)`
-- `reconcile_depth_message(payload, ts_recv_ns)`
-- `depth_reconciliation_ready(symbol)` and `reconciled_depth_snapshot(symbol)`
-- `binance::BinanceDepthError`, a typed non-exhaustive rejection enum
+- [`configure_depth_reconciliation(level_capacity, payload_capacity, event_capacity)`](src/venues/binance/reconciled.rs#L82)
+- [`install_depth_snapshot(symbol, payload, ts_recv_ns)`](src/venues/binance/reconciled.rs#L127)
+- [`reconcile_depth_message(payload, ts_recv_ns)`](src/venues/binance/reconciled.rs#L172)
+- [`depth_reconciliation_ready(symbol)`](src/venues/binance/reconciled.rs#L208) and [`reconciled_depth_snapshot(symbol)`](src/venues/binance/reconciled.rs#L223)
+- [`binance::BinanceDepthError`](src/venues/binance/depth.rs#L23), a typed non-exhaustive rejection enum
 
 Configure before connecting. This mode stores bids and asks by price and uses
 the [Binance Spot local-book update procedure](https://github.com/binance/binance-spot-api-docs/blob/master/web-socket-streams.md#how-to-manage-a-local-order-book-correctly).
 Supply a REST depth response for each subscribed symbol, then feed contiguous
-raw or combined `depthUpdate` messages. Live input and `replay_raw_messages`
+raw or combined `depthUpdate` messages. Live input and [`BinanceAdapter::replay_raw_messages`](src/venues/binance/mod.rs#L348)
 route through the same reconciler. Sparse changes preserve untouched prices;
 zero quantities remove a price, and changed ranks or obsolete trailing ranks
 become ordinary `BookUpdate` upserts/deletes. Hidden retained prices can move
@@ -4308,7 +4920,7 @@ fields, gaps and insufficient event capacity preserve accepted book contents,
 sequence and already queued events. Stream rejection invalidates readiness
 until a fresh snapshot; snapshot rejection preserves prior readiness as well.
 Atomic publication here means whole-batch queue admission. The existing
-`RawEvent` contract carries individual level mutations rather than transaction
+[`RawEvent`](src/contracts/adapter_contract.rs#L12) contract carries individual level mutations rather than transaction
 markers; consumers still own their processing/publication barrier and readiness
 policy.
 
@@ -4332,33 +4944,34 @@ atomic rejection and lifecycle evidence, and the injected live-poll test in
 
 ## Trait Contract
 
-[`MarketDataAdapter`] is intentionally small, but each method has a specific contract:
+[`MarketDataAdapter`](src/contracts/adapter_contract.rs#L49) is intentionally
+small, but each method has a specific contract:
 
-- `connect()` establishes transport/session state and should be idempotent where practical.
-- `subscribe(SubscribeReq)` starts or updates delivery for one symbol and depth.
-- `unsubscribe(SymbolId)` stops delivery for that symbol.
-- `poll(&mut Vec<RawEvent>)` appends zero or more normalized events into the caller-owned buffer and returns the number appended.
-- `health()` returns the latest transport/supervision state without mutating adapter state.
-- `operational_status()` returns a typed point-in-time diagnostic snapshot and
+- [`connect`](src/contracts/adapter_contract.rs#L51) establishes transport/session state and should be idempotent where practical.
+- [`subscribe`](src/contracts/adapter_contract.rs#L53) accepts a [`SubscribeReq`](src/contracts/adapter_status.rs#L12) and starts or updates delivery for one symbol and depth.
+- [`unsubscribe`](src/contracts/adapter_contract.rs#L55) stops delivery for that symbol.
+- [`poll`](src/contracts/adapter_contract.rs#L57) appends zero or more normalized [`RawEvent`](src/contracts/adapter_contract.rs#L12) values into the caller-owned output buffer and returns the number appended.
+- [`health`](src/contracts/adapter_contract.rs#L59) returns the latest transport/supervision state without mutating adapter state.
+- [`operational_status`](src/contracts/adapter_contract.rs#L64) returns a typed point-in-time [`AdapterOperationalStatus`](src/contracts/adapter_status.rs#L107) snapshot and
   must not mutate adapter state or perform network I/O.
 
 Normalization rules:
 
-- adapters emit only [`RawEvent::Book`] and [`RawEvent::Trade`]
+- adapters emit only [`RawEvent::Book`](src/contracts/adapter_contract.rs#L14) and [`RawEvent::Trade`](src/contracts/adapter_contract.rs#L16)
 - provider-native protocol details stay inside the adapter implementation
 - all emitted symbols, sequences, timestamps, and sides should already be normalized for runtime consumption
 
 ## AdapterConfig Reference
 
-- `provider`: selects `Mock`, `Rithmic`, `Cqg`, or `Binance`.
-- `credentials`: optional env-var references for providers that need authenticated bootstrap.
+- `provider`: selects `Mock`, [`Rithmic`](src/contracts/adapter_discovery.rs#L14), [`Cqg`](src/contracts/adapter_discovery.rs#L16), or [`Binance`](src/contracts/adapter_discovery.rs#L18).
+- [`credentials`](src/contracts/adapter_config.rs#L15): optional env-var references for providers that need authenticated bootstrap.
 - `endpoint`: websocket or provider endpoint URI for live adapters.
 - `app_name`: optional client or bridge identifier used in health metadata where supported.
 
-[`CredentialsRef`] contains env-var names, not secret values:
+[`CredentialsRef`](src/contracts/adapter_config.rs#L35) contains env-var names, not secret values:
 
-- `key_id_env`: env var that stores the provider user/key id
-- `secret_env`: env var that stores the secret/password/token
+- [`key_id_env`](src/contracts/adapter_config.rs#L37): env var that stores the provider user/key id
+- [`secret_env`](src/contracts/adapter_config.rs#L39): env var that stores the secret/password/token
 
 ### TLS and Client Certificates
 
@@ -4427,8 +5040,8 @@ transport queue leaves the command pending for a later poll and marks health
 degraded until the session recovers. Reconnect rebuilds commands from the
 active subscription set.
 These internal limits do not change public
-`MarketDataAdapter`, `BinanceAdapter`, `RithmicAdapter`, `CqgAdapter`,
-`AdapterConfig`, or binding APIs.
+[`MarketDataAdapter`](src/contracts/adapter_contract.rs#L49), [`BinanceAdapter`](src/venues/binance/mod.rs#L147), [`RithmicAdapter`](src/venues/rithmic.rs#L85), [`CqgAdapter`](src/venues/cqg/mod.rs#L40),
+[`AdapterConfig`](src/contracts/adapter_config.rs#L11), or binding APIs.
 
 The client is synchronous and feature-gated; it does not add Tokio to
 `of_adapters`, `of_runtime`, or bindings. It owns dedicated read/write workers
@@ -4458,33 +5071,33 @@ export CQG_TLS_KEY_PASSWORD='provided-by-your-secret-manager'
 
 These settings are transport settings, not FIX credentials. They configure the
 live WebSocket transports in `of_adapters` without changing existing
-`AdapterConfig` struct literals or public method signatures. A separate FIX
+[`AdapterConfig`](src/contracts/adapter_config.rs#L11) struct literals or public method signatures. A separate FIX
 transport owner can apply the same certificate policy when it constructs its
 own socket; `of_fix` does not implicitly read these adapter variables.
 
 ## Health Semantics
 
-[`AdapterHealth`] is the bridge between provider supervision and runtime quality decisions.
+[`AdapterHealth`](src/contracts/adapter_status.rs#L21) is the bridge between provider supervision and runtime quality decisions.
 
 - `connected = true` means the transport/session is considered up
-- `degraded = true` means the adapter is reconnecting, stale, or otherwise unhealthy enough for runtime quality gating
+- [`degraded = true`](src/contracts/adapter_status.rs#L25) means the adapter is reconnecting, stale, or otherwise unhealthy enough for runtime quality gating
 - `last_error` is the latest human-readable adapter failure if known
-- `protocol_info` is provider-specific diagnostic text intended for logging and dashboards
+- [`protocol_info`](src/contracts/adapter_status.rs#L29) is provider-specific diagnostic text intended for logging and dashboards
 
 ## Factory Behavior
 
-[`create_adapter`] is feature-gated.
+[`create_adapter`](src/contracts/adapter_factory.rs#L11) is feature-gated.
 
-- `ProviderKind::Mock` is always available.
+- [`ProviderKind::Mock`](src/contracts/adapter_discovery.rs#L12) is always available.
 - live providers require their Cargo feature to be enabled.
-- requesting a provider without its feature returns [`AdapterError::FeatureDisabled`].
-- missing endpoint or credential references return [`AdapterError::NotConfigured`].
+- requesting a provider without its feature returns [`AdapterError::FeatureDisabled`](src/contracts/adapter_contract.rs#L27).
+- missing endpoint or credential references return [`AdapterError::NotConfigured`](src/contracts/adapter_contract.rs#L25).
 
 ## Choosing an Adapter
 
-- Use [`MockAdapter`] for deterministic tests, replay, and CI.
-- Use `Rithmic` or `CQG` when an authenticated futures feed is needed.
-- Use `Binance` when a public crypto depth/trade feed is sufficient.
+- Use [`MockAdapter`](src/contracts/adapter_mock.rs#L11) for deterministic tests, replay, and CI.
+- Use [`Rithmic`](src/contracts/adapter_discovery.rs#L14) or `CQG` when an authenticated futures feed is needed.
+- Use [`Binance`](src/contracts/adapter_discovery.rs#L18) when a public crypto depth/trade feed is sufficient.
 - Keep provider-specific auth, transport, and reconnect tuning out of runtime code and inside the adapter layer.
 
 ## Create an Adapter
@@ -4504,7 +5117,7 @@ assert!(adapter.health().connected);
 
 ## Mock Adapter for Tests and Replays
 
-[`MockAdapter`] is useful for deterministic tests and simulation pipelines:
+[`MockAdapter`](src/contracts/adapter_mock.rs#L11) is useful for deterministic tests and simulation pipelines:
 
 ```rust
 use of_adapters::{MarketDataAdapter, MockAdapter, RawEvent, SubscribeReq};
@@ -4540,7 +5153,7 @@ assert_eq!(out.len(), 1);
 
 ## Error Handling
 
-All adapter operations return [`AdapterResult<T>`] with [`AdapterError`], covering:
+All adapter operations return [`AdapterResult<T>`](src/contracts/adapter_contract.rs#L46) with [`AdapterError`](src/contracts/adapter_contract.rs#L21), covering:
 
 - disconnected state
 - missing configuration
@@ -4549,7 +5162,7 @@ All adapter operations return [`AdapterResult<T>`] with [`AdapterError`], coveri
 
 ## Subscription Semantics
 
-- [`SubscribeReq::depth_levels`] is advisory and provider-dependent; mock and depth-aware providers use it directly.
+- [`SubscribeReq::depth_levels`](src/contracts/adapter_status.rs#L16) is advisory and provider-dependent; mock and depth-aware providers use it directly.
 - repeated subscribe calls for the same symbol should be treated as update-or-refresh, not as a duplicate stream request.
 - unsubscribe should remove future delivery for that symbol, but does not retroactively clear already-polled events from the caller buffer.
 
@@ -4558,12 +5171,15 @@ All adapter operations return [`AdapterResult<T>`] with [`AdapterError`], coveri
 ### 1. Bridge a proprietary broker or exchange feed
 
 If you already have SDK access for a venue that Orderflow does not support,
-implement [`MarketDataAdapter`] and normalize that SDK’s messages into
-[`RawEvent`].
+implement [`MarketDataAdapter`](src/contracts/adapter_contract.rs#L49) and
+normalize that SDK’s messages into [`RawEvent`](src/contracts/adapter_contract.rs#L12).
+The adapter owns session state, provider sequence handling, recovery, and
+bounded buffering; the runtime should receive only normalized book and trade
+events.
 
 ### 2. Simulate live behavior in tests
 
-Use [`MockAdapter`] to feed deterministic `BookUpdate` and `TradePrint` events
+Use [`MockAdapter`](src/contracts/adapter_mock.rs#L11) to feed deterministic `BookUpdate` and `TradePrint` events
 into `of_runtime` without network dependencies.
 
 ### 3. Build a gateway process
@@ -4572,15 +5188,18 @@ Run your provider-specific adapter in one process and expose normalized output
 to downstream strategy or runtime layers. This keeps transport complexity out
 of the strategy code.
 
+For a concrete live/recovery workflow, see
+[Nasdaq feed into the runtime](#production-composition-nasdaq-feed-into-the-runtime).
+
 ## How To Create Your Own Adapter
 
 The minimum implementation steps are:
 
 1. define a struct that owns connection state, subscriptions, and any pending event queue
-2. implement [`MarketDataAdapter`] for that struct
-3. normalize provider payloads into [`RawEvent::Book`] and [`RawEvent::Trade`]
-4. expose meaningful health through [`AdapterHealth`]
-5. add factory/config wiring if you want the adapter selectable via [`create_adapter`]
+2. implement [`MarketDataAdapter`](src/contracts/adapter_contract.rs#L49) for that struct
+3. normalize provider payloads into [`RawEvent::Book`](src/contracts/adapter_contract.rs#L14) and [`RawEvent::Trade`](src/contracts/adapter_contract.rs#L16)
+4. expose meaningful health through [`AdapterHealth`](src/contracts/adapter_status.rs#L21)
+5. add factory/config wiring if you want the adapter selectable via [`create_adapter`](src/contracts/adapter_factory.rs#L11)
 
 Important design rules:
 
@@ -4590,7 +5209,17 @@ Important design rules:
 - keep reconnect/backoff logic in the adapter, not in strategy code
 - emit only normalized events from the public surface
 
-## Detailed Example: Custom Adapter Skeleton
+## Illustrative custom-adapter sketch
+
+The following sketch shows where normalization belongs. It is **not production
+adapter code**: it uses an unbounded `Vec`, synthetic timestamps, no provider
+sequence-gap handling, no transport, and no reconnect policy. A deployable
+adapter must bound its ingress and event queues, validate provider identity and
+sequence domains, preserve actual exchange/receive timestamps, define recovery
+and shutdown behavior, and report degraded health when it loses data. See the
+[production Nasdaq composition](#production-composition-nasdaq-feed-into-the-runtime)
+for a complete built-in bridge workflow, or the [adapter authoring guide](../../docs_v1/guides/add-a-market-data-adapter.md)
+for the provider-extension path.
 
 ```rust
 use of_adapters::{
@@ -4668,9 +5297,9 @@ impl MarketDataAdapter for DemoAdapter {
 
 ## Datagram fixture replay
 
-`DatagramFixtureReplay` feeds caller-owned raw datagrams into a reusable receive
+[`DatagramFixtureReplay`](src/capture/datagram_replay.rs#L65) feeds caller-owned raw datagrams into a reusable receive
 buffer in fixture order, without sockets, timing, allocation, or payload decoding.
-Construct a `DatagramBatch` first to enforce packet-count, per-packet byte, and
+Construct a [`DatagramBatch`](src/protocols/datagram.rs#L147) first to enforce packet-count, per-packet byte, and
 total-byte budgets. `next_into` returns the delivered length, distinguishes empty
 packets from end of input, and preserves both cursor and destination on a buffer
 size error. Retry with a larger buffer to receive the same complete packet.
@@ -4685,20 +5314,20 @@ the CME duplicate, malformed-input, gap, and recovery-pending workflow.
 
 ## Timed datagram fixture replay
 
-`TimedDatagramFixtureReplay` schedules the same bounded caller-owned datagrams
+[`TimedDatagramFixtureReplay`](src/capture/timed_datagram_replay.rs#L119) schedules the same bounded caller-owned datagrams
 using a borrowed slice of nondecreasing `Duration` offsets. Supply elapsed time
 from a host-owned replay origin to `poll_into`; it returns
-`TimedDatagramReplayDecision::Waiting`, `Delivered`, or `EndOfInput`. Equal
+[`TimedDatagramReplayDecision::Waiting`](src/capture/timed_datagram_replay.rs#L17), [`Delivered`](src/capture/timed_datagram_replay.rs#L22), or [`EndOfInput`](src/capture/timed_datagram_replay.rs#L29). Equal
 offsets represent bursts: repeat with the same elapsed sample to deliver each
 due packet in fixture order. Late polls preserve each packet's scheduled offset
 and never skip or reorder data. Empty datagrams remain real deliveries.
 
 The host controls clock sampling and wakeups. Construction, polling, cloning
 and `rewind` allocate nothing and perform no I/O or sleeping. Existing
-`DatagramBatch` count/byte budgets still apply. `next_offset` supports scheduling
+[`DatagramBatch`](src/protocols/datagram.rs#L147) count/byte budgets still apply. `next_offset` supports scheduling
 and `last_elapsed` exposes the last successful poll's clock anchor.
 
-`TimedDatagramReplayError` reports mismatched schedule lengths, reversed
+[`TimedDatagramReplayError`](src/capture/timed_datagram_replay.rs#L35) reports mismatched schedule lengths, reversed
 schedule offsets, clock regression, or an undersized receive buffer. Rejected
 polls preserve the entire destination, packet cursor and clock anchor; a failed
 late delivery can therefore be retried at an earlier elapsed sample valid
@@ -4715,10 +5344,10 @@ packets, atomic failures, rewind and maximum-duration boundaries.
 
 ## Datagram capture files
 
-`DatagramCapture` loads the versioned Orderflow datagram fixture container with
-`open(path, limits)` or `read_from(reader, limits)`. `write_datagram_capture`
-encodes a bounded `DatagramBatch` and its nondecreasing `Duration` offsets.
-`DATAGRAM_CAPTURE_MAGIC` and `DATAGRAM_CAPTURE_VERSION` identify version 1:
+[`DatagramCapture`](src/capture/datagram_capture.rs#L154) loads the versioned Orderflow datagram fixture container with
+[`open(path, limits)`](src/capture/datagram_capture.rs#L167) or [`read_from(reader, limits)`](src/capture/datagram_capture.rs#L191). [`write_datagram_capture`](src/capture/datagram_capture.rs#L244)
+encodes a bounded [`DatagramBatch`](src/protocols/datagram.rs#L147) and its nondecreasing `Duration` offsets.
+[`DATAGRAM_CAPTURE_MAGIC`](src/capture/datagram_capture.rs#L24) and [`DATAGRAM_CAPTURE_VERSION`](src/capture/datagram_capture.rs#L26) identify version 1:
 
 | Part | Layout |
 | --- | --- |
@@ -4730,13 +5359,13 @@ Empty packets and empty captures are valid. Nanoseconds must be below one
 billion and offsets must not decrease; equal offsets preserve bursts. Unknown
 versions, incomplete headers/bodies, and bytes after the declared records are
 rejected. Count, per-packet and aggregate payload limits use the existing
-`DatagramBatchLimits` contract. Payloads grow in read chunks instead of reserving
+[`DatagramBatchLimits`](src/protocols/datagram.rs#L13) contract. Payloads grow in read chunks instead of reserving
 a claimed payload length before bytes arrive. Budgets cover logical payload
 bytes and record counts; allocation overhead and fixed I/O scratch are additional.
 
 The loaded object owns its packet storage and validated offsets. Borrow its
 packets with `datagrams()`, collect references into caller-owned storage, and
-construct `DatagramBatch` and `TimedDatagramFixtureReplay` using `limits()` and
+construct [`DatagramBatch`](src/protocols/datagram.rs#L147) and [`TimedDatagramFixtureReplay`](src/capture/timed_datagram_replay.rs#L119) using `limits()` and
 `offsets()`. The public type's executable example demonstrates the complete
 encode/load/timed-replay path. File parsing and allocation occur before replay;
 the existing borrowed replay path remains allocation-free.
@@ -4754,8 +5383,8 @@ cases also run under Miri.
 
 ## Byte-stream fixture replay
 
-`StreamFixtureReplay` replays borrowed byte-stream chunks through a reusable
-receive buffer without allocating or performing I/O. Construct a `DatagramBatch`
+[`StreamFixtureReplay`](src/capture/stream_replay.rs#L51) replays borrowed byte-stream chunks through a reusable
+receive buffer without allocating or performing I/O. Construct a [`DatagramBatch`](src/protocols/datagram.rs#L147)
 first to apply the shared count, per-chunk size and total-byte budgets; this
 cursor interprets each entry as an arbitrary recorded stream chunk.
 
@@ -4769,14 +5398,14 @@ Delivered prefixes leave the rest of the receive buffer untouched.
 `remaining_bytes()` counts undelivered bytes. Cloning copies the current position
 independently; `rewind()` restarts only the replay cursor. Hosts retain ownership
 of downstream framing/session state and must validate framing completeness at
-EOF. Host-timed delivery is available through `TimedStreamFixtureReplay` below;
+EOF. Host-timed delivery is available through [`TimedStreamFixtureReplay`](src/capture/timed_stream_replay.rs#L125) below;
 stream and typed WebSocket capture files are described below.
 See `tests/stream_replay.rs` for every-split SoupBinTCP reassembly, truncated EOF
 and repair, empty chunks, retry guarantees and independent cursor state.
 
 ## Host-timed byte-stream replay
 
-`TimedStreamFixtureReplay` composes the stream cursor with one nondecreasing
+[`TimedStreamFixtureReplay`](src/capture/timed_stream_replay.rs#L125) composes the stream cursor with one nondecreasing
 `Duration` offset per recorded chunk. The host supplies elapsed samples relative
 to its replay origin. Polling returns `Waiting`, `Delivered`, or `EndOfInput`
 without sleeping, performing I/O, or allocating. Equal offsets allow bursts;
@@ -4800,8 +5429,8 @@ own replay clocks and downstream EOF/session validation.
 
 ## Stream capture files
 
-`StreamCapture::open(path, limits)` and `read_from(reader, limits)` load owned
-chunks and arrival offsets for `TimedStreamFixtureReplay`. `write_stream_capture`
+[`StreamCapture::open(path, limits)`](src/capture/stream_capture.rs#L104) and [`read_from(reader, limits)`](src/capture/stream_capture.rs#L125) load owned
+chunks and arrival offsets for [`TimedStreamFixtureReplay`](src/capture/timed_stream_replay.rs#L125). [`write_stream_capture`](src/capture/stream_capture.rs#L170)
 writes validated borrowed chunks and schedules without allocating. Stream and
 datagram containers share a bounded record codec but use distinct signatures;
 each loader rejects the other transport's format.
@@ -4813,11 +5442,11 @@ nanoseconds below one billion. Empty chunks, equal-offset bursts, maximum
 `Duration` offsets and empty captures are valid; unknown versions and trailing
 bytes are rejected. Chunks may split or coalesce protocol frames.
 
-`DatagramBatchLimits` supplies count, per-chunk and aggregate payload budgets.
+[`DatagramBatchLimits`](src/protocols/datagram.rs#L13) supplies count, per-chunk and aggregate payload budgets.
 Metadata is reserved only after count validation; payloads grow after bounded
 successful reads rather than immediately reserving a declared hostile length.
-`StreamCaptureError::Container` exposes typed format/I/O errors through
-`CaptureContainerError`; shared limit errors retain the datagram batch names.
+[`StreamCaptureError::Container`](src/capture/stream_capture.rs#L33) exposes typed format/I/O errors through
+[`CaptureContainerError`](src/capture/capture_container.rs#L27); shared limit errors retain the datagram batch names.
 The loader returns only complete validated data, independently owned from input.
 
 Writer validation leaves output untouched. I/O failures can leave a written
@@ -4831,9 +5460,9 @@ ownership, writer failure guarantees and native file-to-timed-SoupBinTCP replay.
 
 ## Timed WebSocket message replay
 
-`TimedWebSocketFixtureReplay` replays complete data and control messages through
-a caller-owned receive buffer. Supply a budget-validated `DatagramBatch`, one
-`WebSocketFixtureMessageKind` tag and one nondecreasing `Duration` offset per
+[`TimedWebSocketFixtureReplay`](src/capture/websocket_replay.rs#L202) replays complete data and control messages through
+a caller-owned receive buffer. Supply a budget-validated [`DatagramBatch`](src/protocols/datagram.rs#L147), one
+[`WebSocketFixtureMessageKind`](src/capture/websocket_replay.rs#L25) tag and one nondecreasing `Duration` offset per
 payload. Shared batch limits apply to message count, per-message bytes and total
 payload bytes. Construction validates tag counts and text UTF-8 before schedule
 validation. Binary payloads stay opaque; malformed JSON is preserved as text for
@@ -4853,18 +5482,18 @@ not encode wire-frame fragmentation/masking or transport disconnect/reconnect
 events or capture files. Hosts dispatch by tag and own downstream parser state;
 delivery cannot be rolled back after a parser error. Scheduled arrival offsets
 are metadata and do not rewrite payload exchange timestamps or parser receive
-time policy. Binance's `replay_raw_messages` keeps its receive timestamps at zero;
+time policy. Binance's [`BinanceAdapter::replay_raw_messages`](src/venues/binance/mod.rs#L348) keeps its receive timestamps at zero;
 fixtures need explicit exchange timestamps for fully deterministic event output.
 See `tests/websocket_replay.rs` for Unicode/binary/empty messages, prevalidation,
 retry guarantees and punctual/late Binance event and parse-error equivalence.
 
 ## WebSocket message capture files
 
-`WebSocketCapture::open(path, limits)` and `read_from(reader, limits)` load owned
+[`WebSocketCapture::open(path, limits)`](src/capture/websocket_capture.rs#L143) and [`read_from(reader, limits)`](src/capture/websocket_capture.rs#L164) load owned
 complete text/binary messages, validated types and arrival offsets.
-`write_websocket_capture` writes a bounded payload batch, type tags and schedule
-without allocating. Collect `payloads()` references into a `DatagramBatch`, then
-pass it with `kinds()` and `offsets()` to `TimedWebSocketFixtureReplay`.
+[`write_websocket_capture`](src/capture/websocket_capture.rs#L229) writes a bounded payload batch, type tags and schedule
+without allocating. Collect `payloads()` references into a [`DatagramBatch`](src/protocols/datagram.rs#L147), then
+pass it with `kinds()` and `offsets()` to [`TimedWebSocketFixtureReplay`](src/capture/websocket_replay.rs#L202).
 
 Version 1 begins with `OFWSCAP\0`, little-endian `u32` version and record count.
 Each record stores little-endian `u64` elapsed seconds, `u32` nanoseconds, `u32`
@@ -4874,7 +5503,7 @@ bytes are rejected; text must be UTF-8, while binary stays opaque. Equal offsets
 empty messages, empty captures and the full `Duration` range are supported.
 Datagram, stream and WebSocket loaders reject each other's signatures.
 
-Shared `DatagramBatchLimits` bound message count, per-message bytes and total
+Shared [`DatagramBatchLimits`](src/protocols/datagram.rs#L13) bound message count, per-message bytes and total
 payload bytes. Container checks precede type/text validation; only a complete
 validated capture is returned. Tags and other metadata consume additional
 count-bounded storage, with allocator overhead beyond logical payload budgets.
@@ -4892,7 +5521,7 @@ truncation, every writer failure boundary and native file-to-timed-Binance repla
 
 ## WebSocket Ping/Pong capture and replay
 
-`WebSocketFixtureMessageKind::Ping` and `Pong` retain complete opaque control
+[`WebSocketFixtureMessageKind::Ping`](src/capture/websocket_replay.rs#L31) and [`Pong`](src/capture/websocket_replay.rs#L33) retain complete opaque control
 payloads through the existing capture and timed replay APIs. Version-1 capture
 tags are `3` for Ping and `4` for Pong; existing text/binary records retain their
 bytes and tags. Unknown tags still fail closed. Older readers reject new tags.
@@ -4914,10 +5543,10 @@ described below; transport connection events remain separate work.
 
 ## WebSocket Close capture and replay
 
-`WebSocketFixtureMessageKind::Close` uses capture tag `5`. Its payload is either
+[`WebSocketFixtureMessageKind::Close`](src/capture/websocket_replay.rs#L35) uses capture tag `5`. Its payload is either
 empty or a two-byte network-order status followed by a UTF-8 reason, within the
-125-byte total control limit. `WebSocketFixtureClose::decode` returns a borrowed
-view with `code()` and `reason()`, without allocating or modifying input.
+125-byte total control limit. [`WebSocketFixtureClose::decode`](src/websocket/websocket_close.rs#L98) returns a borrowed
+view with `code()` and [`reason()`](src/venues/nasdaq/itch.rs#L327), without allocating or modifying input.
 Empty payloads return no code and an empty reason. A one-byte payload is invalid.
 
 The decoder follows the payload structure in
@@ -4940,14 +5569,14 @@ literal capture tags, retry guarantees and post-Close record preservation.
 
 ## Timed WebSocket session-event replay
 
-`TimedWebSocketSessionReplay` combines existing data/control messages with
-`WebSocketSessionEventKind::{Connected, Disconnected, ConnectFailed}` observations.
-Supply a bounded `DatagramBatch`, event kinds and nondecreasing elapsed offsets.
-`Connected` requires an empty payload. Disconnection and failed-connect payloads
+[`TimedWebSocketSessionReplay`](src/capture/websocket_session_replay.rs#L179) combines existing data/control messages with
+[`WebSocketSessionEventKind::{Connected, Disconnected, ConnectFailed}`](src/capture/websocket_session_replay.rs#L23) observations.
+Supply a bounded [`DatagramBatch`](src/protocols/datagram.rs#L147), event kinds and nondecreasing elapsed offsets.
+[`Connected`](src/capture/websocket_session_replay.rs#L27) requires an empty payload. Disconnection and failed-connect payloads
 are optional UTF-8 diagnostics under the same per-event/aggregate byte budgets.
 Message payloads reuse the existing text, binary, Ping/Pong and Close validators.
 
-Polling returns `WebSocketSessionReplayDecision::{Waiting, Delivered, EndOfInput}`.
+Polling returns [`WebSocketSessionReplayDecision::{Waiting, Delivered, EndOfInput}`](src/capture/websocket_session_replay.rs#L41).
 Complete payloads and kinds are preserved, including empty markers, duplicate
 observations and messages recorded outside a connected interval. A disconnection
 or Close message does not end replay. No lifecycle order is enforced or repaired;
@@ -4961,15 +5590,15 @@ waits and EOF update only the clock sample. Cloning retains independent position
 and time; rewind restarts only the trace and its clock origin. No connection ID,
 direction or wall-clock mapping is inferred. See `tests/websocket_session_replay.rs`
 for validation/retry boundaries and punctual/late reconnect traces dispatched to
-the real `WebSocketPolicyState`. Session-event capture files are described below.
+the real [`WebSocketPolicyState`](src/websocket/websocket_policy.rs#L157). Session-event capture files are described below.
 
 ## WebSocket session-event capture files
 
-`WebSocketSessionCapture::open(path, limits)` and `read_from(reader, limits)`
+[`WebSocketSessionCapture::open(path, limits)`](src/capture/websocket_session_capture.rs#L119) and [`read_from(reader, limits)`](src/capture/websocket_session_capture.rs#L141)
 load owned message/lifecycle payloads, kinds and elapsed offsets.
-`write_websocket_session_capture` validates all inputs before allocation-free
-output. Collect `payloads()` references into a bounded `DatagramBatch`, then
-pass it with `kinds()` and `offsets()` to `TimedWebSocketSessionReplay`.
+[`write_websocket_session_capture`](src/capture/websocket_session_capture.rs#L209) validates all inputs before allocation-free
+output. Collect `payloads()` references into a bounded [`DatagramBatch`](src/protocols/datagram.rs#L147), then
+pass it with `kinds()` and `offsets()` to [`TimedWebSocketSessionReplay`](src/capture/websocket_session_replay.rs#L179).
 
 Version 1 uses the distinct `OFWSEVT\0` signature and the existing tagged record
 layout: little-endian `u32` version/count, then records with `u64` seconds, `u32`
@@ -4997,7 +5626,7 @@ external context. Capture/replay does not implement transport or retry policy.
 
 ## Coordinated Nasdaq metadata
 
-With `nasdaq_itch`, `ItchMetadataState` composes Stock Directory, Trading Action,
+With [`nasdaq_itch`](Cargo.toml#L27), [`ItchMetadataState`](src/venues/nasdaq/itch_metadata.rs#L32) composes Stock Directory, Trading Action,
 Reg SHO, System Event and MWCB observations under one explicit generation.
 Construction preallocates locate/provenance tables; admission and copied queries
 allocate nothing. Generation IDs strictly increase. Rebuild resets all metadata,
@@ -5025,11 +5654,11 @@ assert!(metadata.ready_barrier(1, 0).is_err());
 # fn main() {}
 ```
 
-Directory is always required. `ItchMetadataPolicy::default()` requires all six
+Directory is always required. [`ItchMetadataPolicy::default()`](src/venues/nasdaq/itch_metadata/contracts.rs#L73) requires all six
 components; hosts explicitly select optional controls, particularly MWCB status
 which may be absent. A missing status never becomes a synthetic no-breach value.
 Unknown required control bytes always block readiness. Optional unknowns follow
-`BlockObserved` or `AllowOptional`. Raw directory attributes/control codes remain
+[`BlockObserved`](src/venues/nasdaq/itch_metadata/contracts.rs#L60) or [`AllowOptional`](src/venues/nasdaq/itch_metadata/contracts.rs#L63). Raw directory attributes/control codes remain
 available; this policy interprets unknown states only in `H`/`Y`/`S`/`W` enums.
 
 Optional maximum age applies to each required observation's original host receive
@@ -5039,12 +5668,12 @@ unrelated messages never refresh metadata evidence. Copied snapshots preserve
 common generation/session/origin, per-component sequence/time and the exact
 policy used. Exchange timestamps since midnight are retained as raw observations.
 
-For retained/retransmitted payloads, `admit_observed_payload` separates original
+For retained/retransmitted payloads, [`ItchMetadataState::admit_observed_payload`](src/venues/nasdaq/itch_metadata/admission.rs#L48) separates original
 receipt time from the monotonic host admission clock. Original receipts can be
 out of application order; neither replay nor duplicates refresh metadata age.
-The existing `admit_payload` keeps its single-clock behavior. Ready snapshots
-expose `freshness_deadline_ns`, the earliest representable exclusive expiry of
-required evidence, and barriers expose their actual `metadata_revision` sequence.
+The existing [`ItchMetadataState::admit_payload`](src/venues/nasdaq/itch_metadata/admission.rs#L24) keeps its single-clock behavior. Ready snapshots
+expose [`ItchMetadataSnapshot::freshness_deadline_ns`](src/venues/nasdaq/itch_metadata/readiness.rs#L61), the earliest representable exclusive expiry of
+required evidence, and barriers expose their actual [`ItchMetadataReadyBarrier::metadata_revision`](src/venues/nasdaq/itch_metadata/readiness.rs#L228) sequence.
 Combine that expiry with host permission deadlines and revalidate the owner-bound
 barrier; absence of a finite expiry does not grant readiness or permission.
 
@@ -5056,8 +5685,8 @@ Exact immediate duplicates are idempotent. Input after invalidation cannot reope
 readiness. See the [Nasdaq specification](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHSpecification.pdf)
 for the source lifecycle and day-scoped locate rules.
 
-`ready_barrier` proves metadata requirements for one locate, owner and generation.
-Consumers call `validate_barrier` immediately before handoff and inspect its
+[`ItchMetadataState::ready_barrier`](src/venues/nasdaq/itch_metadata/readiness.rs#L321) proves metadata requirements for one locate, owner and generation.
+Consumers call [`ItchMetadataState::validate_barrier`](src/venues/nasdaq/itch_metadata/readiness.rs#L346) immediately before handoff and inspect its
 policy against their own requirements. New metadata conservatively obsoletes all
 older barriers; unrelated payloads advance continuity without obsoleting them.
 Validation rechecks freshness and invalidation. Known halts, restrictions and
@@ -5067,17 +5696,17 @@ recovery, normalization and runtime/OMS consumer enforcement are separate owners
 
 ## Owned CME packet recovery
 
-`CmeMdpBufferedRecovery` owns one channel/generation, a fixed registered set of
-`CmeMdpMbpRecoverySession` books and bounded complete-packet bytes/descriptors.
-`CmeMdpRetentionLimits` independently bounds retained packet count, retained
+[`CmeMdpBufferedRecovery`](src/venues/cme/cme_buffered.rs#L37) owns one channel/generation, a fixed registered set of
+[`CmeMdpMbpRecoverySession`](src/venues/cme/cme_recovery_session.rs#L124) books and bounded complete-packet bytes/descriptors.
+[`CmeMdpRetentionLimits`](src/venues/cme/cme_buffered/contracts.rs#L19) independently bounds retained packet count, retained
 bytes, accepted datagram length and instrument count. Construction reserves all
 owner storage. Candidate copying scales with configured book count/depth; host
 decoders control their own work and must use the selected schema's limits.
 
 Canonical CME `MsgSize` includes the two-byte size field itself, as specified by
 [CME's SBE Message Header](https://cmegroupclientsite.atlassian.net/wiki/spaces/EPICSANDBOX/pages/457325932).
-Use `CmeMdpUdpPacket::wire_messages`, `CmeMdpAdmittedPacket::wire_messages` and
-`CmeMdpChannelSequencer::admit_wire_bytes` / `admit_wire_packet`. These validate
+Use [`CmeMdpUdpPacket::wire_messages`](src/venues/cme/cme_wire.rs#L89), [`CmeMdpAdmittedPacket::wire_messages`](src/venues/cme/cme_wire.rs#L16) and
+[`CmeMdpChannelSequencer::admit_wire_bytes`](src/venues/cme/cme_wire.rs#L104) / [`CmeMdpChannelSequencer::admit_wire_packet`](src/venues/cme/cme_wire.rs#L115). These validate
 every frame/fixed root before admission. Existing `messages()` iterators retain
 their legacy generic-prefix convention (size excludes the prefix); existing
 admission methods retain lazy-message semantics. No ambiguous auto-detection is
@@ -5100,9 +5729,9 @@ assert_eq!(owner.retained_packets(), 0);
 
 `on_packet_with` receives an exact-profile decoder callback. Iterate canonical
 messages, validate the deployed schema/layout with the existing MBP decoder,
-and submit every applicable row to `CmeMdpPacketApplication::observe_entry`.
-`contains_instrument` supports explicit filtering to the registered book scope.
-Returning `Ok(())` asserts complete application acceptance; propagate decoder
+and submit every applicable row to [`CmeMdpPacketApplication::observe_entry`](src/venues/cme/cme_buffered/application.rs#L58).
+[`contains_instrument`](src/venues/cme/cme_buffered/application.rs#L42) supports explicit filtering to the registered book scope.
+Returning [`Ok(())`](src/venues/cqg/book.rs#L40) asserts complete application acceptance; propagate decoder
 errors. Checked-entry errors poison the transaction even if accidentally ignored.
 Callbacks are statically dispatched and must be deterministic/idempotent without
 external publication: recovery invokes them for capture validation and replay.
@@ -5115,8 +5744,8 @@ differing complete bytes, including gateway timestamps, fail closed. Count/byte
 overflow preserves prior retained packets and returns an explicit `Failed`
 outcome. No failed generation implicitly returns to live.
 
-Prepare decoded snapshots through `prepare_snapshot`, then pass exactly one
-owner/generation-bound plan per registered instrument to `recover_with_snapshots`.
+Prepare decoded snapshots through [`CmeMdpBufferedRecovery::prepare_snapshot`](src/venues/cme/cme_buffered.rs#L437), then pass exactly one
+owner/generation-bound plan per registered instrument to [`CmeMdpBufferedRecovery::recover_with_snapshots`](src/venues/cme/cme_buffered/replay.rs#L24).
 The owner stages capture boundaries, validates each snapshot, proves continuous
 packet coverage above the minimum snapshot anchor and applies only newer
 per-instrument updates. Quiet books use admitted channel progress without fake
@@ -5128,18 +5757,18 @@ Only complete accepted replay publishes all books/channel and clears retained
 storage. Any decode/book/time/sequence rejection, including a late replay failure,
 leaves all published books and retained bytes available for retry. Pending
 snapshots publish nothing. External callback effects cannot be rolled back.
-`reset_from_live` is an explicit new-generation replacement using trusted live
+[`CmeMdpBufferedRecovery::reset_from_live`](src/venues/cme/cme_buffered.rs#L496) is an explicit new-generation replacement using trusted live
 books; only successful reset discards retained data and invalidates old plans.
 This component owns retention/application, while sockets, recovery scheduling,
 wire-snapshot ingestion and normalized runtime events remain separate contracts.
 
 ## Bounded HTTP snapshot fetching
 
-`transport::HttpTransport` executes one owned HTTP/1.0/1.1 request against an
-explicitly resolved peer. HTTPS uses `HttpEndpoint::https` and the existing
-`transport-tls` opt-in; the TLS verification name also determines the HTTP Host.
+[`transport::HttpTransport`](src/transport/http/client.rs#L22) executes one owned HTTP/1.0/1.1 request against an
+explicitly resolved peer. HTTPS uses [`HttpEndpoint::https`](src/transport/http/contracts.rs#L209) and the existing
+[`transport-tls`](Cargo.toml#L20) opt-in; the TLS verification name also determines the HTTP Host.
 Certificate and hostname verification remain enabled, with optional explicit
-roots/client identity supplied through `TransportTlsConfig`.
+roots/client identity supplied through [`TransportTlsConfig`](src/transport/tls.rs#L17).
 
 ```rust
 use of_adapters::transport::{HttpEndpoint, HttpLimits, HttpMethod, HttpRequest,
@@ -5189,17 +5818,17 @@ and recovery scheduling; venue-specific snapshot integration remains separate.
 
 ## Binance REST bootstrap and automatic depth recovery
 
-With the `binance` feature, `binance::BinanceSnapshotAdapter` composes the existing
+With the `binance` feature, [`binance::BinanceSnapshotAdapter`](src/venues/binance/snapshot_service.rs#L86) composes the existing
 WebSocket adapter, bounded HTTP transport and price-keyed reconciler into the same
-`MarketDataAdapter` runtime contract. Existing provider factories and the standalone
+[`MarketDataAdapter`](src/contracts/adapter_contract.rs#L49) runtime contract. Existing provider factories and the standalone
 supplied-snapshot API retain their behavior. The service is selected explicitly by
 Rust hosts; it is not a new legacy provider enum variant or C configuration schema.
 The constructor's rustdoc example assembles local gateways without network I/O.
 
-Supply a resolved `HttpEndpoint`, existing WebSocket `AdapterConfig` and validated
-`BinanceSnapshotPolicy`. HTTPS requires explicit `transport-tls` and verified
+Supply a resolved [`HttpEndpoint`](src/transport/http/contracts.rs#L172), existing WebSocket [`AdapterConfig`](src/contracts/adapter_config.rs#L11) and validated
+[`BinanceSnapshotPolicy`](src/venues/binance/snapshot_service/contracts.rs#L119). HTTPS requires explicit [`transport-tls`](Cargo.toml#L20) and verified
 Host/certificate identity; missing backend support is rejected before connecting.
-REST paths are fixed to `/api/v3/depth`; canonical Binance symbol identifiers are
+REST paths are fixed to [`/api/v3/depth`](src/venues/nasdaq/itch_bridge/contracts.rs#L125); canonical Binance symbol identifiers are
 percent-encoded as UTF-8. Subscription identity uses the exchange's exact symbol
 spelling/case. Controls/quotes/backslashes are rejected before WebSocket command
 construction. Requested depth must fit both the retained level cap and REST limit.
@@ -5238,8 +5867,8 @@ publishes no new book. Global connection/budget/worker errors leave caller outpu
 and accepted book contents unchanged; diagnostic readiness closes. Trades retain
 the underlying adapter behavior and are independent of depth recovery readiness.
 
-Poll regularly to advance scheduling. `snapshot_status`, `depth_ready`,
-`depth_snapshot`, `retained_messages`, `retained_bytes` and `rest_blocked` expose
+Poll regularly to advance scheduling. [`BinanceSnapshotAdapter::snapshot_status`](src/venues/binance/snapshot_service.rs#L194), [`BinanceSnapshotAdapter::depth_ready`](src/venues/binance/snapshot_service.rs#L210),
+[`BinanceSnapshotAdapter::depth_snapshot`](src/venues/binance/snapshot_service.rs#L217), `retained_messages`, `retained_bytes` and [`BinanceSnapshotAdapter::rest_blocked`](src/venues/binance/snapshot_service.rs#L231) expose
 progress without raw payloads. Accepted books remain diagnostic during recovery;
 check readiness before using them as live data. Errors preserve their underlying
 HTTP/TLS cause even after attempts are exhausted. Failed symbols stay closed for their generation; an explicit resubscription or a
@@ -5249,8 +5878,8 @@ timeout before observing cancellation. No detached retry tasks remain.
 
 ## Atomic Binance snapshot replay
 
-In opt-in reconciled mode, `BinanceAdapter::install_depth_snapshot_with_replay`
-validates a supplied REST snapshot and borrowed `BinanceDepthReplayMessage` input
+In opt-in reconciled mode, [`BinanceAdapter::install_depth_snapshot_with_replay`](src/venues/binance/reconciled/replay.rs#L92)
+validates a supplied REST snapshot and borrowed [`BinanceDepthReplayMessage`](src/venues/binance/reconciled/replay.rs#L17) input
 in receive order, then publishes only one final price-rank projection. Every
 newer range must bridge the next required ID; covered messages are still fully
 validated. At least one bridging increment is required. A valid snapshot without
@@ -5266,18 +5895,18 @@ The method's rustdoc example runs without external network access.
 
 ## Composable venue SDK
 
-`of_adapters::sdk::AdapterBuilder` combines an open transport and an
-`AdapterProcessor` into `ComposedAdapter`, which implements the existing
-`MarketDataAdapter` contract and can be passed directly to `of_runtime::Engine`.
-`StreamTransport` (TCP or verified TLS) and `DatagramTransport` (unicast/multicast)
-implement `AdapterTransport`; custom deterministic or host transports can implement
+[`of_adapters::sdk::AdapterBuilder`](src/sdk/adapter.rs#L25) combines an open transport and an
+[`AdapterProcessor`](src/sdk/contracts.rs#L243) into [`ComposedAdapter`](src/sdk/adapter.rs#L142), which implements the existing
+[`MarketDataAdapter`](src/contracts/adapter_contract.rs#L49) contract and can be passed directly to `of_runtime::Engine`.
+[`StreamTransport`](src/transport/stream.rs#L161) (TCP or verified TLS) and [`DatagramTransport`](src/transport/datagram.rs#L68) (unicast/multicast)
+implement [`AdapterTransport`](src/sdk/contracts.rs#L204); custom deterministic or host transports can implement
 that extension trait. Opening, endpoint resolution and any subsequent replacement
 are explicit host operations. Legacy provider enums and factory calls stay valid.
 
 A processor owns its venue's framer, codec, session/profile and recovery composition.
 It receives borrowed stream chunks or complete datagrams with source provenance,
 and idle ticks when no input is available. It stages commands through
-`AdapterCommands` and normalized output through `AdapterEvents`. Both sinks enforce
+[`AdapterCommands`](src/sdk/effects.rs#L112) and normalized output through [`AdapterEvents`](src/sdk/effects.rs#L38). Both sinks enforce
 preallocated count/byte budgets; ignored sink errors still reject the operation.
 The SDK bounds subscriptions and identifiers, filters unsubscribed/late events and
 book levels beyond requested depth, and uses static dispatch and sorted subscription
@@ -5296,7 +5925,7 @@ Panics are not caught, and plugin allocations/side effects cannot be made transa
 by the SDK. Diagnostics redact transport, processor and effect payloads.
 
 The legacy trait methods use a validated per-operation timeout. Typed `*_with`
-methods accept a shared absolute `TransportControl`, allowing host cancellation and
+methods accept a shared absolute [`TransportControl`](src/transport/control.rs#L117), allowing host cancellation and
 a deadline spanning multiple operations. Health and operational status expose SDK
 lifecycle, truthful host-selected mode, subscriptions and bounded publication capacity.
 
@@ -5313,5 +5942,5 @@ rustdoc example shows typed assembly without requiring network access in doctest
 - normalize every provider event into `BookUpdate` or `TradePrint`
 - treat `poll()` as the public emission point
 - make `health()` useful for operators, not just for tests
-- decide how reconnect/backoff affects `degraded`
+- decide how reconnect/backoff affects [`degraded`](src/contracts/adapter_status.rs#L25)
 - ensure unsubscribe removes future delivery for the symbol
