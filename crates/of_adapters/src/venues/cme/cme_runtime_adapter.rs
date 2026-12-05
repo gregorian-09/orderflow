@@ -51,13 +51,19 @@ pub enum CmeMdpRuntimeAdapterError {
     /// A completed CME event could not be represented by runtime events.
     Normalization(CmeMdpRuntimeEventError),
     /// A packet or baseline refers to a missing or non-futures definition.
-    MissingFuturesDefinition { security_id: i32 },
+    MissingFuturesDefinition {
+        /// CME SecurityID whose futures identity, definition, or baseline metadata is unavailable or unusable.
+        security_id: i32,
+    },
     /// A packet completed an event without the timestamps needed by `RawEvent`.
     MissingEventTimestamp,
     /// A definition changed while a match event was incomplete.
     DefinitionDuringOpenEvent,
     /// Fixed-capacity staging or pending output was exhausted.
-    CapacityExceeded { capacity: usize },
+    CapacityExceeded {
+        /// Capacity limit reported by the operation, expressed in that resource's units.
+        capacity: usize,
+    },
     /// The adapter has not installed a trusted baseline.
     BaselineMissing,
     /// An operation requires a connected adapter.
