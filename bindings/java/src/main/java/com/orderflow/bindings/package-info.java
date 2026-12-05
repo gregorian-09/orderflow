@@ -40,9 +40,9 @@
  *
  * <h2>Project Docs</h2>
  * <ul>
- *   <li><a href="https://github.com/gregorian-09/orderflow/tree/main/docs/handbook">Handbook</a></li>
- *   <li><a href="https://github.com/gregorian-09/orderflow/tree/main/docs/api">API Reference</a></li>
- *   <li><a href="https://github.com/gregorian-09/orderflow/tree/main/docs/bindings/java.md">Java Binding Guide</a></li>
+ *   <li><a href="https://github.com/gregorian-09/orderflow/tree/main/docs">Orderflow Reference</a></li>
+ *   <li><a href="https://github.com/gregorian-09/orderflow/tree/main/docs/api-reference">API Reference</a></li>
+ *   <li><a href="https://github.com/gregorian-09/orderflow/tree/main/docs/guides/integrate-with-c-python-or-java.md#java">Java Integration Guide</a></li>
  * </ul>
  */
 package com.orderflow.bindings;

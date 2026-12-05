@@ -95,7 +95,7 @@ Highlights:
   [`OrderflowEngine.validateSignalReplay`](src/main/java/com/orderflow/bindings/OrderflowEngine.java#L184)
 - manifest/header-driven JNA declaration generation with CI drift checks,
   while typed high-level wrappers and lifecycle ownership remain manual
-- analytics-to-execution examples in this README and the [signal evaluation](../../docs_v1/guides/evaluate-a-signal.md) and [order submission](../../docs_v1/guides/submit-and-reconcile-an-order.md) guides
+- analytics-to-execution examples in this README and the [signal evaluation](../../docs/guides/evaluate-a-signal.md) and [order submission](../../docs/guides/submit-and-reconcile-an-order.md) guides
 - existing native resolution behavior remains available: explicit path,
   `ORDERFLOW_LIBRARY_PATH`, then local debug library
 
@@ -898,7 +898,7 @@ mvn -q -f bindings/java/pom.xml exec:java -Dexec.mainClass=com.orderflow.example
 ## Documentation and Links
 
 - JavaDoc: https://javadoc.io/doc/io.github.gregorian-09/orderflow-java-binding
-- [Java integration guide](../../docs_v1/guides/integrate-with-c-python-or-java.md)
-- [Java runtime reference](../../docs_v1/api-reference/java-runtime.md)
-- [Java execution reference](../../docs_v1/api-reference/java-execution.md)
+- [Java integration guide](../../docs/guides/integrate-with-c-python-or-java.md)
+- [Java runtime reference](../../docs/api-reference/java-runtime.md)
+- [Java execution reference](../../docs/api-reference/java-execution.md)
 - [Changelog](../../CHANGELOG.md)
