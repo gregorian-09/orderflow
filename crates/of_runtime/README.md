@@ -255,7 +255,7 @@ Runtime capabilities and integration:
   in the host application;
 - the recommended live architecture is now two explicit planes: market-data
   runtime for analytics and execution engine for orders;
-- the [signal guide](../../docs_v1/guides/evaluate-a-signal.md) shows how to gate execution intent using signal snapshots,
+- the [signal guide](../../docs/guides/evaluate-a-signal.md) shows how to gate execution intent using signal snapshots,
   [`DataQualityFlags`](../of_core/src/analytics/quality.rs#L43), risk limits, and route capabilities;
 - dashboard and metrics workflows continue to observe market-data health while
   execution health is exposed through the execution APIs.

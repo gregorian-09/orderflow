@@ -188,7 +188,7 @@ Create the service with [`ItchRecoveryService::connect`](src/venues/nasdaq/itch_
 Enable [`transport-tls`](Cargo.toml#L20) for verified GLIMPSE TLS. Call [`ItchRecoveryService::poll`](src/venues/nasdaq/itch_service/mod.rs#L238) regularly to drive
 I/O, idle deadlines, and scheduled retries; connect attempts are synchronously
 bounded. Book continuity does not establish metadata readiness or permission.
-See the [Nasdaq ITCH reference](../../docs_v1/api-reference/nasdaq-itch.md) for the service and recovery API.
+See the [Nasdaq ITCH reference](../../docs/api-reference/nasdaq-itch.md) for the service and recovery API.
 
 ```rust
 # #[cfg(feature = "nasdaq_itch")]
@@ -231,7 +231,7 @@ classification provenance available alongside unclassified/non-printable
 observations. Later snapshot-covered trade-history gaps fail closed by default;
 quote-only recovery requires an explicit policy and reports the gap. Broken
 trades require host analytics rebuild because RawEvent has no retraction form.
-See the [Nasdaq ITCH reference](../../docs_v1/api-reference/nasdaq-itch.md).
+See the [Nasdaq ITCH reference](../../docs/api-reference/nasdaq-itch.md).
 
 ```rust,no_run
 # #[cfg(feature = "nasdaq_itch")]
@@ -2012,7 +2012,7 @@ configuration, issue TCP replay or market-recovery requests, or implement the
 full channel-reset workflow. The optional [`CmeMdpBufferedRecovery`](src/venues/cme/cme_buffered.rs#L37) owns bounded
 retention/application separately from service orchestration. Local conformance and
 benchmark results are not AutoCert+ or production evidence. See the
-[CME channel and MBP reference](../../docs_v1/api-reference/cme-channel-and-mbp.md) for the
+[CME channel and MBP reference](../../docs/api-reference/cme-channel-and-mbp.md) for the
 deployment contract, recovery barriers, and certification boundary.
 
 ## CME Instrument-Level Sequence Boundary
@@ -5218,7 +5218,7 @@ adapter must bound its ingress and event queues, validate provider identity and
 sequence domains, preserve actual exchange/receive timestamps, define recovery
 and shutdown behavior, and report degraded health when it loses data. See the
 [production Nasdaq composition](#production-composition-nasdaq-feed-into-the-runtime)
-for a complete built-in bridge workflow, or the [adapter authoring guide](../../docs_v1/guides/add-a-market-data-adapter.md)
+for a complete built-in bridge workflow, or the [adapter authoring guide](../../docs/guides/add-a-market-data-adapter.md)
 for the provider-extension path.
 
 ```rust

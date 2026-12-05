@@ -54,7 +54,7 @@ What changes for signal authors:
 - signal modules still consume analytics and quality state; they do not submit
   orders directly;
 - execution is an application-level decision made after signal and risk gating;
-- the [signal guide](../../docs_v1/guides/evaluate-a-signal.md) explains signal evaluation, and the [language integration guide](../../docs_v1/guides/integrate-with-c-python-or-java.md) covers C, Python, and Java hosts;
+- the [signal guide](../../docs/guides/evaluate-a-signal.md) explains signal evaluation, and the [language integration guide](../../docs/guides/integrate-with-c-python-or-java.md) covers C, Python, and Java hosts;
 - replay parity remains the recommended validation path before a signal is
   allowed to drive an execution adapter;
 - custom signal modules remain source-compatible with the existing trait.

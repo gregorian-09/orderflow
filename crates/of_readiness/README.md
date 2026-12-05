@@ -321,7 +321,7 @@ integration links point to their actual method implementations.
 
 ## Related References
 
-- [Runtime readiness and startup](../../docs_v1/operations-and-compatibility/startup-and-readiness.md)
+- [Runtime readiness and startup](../../docs/operations-and-compatibility/startup-and-readiness.md)
 - [Runtime isolation and recovery](../of_runtime/README.md)
 - [Persistence and recovery](../of_persist/README.md)
 - [Execution order lifecycle](../of_execution/README.md)
