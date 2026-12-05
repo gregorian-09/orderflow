@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "orderflow-gregorian09"
-version = "0.5.0"
+version = "0.6.0"
 description = "Python ctypes binding for the Orderflow C API"
 requires-python = ">=3.10"
 readme = "README.md"
@@ -32,7 +32,7 @@ Repository = "https://github.com/gregorian-09/orderflow"
 Issues = "https://github.com/gregorian-09/orderflow/issues"
 Changelog = "https://github.com/gregorian-09/orderflow/blob/main/CHANGELOG.md"
 API = "https://github.com/gregorian-09/orderflow/tree/main/docs/api"
-Handbook = "https://github.com/gregorian-09/orderflow/tree/main/docs/handbook"
+Handbook = "https://github.com/gregorian-09/orderflow/tree/main/docs/concepts"
 
 [tool.setuptools]
 package-dir = {"" = "."}

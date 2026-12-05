@@ -206,7 +206,7 @@ functions = [
 family = "adapters"
 returns = "int32_t"
 ownership = "library_allocated_string"
-introduced = "0.5.0"
+introduced = "0.6.0"
 binding_exposure = "JsonFacade"
 functions = [
   "of_get_wire_profile_inventory_json",

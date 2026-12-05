@@ -89,7 +89,7 @@ use support::{
     symbol_from_ffi, symbol_from_ffi_ref, write_json_to_c_buffer,
 };
 
-const API_VERSION: u32 = 0x0001_0000;
+const API_VERSION: u32 = 0x0001_0001;
 const EXECUTION_API_VERSION: u32 = 0x0001_0000;
 const BUILD_INFO: &[u8] = concat!("of_ffi_c/", env!("CARGO_PKG_VERSION"), "\0").as_bytes();
 const FFI_EVENT_BUFFER_CAP: usize = 32;

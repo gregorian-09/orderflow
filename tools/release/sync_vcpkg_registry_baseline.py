@@ -13,7 +13,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DEFAULT_REGISTRY_REPO = "https://github.com/gregorian-09/orderflow-vcpkg-registry.git"
-DOC_PATH = ROOT / "docs" / "bindings" / "c.md"
+DOC_PATH = ROOT / "docs" / "guides" / "integrate-with-c-python-or-java.md"
 CONFIG_PATH = ROOT / "packaging" / "vcpkg" / "registry" / "vcpkg-configuration.git-example.json"
 
 
