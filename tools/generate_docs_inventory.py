@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_OUTPUT = ROOT / "docs" / "knowledge-system" / "coverage-inventory.md"
+DEFAULT_OUTPUT = ROOT / "docs" / "contributors" / "generated" / "coverage-inventory.md"
 
 RUST_PUBLIC_RE = re.compile(
     r"^\s*pub\s+(?:(?:const|async|unsafe)\s+)*(struct|enum|trait|type|const|static|fn|mod)\s+([A-Za-z_][A-Za-z0-9_]*)"
@@ -164,19 +164,19 @@ def render() -> str:
         "| --- | --- | --- | --- | --- |",
     ]
     references = {
-        "of_core": "docs/handbook/05a-of-core-reference.md",
-        "of_adapters": "docs/handbook/05b-of-adapters-reference.md",
-        "of_signals": "docs/handbook/05c-of-signals-reference.md",
-        "of_persist": "docs/handbook/05d-of-persist-reference.md",
-        "of_runtime": "docs/handbook/05e-of-runtime-reference.md",
-        "of_ffi_c": "docs/handbook/05f-of-ffi-c-reference.md",
-        "of_execution_core": "docs/handbook/05g-of-execution-core-reference.md",
-        "of_execution": "docs/handbook/05h-of-execution-reference.md",
-        "of_execution_adapters": "docs/handbook/05i-of-execution-adapters-reference.md",
-        "of_fix": "docs/handbook/05j-of-fix-reference.md",
-        "of_execution_algos": "docs/handbook/05k-of-execution-algos-reference.md",
-        "of_analytics": "docs/handbook/05l-of-analytics-reference.md",
-        "of_persist_parquet": "docs/handbook/05m-of-persist-parquet-reference.md",
+        "of_core": "docs/api-reference/core-domain-values.md",
+        "of_adapters": "docs/api-reference/market-data-adapter-contract.md",
+        "of_signals": "docs/api-reference/signal-contracts-and-builtins.md",
+        "of_persist": "docs/api-reference/rolling-jsonl-store.md",
+        "of_runtime": "docs/api-reference/runtime-engine.md",
+        "of_ffi_c": "docs/api-reference/c-abi-runtime.md",
+        "of_execution_core": "docs/api-reference/execution-order-contracts.md",
+        "of_execution": "docs/api-reference/execution-engine-and-routes.md",
+        "of_execution_adapters": "docs/api-reference/fix-execution-adapter.md",
+        "of_fix": "docs/api-reference/fix-codec-and-session.md",
+        "of_execution_algos": "docs/api-reference/execution-algorithm-contracts.md",
+        "of_analytics": "docs/api-reference/market-and-execution-quality.md",
+        "of_persist_parquet": "docs/api-reference/parquet-cold-export.md",
     }
     for package in packages:
         source = rel(package.manifest.parent / "src")
@@ -215,7 +215,7 @@ def render() -> str:
             "| FIX and adapters | `of_fix`, `of_execution_adapters` | Codec, sessions, profiles, reports, sequence recovery | `scaffold` |",
             "| Execution algorithms | `of_execution_algos` | Inputs, scheduling, child orders, limits, determinism | `scaffold` |",
             "| Bindings | C header, Python, Java | Exact ABI, ownership, errors, threading, complete workflows | `scaffold` |",
-            "| Operations | `docs/ops`, deployment files | Deployment, observability, latency, security, incident recovery | `scaffold` |",
+            "| Operations | `docs/operations-and-compatibility`, deployment files | Deployment, observability, latency, security, incident recovery | `scaffold` |",
             "",
             "## Required Completion Evidence",
             "",

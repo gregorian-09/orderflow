@@ -13,22 +13,22 @@ except ModuleNotFoundError:  # pragma: no cover - exercised on Python < 3.11
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_OUTPUT = ROOT / "docs" / "reference" / "package-matrix.md"
+DEFAULT_OUTPUT = ROOT / "docs" / "api-reference" / "generated" / "package-matrix.md"
 
-HANDBOOK = {
-    "of_core": "05a-of-core-reference.md",
-    "of_adapters": "05b-of-adapters-reference.md",
-    "of_signals": "05c-of-signals-reference.md",
-    "of_persist": "05d-of-persist-reference.md",
-    "of_runtime": "05e-of-runtime-reference.md",
-    "of_ffi_c": "05f-of-ffi-c-reference.md",
-    "of_execution_core": "05g-of-execution-core-reference.md",
-    "of_execution": "05h-of-execution-reference.md",
-    "of_execution_adapters": "05i-of-execution-adapters-reference.md",
-    "of_fix": "05j-of-fix-reference.md",
-    "of_execution_algos": "05k-of-execution-algos-reference.md",
-    "of_analytics": "05l-of-analytics-reference.md",
-    "of_persist_parquet": "05m-of-persist-parquet-reference.md",
+API_REFERENCE = {
+    "of_core": "core-domain-values.md",
+    "of_adapters": "market-data-adapter-contract.md",
+    "of_signals": "signal-contracts-and-builtins.md",
+    "of_persist": "rolling-jsonl-store.md",
+    "of_runtime": "runtime-engine.md",
+    "of_ffi_c": "c-abi-runtime.md",
+    "of_execution_core": "execution-order-contracts.md",
+    "of_execution": "execution-engine-and-routes.md",
+    "of_execution_adapters": "fix-execution-adapter.md",
+    "of_fix": "fix-codec-and-session.md",
+    "of_execution_algos": "execution-algorithm-contracts.md",
+    "of_analytics": "market-and-execution-quality.md",
+    "of_persist_parquet": "parquet-cold-export.md",
 }
 
 
@@ -100,10 +100,10 @@ def render() -> str:
         name = metadata["name"]
         manifest = item["manifest"]
         readme = manifest.parent / "README.md"
-        reference = HANDBOOK.get(name)
+        reference = API_REFERENCE.get(name)
         local_deps = dependency_names(item["cargo"])
         deps = ", ".join(f"`{dep}`" for dep in local_deps) or "`(none)`"
-        reference_link = f"[handbook](../handbook/{reference})" if reference else "`example`"
+        reference_link = f"[API reference](../{reference})" if reference else "`example`"
         readme_link = f"[README](https://github.com/gregorian-09/orderflow/blob/main/{readme.relative_to(ROOT).as_posix()})" if readme.exists() else "`missing`"
         lines.append(f"| `{name}` | `{metadata['version']}` | {metadata.get('description') or ''} | {deps} | {reference_link} | {readme_link} |")
 
@@ -122,10 +122,10 @@ def render() -> str:
             "",
             "## Version Families",
             "",
-            "- The established market-data/runtime family is published on the `0.5.x` line.",
-            "- Advanced analytics, execution core, OMS helpers, FIX, execution adapters, execution algorithms, and Parquet are independent `0.1.x` crate families.",
-            "- New crates must not be inferred to have the same compatibility maturity as the established runtime crates.",
-            "- Existing package versions, feature defaults, dependency ranges, and public README claims must be reviewed together during release preparation.",
+            "- Package versions and publication status can differ within one repository release.",
+            "- Check the repository release notes and each package manifest before selecting a dependency version.",
+            "- New crates must not be inferred to have the same compatibility maturity as established packages.",
+            "- Review package versions, feature defaults, dependency ranges, and public README claims together during release preparation.",
             "",
         ]
     )

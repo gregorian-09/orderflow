@@ -9,10 +9,9 @@ python3 tools/generate_docs_inventory.py --check
 python3 tools/generate_rust_surface.py --check
 python3 tools/generate_rust_values.py --check
 python3 tools/generate_binding_surface.py --check
+python3 tools/generate_api_inventory.py --check
 python3 tools/generate_package_matrix.py --check
 python3 tools/generate_crate_pages.py --check
-python3 tools/enrich_api_reference.py --check
-python3 tools/enrich_handbook_public_lists.py --check
 
 rust_target_dir="$(mktemp -d "${TMPDIR:-/tmp}/orderflow-rust-docs.XXXXXX")"
 site_dir="$(mktemp -d "${TMPDIR:-/tmp}/orderflow-mkdocs.XXXXXX")"

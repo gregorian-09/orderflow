@@ -1,73 +1,89 @@
-# Orderflow Documentation
+# Orderflow Reference
 
-Orderflow is a developer library for building deterministic market-data,
-analytics, signal, order-management, and execution systems. It is not merely
-a collection of indicators and it is not a broker terminal. It gives an
-application explicit boundaries for observing a market, deciding what to do,
-submitting an order, recording what happened, and recovering when the process
-or venue becomes uncertain.
+Orderflow turns market events into inspectable market state, analytics, and
+signals. It also provides the contracts and components for readiness, order
+management, persistence, and recovery. The integrating application connects
+those pieces and owns its strategy decisions, venue configuration, and final
+permission to trade.
 
-The documentation is written as a connected knowledge system. It starts with
-the domain model, follows data through the market-data and execution planes,
-then descends into exact APIs, language bindings, persistence formats, and
-operational procedures. Start with [How to Read the Documentation](./handbook/00-how-to-read.md)
-if you are new to the project.
+This reference follows the path from the first market event to an order and
+its later review. Every section links important API symbols inline to their
+source declarations or implementations.
 
-Read the rendered documentation at
-[Orderflow Documentation on Read the Docs](https://orderflow-microstructure-engine.readthedocs.io/en/latest/).
-The online portal provides searchable navigation, the complete handbook, and
-the generated Rust API reference. The Markdown files in this directory remain
-the source content and are also useful for offline reading.
+```mermaid
+flowchart LR
+    FEED[Provider feed] --> ADAPTER[Market-data adapter]
+    ADAPTER --> RUNTIME[Runtime]
+    RUNTIME --> CORE[Books and analytics]
+    CORE --> SIGNAL[Signal module]
+    SIGNAL --> HOST[Integrating application]
+    HOST --> READY[Readiness and risk checks]
+    READY --> OMS[Execution and OMS]
+    OMS --> VENUE[Execution venue]
+    RUNTIME --> STORE[Persistence and replay]
+    OMS --> STORE
+    STORE -. reviewed evidence .-> HOST
+```
 
-The rendered portal is configured in the repository root
-[`mkdocs.yml`](https://github.com/gregorian-09/orderflow/blob/main/mkdocs.yml)
-and is suitable for local preview and Read the Docs hosting.
+The arrows show major responsibility handoffs; they do not mean every
+component is automatically connected. The host controls how inputs are joined,
+which signals become intents, and when readiness evidence permits an order.
 
-The documentation is intended for both:
+## Choose a route
 
-- Non-coders who need to understand orderflow concepts and trading workflow.
-- Engineers and contributors who need exact API and architecture details.
+| If you want to… | Start here |
+|---|---|
+| Understand the vocabulary and system boundaries | [Concepts](concepts/README.md) — begin with [System and Data Flow](concepts/system-and-data-flow.md), then read [Symbols, Prices, Quantities, and Time](concepts/symbols-prices-quantities-time.md). |
+| Implement a task in an application | [Guides](guides/README.md) — each page follows a practical task and includes code to adapt in your own IDE or application. |
+| Understand which layer owns a behavior | [Architecture](architecture/README.md) — trace market data, execution, persistence, concurrency, and failure boundaries. |
+| Look up a type, field, method, or exact behavior | [API Reference](api-reference/README.md) — browse contracts with inline links to source declarations and implementations. |
+| Operate, recover, or assess compatibility | [Operations and Compatibility](operations-and-compatibility/README.md) — readiness, recovery, provider evidence, deployment limits, security, and migration. |
+| Change or contribute to the codebase | [Contributors](contributors/README.md) — follow the codebase learning path, contribution guidance, and verification commands. |
 
-The layout follows production-oriented documentation principles:
+## Concepts to know first
 
-- a reader learning what the system means;
-- an engineer implementing a correct integration;
-- an operator recovering and supervising a live deployment;
-- a contributor changing a public contract without breaking users.
+These topics explain what the later guides and API pages mean:
 
-Each important subject is explained in four connected layers: meaning,
-contract, worked use, and design limits. The generated reference indexes then
-make every public declaration searchable without pretending that an inventory
-alone teaches the system.
+- [System and Data Flow](concepts/system-and-data-flow.md) — how events cross the workspace.
+- [Symbols, Prices, Quantities, and Time](concepts/symbols-prices-quantities-time.md) — identity, integer scales, and timestamp meaning.
+- [Trades, Book Updates, and Book Snapshots](concepts/trades-books-and-snapshots.md) — event and state representations.
+- [Sequences, Quality Flags, Readiness, and Recovery](concepts/sequences-quality-readiness-recovery.md) — what data validity and admission evidence establish.
+- [Analytics Windows and Checkpoints](concepts/analytics-windows-and-checkpoints.md) — aggregation state and restoration.
+- [Signals, Orders, Reports, and Fills](concepts/signals-orders-reports-and-fills.md) — how analysis and execution remain distinct.
+- [Persistence, Replay, and Evidence](concepts/persistence-replay-and-evidence.md) — what can be reconstructed and what still needs reconciliation.
 
-## Start Here
+## Use the reference by section
 
-- [How to Read the Documentation](./handbook/00-how-to-read.md)
-- [What Orderflow Is](./handbook/01-orderflow-primer.md)
-- [Domain Foundations](./foundations/README.md)
-- [Release 0.5.0 Notes](./ops/release-0.5.0.md)
-- [Release 0.4.0 Notes](./ops/release-0.4.0.md)
-- [Release 0.3.0 Notes](./ops/release-0.3.0.md)
-- [Handbook Home](./handbook/README.md)
-- [Binding Docs](./bindings/README.md)
-- [API Docs (legacy entry)](./api/README.md)
-- [Ops Docs](./ops/README.md)
-- [Security Docs](./security/README.md)
+- [Guides](guides/README.md): ingest a trade, add an adapter, evaluate a signal, replay data, submit orders, and integrate a language binding.
+- [Architecture](architecture/README.md): follow the market-data, OMS, persistence, ownership, and failure paths.
+- [API Reference](api-reference/README.md): browse the complete public API catalog, grouped by domain and responsibility.
+- [Operations and Compatibility](operations-and-compatibility/README.md): prepare startup, verify evidence, recover state, and plan upgrades.
+- [Contributors](contributors/README.md): understand the source and tests, make a focused change, and choose appropriate checks.
 
-## Recommended Reading Order
+## Rust workspace packages
 
-1. [How to Read the Documentation](./handbook/00-how-to-read.md)
-2. [What Orderflow Is](./handbook/01-orderflow-primer.md)
-3. [Domain Foundations](./foundations/README.md)
-4. [System Architecture](./handbook/04-architecture.md)
-5. [Real Trade Workflow](./handbook/03-trade-workflow.md)
-6. [Building an Orderflow Strategy](./handbook/02-strategy-design.md)
-7. [OMS Architecture](./handbook/09-oms-architecture.md)
-8. [OMS Cookbook](./handbook/10-oms-cookbook.md)
-9. [Low-Latency Design](./handbook/11-low-latency-design.md)
-10. [Persistence and Replay](./persistence/README.md)
-11. [Provider Adapter Authoring](./handbook/12-provider-adapter-authoring.md)
-12. [Recovery and Operations](./handbook/13-recovery-and-operations.md)
-13. [Complete API Reference](./handbook/05-api-reference.md)
-14. [Language Bindings](./bindings/end-to-end.md)
-15. [Contributor Guide](./handbook/06-contributor-guide.md)
+Use this map to jump from a documented responsibility to its crate README. The
+workspace also includes command-line and performance tools; the Python and Java
+bindings are packages outside the Rust workspace.
+
+| Package | Responsibility |
+| --- | --- |
+| [`of_core`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_core/README.md) | Provider-neutral market-data types, in-memory analytics, snapshots, and accumulator checkpoints |
+| [`of_adapters`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/README.md) | Market-data adapter contracts, provider integrations, transports, protocol decoding, capture, and recovery components |
+| [`of_runtime`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_runtime/README.md) | Event orchestration, per-symbol books and analytics, signals, supervision, persistence integration, and diagnostics |
+| [`of_signals`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_signals/README.md) | Signal-module contracts, built-in models, evaluation, validation, and calibration support |
+| [`of_analytics`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_analytics/README.md) | Additional market-quality, liquidity, execution, and related analytics |
+| [`of_readiness`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_readiness/README.md) | Scoped admission based on host-provided identity, recovery, metadata, and permission evidence |
+| [`of_persist`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_persist/README.md) | JSONL and WAL storage, raw capture, checkpoints, bounded replay, and recovery evidence |
+| [`of_persist_parquet`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_persist_parquet/README.md) | Parquet cold-storage export and output verification |
+| [`of_execution_core`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_execution_core/README.md) | Canonical order types, lifecycle primitives, risk contracts, and WAL records |
+| [`of_execution`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_execution/README.md) | Execution routing and OMS engine, risk checks, adapters, journals, recovery, and reports |
+| [`of_execution_algos`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_execution_algos/README.md) | Parent/child execution planning and deterministic algorithm planners |
+| [`of_fix`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_fix/README.md) | Transport-independent FIX framing, validation, and session primitives |
+| [`of_execution_adapters`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_execution_adapters/README.md) | Execution-adapter infrastructure, including transport-injected FIX integration components |
+| [`of_ffi_c`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_ffi_c/README.md) | C ABI exports and the native interface used by language bindings |
+| [`replay_cli`](https://github.com/gregorian-09/orderflow/blob/main/examples/replay_cli/Cargo.toml) | Command-line replay for the supported JSONL store format |
+| [`perf_harness`](https://github.com/gregorian-09/orderflow/blob/main/examples/perf_harness/Cargo.toml) | Deterministic workload profiling and performance measurements |
+
+For language-specific entry points, see the [Python binding](https://github.com/gregorian-09/orderflow/blob/main/bindings/python/README.md)
+and [Java binding](https://github.com/gregorian-09/orderflow/blob/main/bindings/java/README.md) references.

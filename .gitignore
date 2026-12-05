@@ -12,7 +12,6 @@
 /dashboard/__pycache__/
 /tools/__pycache__/
 **/__pycache__/
-docs/ops/examples/.env
 **/*.log
 **/*.tmp
 /new_features.md

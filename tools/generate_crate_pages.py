@@ -14,7 +14,7 @@ except ModuleNotFoundError:  # pragma: no cover - exercised on Python < 3.11
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_OUTPUT = ROOT / "docs" / "reference" / "crates"
+DEFAULT_OUTPUT = ROOT / "docs" / "api-reference" / "generated" / "crates"
 SURFACE_LINE = re.compile(
     r"^\| `([^`]+)` \| `([^`]+)` \| `([^`]+)` \| (.+) \| (.+) \| `(present|review)` \|$"
 )
@@ -131,8 +131,8 @@ def main() -> int:
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    surface = read_audit(ROOT / "docs" / "reference" / "rust-surface.md", SURFACE_LINE)
-    values = read_audit(ROOT / "docs" / "reference" / "rust-values.md", VALUE_LINE)
+    surface = read_audit(ROOT / "docs" / "api-reference" / "generated" / "rust-surface.md", SURFACE_LINE)
+    values = read_audit(ROOT / "docs" / "api-reference" / "generated" / "rust-values.md", VALUE_LINE)
     args.output.mkdir(parents=True, exist_ok=True)
     failures: list[str] = []
     for package in packages():

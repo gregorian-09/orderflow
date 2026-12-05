@@ -17,7 +17,7 @@ from check_binding_parity import (
 )
 
 
-DEFAULT_OUTPUT = ROOT / "docs" / "bindings" / "api-inventory.md"
+DEFAULT_OUTPUT = ROOT / "docs" / "api-reference" / "generated" / "bindings" / "api-inventory.md"
 
 
 def escape_cell(value: object) -> str:

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_OUTPUT = ROOT / "docs" / "bindings" / "surface-audit.md"
+DEFAULT_OUTPUT = ROOT / "docs" / "api-reference" / "generated" / "bindings" / "surface-audit.md"
 JAVA_DECLARATION = re.compile(
     r"^\s*public\s+(?:static\s+|final\s+|abstract\s+|default\s+|native\s+|synchronized\s+)*"
     r"(?P<decl>(?:class|interface|enum|record)\s+\w+|[\w<>, ?\[\]]+\s+\w+\s*(?:\(|;))"

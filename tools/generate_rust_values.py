@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_OUTPUT = ROOT / "docs" / "reference" / "rust-values.md"
+DEFAULT_OUTPUT = ROOT / "docs" / "api-reference" / "generated" / "rust-values.md"
 PUBLIC_CONST = re.compile(
     r"^\s*pub\s+(const|static)\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(.+?)\s*=\s*(.+?);\s*$"
 )

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_OUTPUT = ROOT / "docs" / "reference" / "rust-surface.md"
+DEFAULT_OUTPUT = ROOT / "docs" / "api-reference" / "generated" / "rust-surface.md"
 DECLARATION = re.compile(
     r"^\s*pub\s+(?:(?:const|async|unsafe)\s+)*(struct|enum|trait|type|const|static|fn|mod)\s+([A-Za-z_][A-Za-z0-9_]*)"
 )
