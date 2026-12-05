@@ -5,7 +5,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.6.0] - Unreleased
 ### Added
+
+- Added the first `of_readiness 0.1.0` crate for sharing scoped readiness
+  evidence, epochs, admission, and revocation across runtime, market-data, and
+  execution consumers.
 
 - Added a bounded borrowed decoder for CME channel-310 schema-13 template-52
   Market Recovery Snapshots and connected it to owner-bound buffered replay.
@@ -48,6 +54,9 @@ and this project follows [Semantic Versioning](https://semver.org/).
   and fail-closed recovery/restart handling.
 
 ### Changed
+
+- Incremented the base C ABI version from `1.0` to `1.1` for the additive
+  wire-profile discovery functions. The execution ABI remains at `1.0`.
 
 - Split CME Security Definition contracts, pricing, schema decoding, and state
   into internal modules while preserving crate-root exports. Moved its large
@@ -449,6 +458,9 @@ and this project follows [Semantic Versioning](https://semver.org/).
   evidence collection, and partial-publication recovery in the release policy
   and operational checklist.
 ### Fixed
+- Fixed simulated order replacement transitions to emit the OMS-required
+  pending and accepted reports, preserve cumulative partial fills and average
+  price, and reject undersized output buffers before publishing either report.
 - Make ITCH Stock Directory admission atomic for wrong-length borrowed stock
   and issue-subtype fields. Return `ItchDirectoryError::InvalidFieldLength`
   before changing any mapping or count instead of panicking during a copy.
@@ -1104,8 +1116,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [0.3.0] - 2026-05-09
 This is a non-breaking operational hardening release after `0.2.0`. For the
-complete user-facing release guide, see
-[`docs/ops/release-0.3.0.md`](docs/ops/release-0.3.0.md).
+current package versioning and upgrade guidance, see
+[`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
 ### Added
 - Optional dashboard token authentication through `OF_DASH_TOKEN`, disabled by
@@ -1157,8 +1169,8 @@ complete user-facing release guide, see
 
 ## [0.2.0] - 2026-04-08
 This is the first hardening-focused feature release after the initial `0.1.x`
-line. For the complete user-facing release guide, see
-[`docs/ops/release-0.2.0.md`](/home/gregorian-rayne/RustroverProjects/orderflow/docs/ops/release-0.2.0.md).
+line. For current package versioning and upgrade guidance, see
+[`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
 ### Added
 - Rust crate front-page documentation (`//!`) for `of_core`, `of_signals`,
@@ -1185,9 +1197,9 @@ line. For the complete user-facing release guide, see
 - Release helper script:
   `tools/release/sync_vcpkg_registry_baseline.py` to auto-sync the published
   `orderflow-vcpkg-registry` baseline SHA into tracked docs/config examples.
-- Ops release runbook:
-  `docs/ops/release_checklist.md` with binding/version sync, vcpkg baseline
-  sync, docs coverage checks, and pre-publish validation commands.
+- Release workflow: binding/version sync, vcpkg baseline sync, documentation
+  coverage checks, and pre-publish validation commands in
+  [`CONTRIBUTING.md`](CONTRIBUTING.md).
 - Runtime book snapshots across Rust, C, Python, and Java, including
   materialized snapshot queries and `BOOK_SNAPSHOT` callback delivery.
 - Additive derived analytics snapshot APIs (`total_volume`, `trade_count`,
