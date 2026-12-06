@@ -3,12 +3,14 @@ site_description: Complete technical, integration, reference, and operations doc
 site_url: !ENV [READTHEDOCS_CANONICAL_URL, '']
 repo_url: https://github.com/gregorian-09/orderflow
 repo_name: gregorian-09/orderflow
+edit_uri: edit/main/docs/
 docs_dir: docs
 
 theme:
   name: material
   language: en
   features:
+    - navigation.tabs
     - navigation.sections
     - navigation.expand
     - navigation.indexes
@@ -17,6 +19,7 @@ theme:
     - search.highlight
     - search.share
     - content.code.copy
+    - content.action.edit
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
@@ -30,7 +33,8 @@ theme:
         name: Switch to light mode
 
 markdown_extensions:
-  - toc
+  - toc:
+      permalink: true
   - admonition
   - attr_list
   - pymdownx.highlight:
@@ -50,16 +54,194 @@ plugins:
 nav:
   - Home: README.md
   - Concepts:
-      - Overview: concepts/README.md
-      - System and Data Flow: concepts/system-and-data-flow.md
-      - Symbols, Prices, Quantities, and Time: concepts/symbols-prices-quantities-time.md
-      - Sequences, Quality, Readiness, and Recovery: concepts/sequences-quality-readiness-recovery.md
-  - Guides: guides/README.md
-  - Architecture: architecture/README.md
-  - API Reference: api-reference/README.md
-  - Operations and Compatibility: operations-and-compatibility/README.md
-  - Contributors: contributors/README.md
-
+      - concepts/README.md
+      - concepts/analytics-windows-and-checkpoints.md
+      - concepts/persistence-replay-and-evidence.md
+      - concepts/sequences-quality-readiness-recovery.md
+      - concepts/signals-orders-reports-and-fills.md
+      - concepts/symbols-prices-quantities-time.md
+      - concepts/system-and-data-flow.md
+      - concepts/trades-books-and-snapshots.md
+  - Guides:
+      - guides/README.md
+      - guides/add-a-market-data-adapter.md
+      - guides/evaluate-a-signal.md
+      - guides/ingest-a-trade-and-read-analytics.md
+      - guides/integrate-with-c-python-or-java.md
+      - guides/plan-and-submit-an-algorithm-child-order.md
+      - guides/store-and-replay-market-data.md
+      - guides/submit-and-reconcile-an-order.md
+  - Architecture:
+      - architecture/README.md
+      - architecture/execution-and-oms-path.md
+      - architecture/market-data-processing-path.md
+      - architecture/ownership-concurrency-and-failure-boundaries.md
+      - architecture/persistence-and-recovery-boundaries.md
+      - architecture/workspace-and-crate-responsibilities.md
+  - API Reference:
+      - api-reference/README.md
+      - Core domain and analytics:
+          - api-reference/analytics-accumulator.md
+          - api-reference/analytics-feature-schemas.md
+          - api-reference/composite-regime-classification.md
+          - api-reference/core-analytics-state.md
+          - api-reference/core-domain-values.md
+          - api-reference/core-trackers-and-checkpoints.md
+          - api-reference/cross-asset-diagnostics.md
+          - api-reference/cross-asset-lead-lag.md
+          - api-reference/derivatives-diagnostics.md
+          - api-reference/detailed-pattern-analysis.md
+          - api-reference/liquidity-depth-and-flow.md
+          - api-reference/liquidity-resiliency.md
+          - api-reference/market-and-execution-quality.md
+          - api-reference/market-impact-and-estimation.md
+          - api-reference/market-regime-classification.md
+          - api-reference/option-flow-and-futures-basis.md
+          - api-reference/pattern-risk-classification.md
+          - api-reference/toxicity-and-vpin.md
+          - api-reference/volatility-and-noise.md
+      - Signals:
+          - api-reference/signal-calibration-and-outcomes.md
+          - api-reference/signal-checkpoints.md
+          - api-reference/signal-contracts-and-builtins.md
+          - api-reference/signal-ensembles.md
+          - api-reference/signal-feature-model-contracts.md
+          - api-reference/signal-replay-validation.md
+          - api-reference/signal-shadow-comparison.md
+          - api-reference/signal-stabilization-and-explanations.md
+      - Runtime and readiness:
+          - api-reference/feed-quality-tracking.md
+          - api-reference/readiness-admission.md
+          - api-reference/recovery-deadlines.md
+          - api-reference/runtime-analytics.md
+          - api-reference/runtime-config-clocks-shutdown.md
+          - api-reference/runtime-config-reload.md
+          - api-reference/runtime-engine.md
+          - api-reference/runtime-isolation.md
+          - api-reference/runtime-native-checkpoints.md
+          - api-reference/runtime-observability.md
+          - api-reference/runtime-persistence.md
+          - api-reference/runtime-provider-recovery.md
+          - api-reference/runtime-subscriptions.md
+          - api-reference/runtime-supervision.md
+      - Persistence and replay:
+          - api-reference/bounded-market-data-writer.md
+          - api-reference/bounded-wal-replay.md
+          - api-reference/checkpoints-and-recovery.md
+          - api-reference/market-data-backpressure.md
+          - api-reference/market-data-capture-and-replay.md
+          - api-reference/market-data-retention-and-export.md
+          - api-reference/normalized-market-data-wal.md
+          - api-reference/parquet-cold-export.md
+          - api-reference/raw-provider-capture.md
+          - api-reference/replay-quality-reports.md
+          - api-reference/rolling-jsonl-store.md
+          - api-reference/segmented-market-data-wal.md
+      - Execution and OMS:
+          - api-reference/child-order-impact-attribution.md
+          - api-reference/concurrent-execution.md
+          - api-reference/execution-algorithm-contracts.md
+          - api-reference/execution-algorithm-families.md
+          - api-reference/execution-algorithms.md
+          - api-reference/execution-core-wal.md
+          - api-reference/execution-engine-and-routes.md
+          - api-reference/execution-idempotency.md
+          - api-reference/execution-ledger-and-drop-copy.md
+          - api-reference/execution-oms-reconciliation.md
+          - api-reference/execution-operations.md
+          - api-reference/execution-order-contracts.md
+          - api-reference/execution-order-intents.md
+          - api-reference/execution-recovery.md
+          - api-reference/execution-risk-contracts.md
+          - api-reference/fix-certification.md
+          - api-reference/fix-codec-and-session.md
+          - api-reference/fix-execution-adapter.md
+          - api-reference/fix-message-contracts.md
+          - api-reference/fix-order-mapping.md
+          - api-reference/fix-persistence.md
+          - api-reference/fix-session-state-machine.md
+          - api-reference/production-risk-and-kill-switch.md
+          - api-reference/queue-based-execution-decisions.md
+          - api-reference/queue-position-and-fill-estimates.md
+          - api-reference/venue-route-quality.md
+          - api-reference/venue-route-tracking.md
+      - Market-data adapters and protocols:
+          - api-reference/adapter-configuration-and-discovery.md
+          - api-reference/adapter-normalization.md
+          - api-reference/adapter-sdk.md
+          - api-reference/adapter-wire-profiles.md
+          - api-reference/binance-spot.md
+          - api-reference/binary-framing.md
+          - api-reference/cme-channel-and-mbp.md
+          - api-reference/cme-instrument-definitions.md
+          - api-reference/cme-mdp.md
+          - api-reference/cqg-and-rithmic.md
+          - api-reference/http-transport.md
+          - api-reference/market-data-adapter-contract.md
+          - api-reference/message-policy.md
+          - api-reference/moldupd64-and-soupbintcp.md
+          - api-reference/nasdaq-itch.md
+          - api-reference/normalized-event-codec.md
+          - api-reference/provider-adapter-profiles.md
+          - api-reference/rest-snapshot-recovery.md
+          - api-reference/sbe-decoding.md
+          - api-reference/sequence-and-snapshot-recovery.md
+          - api-reference/socket-transports.md
+          - api-reference/websocket-policy.md
+      - Language bindings:
+          - api-reference/c-abi-analytics.md
+          - api-reference/c-abi-execution.md
+          - api-reference/c-abi-runtime.md
+          - api-reference/java-execution.md
+          - api-reference/java-runtime.md
+          - api-reference/python-execution.md
+          - api-reference/python-runtime.md
+      - Indexes and generated inventories:
+          - api-reference/error-index.md
+          - api-reference/feature-index.md
+          - api-reference/generated/bindings/api-inventory.md
+          - api-reference/generated/bindings/surface-audit.md
+          - api-reference/generated/crates/of_adapters.md
+          - api-reference/generated/crates/of_analytics.md
+          - api-reference/generated/crates/of_core.md
+          - api-reference/generated/crates/of_execution.md
+          - api-reference/generated/crates/of_execution_adapters.md
+          - api-reference/generated/crates/of_execution_algos.md
+          - api-reference/generated/crates/of_execution_core.md
+          - api-reference/generated/crates/of_ffi_c.md
+          - api-reference/generated/crates/of_fix.md
+          - api-reference/generated/crates/of_persist.md
+          - api-reference/generated/crates/of_persist_parquet.md
+          - api-reference/generated/crates/of_readiness.md
+          - api-reference/generated/crates/of_runtime.md
+          - api-reference/generated/crates/of_signals.md
+          - api-reference/generated/crates/perf_harness.md
+          - api-reference/generated/crates/replay_cli.md
+          - api-reference/generated/package-matrix.md
+          - api-reference/generated/rust-surface.md
+          - api-reference/generated/rust-values.md
+          - api-reference/symbol-index.md
+          - api-reference/tools-and-cli.md
+  - Operations and Compatibility:
+      - operations-and-compatibility/README.md
+      - operations-and-compatibility/deployment-capacity-and-performance.md
+      - operations-and-compatibility/persistence-and-recovery.md
+      - operations-and-compatibility/provider-profiles-and-certification.md
+      - operations-and-compatibility/security-boundaries.md
+      - operations-and-compatibility/startup-and-readiness.md
+      - operations-and-compatibility/versions-abi-and-migration.md
+      - Profile Evidence:
+          - operations-and-compatibility/profile-evidence/README.md
+          - operations-and-compatibility/profile-evidence/cme-mdp3-channel310-mbp-template46.md
+          - operations-and-compatibility/profile-evidence/nasdaq-totalview-itch5-moldupd64.md
+          - operations-and-compatibility/profile-evidence/nasdaq-totalview-itch5-soupbintcp.md
+  - Contributors:
+      - contributors/README.md
+      - contributors/build-and-verification.md
+      - contributors/codebase-map-and-learning-path.md
+      - contributors/contribution-guidelines-and-workflow.md
+      - contributors/documentation-and-release-workflow.md
+      - contributors/generated/coverage-inventory.md
 validation:
   nav:
     omitted_files: ignore
