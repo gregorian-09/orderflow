@@ -9,7 +9,6 @@
 /// `execution_quality_scores_sell_price_improvement`, among related boundary cases. The file is
 /// grouped under `crates/of_analytics/src/testing`; the enclosing directory separates this
 /// responsibility from adjacent module concerns.
-
 #[cfg(test)]
 mod tests {
     use super::*;
