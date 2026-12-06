@@ -32,18 +32,16 @@ class ValidateReleaseManifestTests(unittest.TestCase):
         self.assertEqual(
             validate_release_manifest.published_package_names(self.manifest),
             [
+                "of_readiness",
                 "of_core",
                 "of_analytics",
-                "of_execution_core",
-                "of_fix",
                 "of_signals",
                 "of_persist",
                 "of_persist_parquet",
                 "of_adapters",
-                "of_runtime",
                 "of_execution",
-                "of_execution_algos",
                 "of_execution_adapters",
+                "of_runtime",
                 "of_ffi_c",
             ],
         )
@@ -51,7 +49,7 @@ class ValidateReleaseManifestTests(unittest.TestCase):
     def test_version_drift_is_reported(self) -> None:
         """A package version change cannot bypass the manifest check."""
         manifest = copy.deepcopy(self.manifest)
-        manifest["packages"]["of_core"]["version"] = "0.6.0"
+        manifest["packages"]["of_core"]["version"] += "-test-drift"
         errors = validate_release_manifest.validate_manifest(
             manifest, self.metadata, self.bindings
         )
