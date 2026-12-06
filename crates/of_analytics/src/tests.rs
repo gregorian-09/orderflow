@@ -321,6 +321,109 @@ mod tests {
     }
 
     #[test]
+    fn vpin_tracker_splits_block_trade_across_buckets() {
+        let mut tracker = VpinTracker::<4>::new(100).expect("tracker");
+        tracker.on_trade(TradeContext::new(500_000, 350, Side::Ask, 1).expect("trade"));
+
+        let snapshot = tracker.snapshot();
+        assert_eq!(snapshot.bucket_count(), 3);
+        assert_eq!(snapshot.current_bucket_volume(), 50);
+        assert_eq!(snapshot.vpin_bps(), 10_000);
+
+        tracker.on_trade(TradeContext::new(500_000, 50, Side::Bid, 2).expect("trade"));
+
+        let snapshot = tracker.snapshot();
+        assert_eq!(snapshot.bucket_count(), 4);
+        assert_eq!(snapshot.current_bucket_volume(), 0);
+        assert_eq!(snapshot.vpin_bps(), 7_500);
+    }
+
+    #[test]
+    fn vpin_tracker_fills_existing_bucket_before_splitting_remainder() {
+        let mut tracker = VpinTracker::<4>::new(10).expect("tracker");
+        tracker.on_trade(TradeContext::new(500_000, 4, Side::Ask, 1).expect("trade"));
+        tracker.on_trade(TradeContext::new(500_000, 23, Side::Bid, 2).expect("trade"));
+
+        let snapshot = tracker.snapshot();
+        assert_eq!(snapshot.bucket_count(), 2);
+        assert_eq!(snapshot.current_bucket_volume(), 7);
+        assert_eq!(snapshot.vpin_bps(), 6_000);
+
+        tracker.on_trade(TradeContext::new(500_000, 3, Side::Ask, 3).expect("trade"));
+
+        let snapshot = tracker.snapshot();
+        assert_eq!(snapshot.bucket_count(), 3);
+        assert_eq!(snapshot.current_bucket_volume(), 0);
+        assert_eq!(snapshot.vpin_bps(), 5_333);
+    }
+
+    #[test]
+    fn vpin_tracker_splits_every_bucket_boundary_and_caps_retained_history() {
+        const BUCKET_VOLUME: i64 = 7;
+        const RETAINED_BUCKETS: usize = 3;
+
+        for quantity in 1_i64..=257 {
+            let mut tracker =
+                VpinTracker::<RETAINED_BUCKETS>::new(BUCKET_VOLUME).expect("tracker");
+            tracker.on_trade(
+                TradeContext::new(500_000, quantity, Side::Ask, 1).expect("trade"),
+            );
+
+            let snapshot = tracker.snapshot();
+            let full_buckets = usize::try_from(quantity / BUCKET_VOLUME).expect("small count");
+            assert_eq!(
+                snapshot.bucket_count(),
+                full_buckets.min(RETAINED_BUCKETS),
+                "completed buckets for trade quantity {quantity}"
+            );
+            assert_eq!(
+                snapshot.current_bucket_volume(),
+                quantity % BUCKET_VOLUME,
+                "open bucket volume for trade quantity {quantity}"
+            );
+            assert_eq!(
+                snapshot.vpin_bps(),
+                if full_buckets == 0 { 0 } else { 10_000 },
+                "one-sided VPIN for trade quantity {quantity}"
+            );
+        }
+    }
+
+    #[test]
+    fn vpin_tracker_preserves_integer_volume_above_f64_precision() {
+        let mut tracker = VpinTracker::<4>::new(100).expect("tracker");
+        let quantity = 9_007_199_254_741_003;
+        tracker.on_trade(TradeContext::new(500_000, quantity, Side::Ask, 1).expect("trade"));
+
+        let snapshot = tracker.snapshot();
+        assert_eq!(snapshot.bucket_count(), 4);
+        assert_eq!(snapshot.current_bucket_volume(), 3);
+        assert_eq!(snapshot.vpin_bps(), 10_000);
+    }
+
+    #[test]
+    fn vpin_tracker_handles_maximum_trade_quantity_without_expanding_per_bucket() {
+        let mut tracker = VpinTracker::<3>::new(7).expect("tracker");
+        tracker.on_trade(TradeContext::new(500_000, i64::MAX, Side::Ask, 1).expect("trade"));
+
+        let snapshot = tracker.snapshot();
+        assert_eq!(snapshot.bucket_count(), 3);
+        assert_eq!(snapshot.current_bucket_volume(), i64::MAX % 7);
+        assert_eq!(snapshot.vpin_bps(), 10_000);
+    }
+
+    #[test]
+    fn vpin_tracker_keeps_basis_point_truncation() {
+        let mut tracker = VpinTracker::<2>::new(6).expect("tracker");
+        tracker.on_trade(TradeContext::new(500_000, 4, Side::Ask, 1).expect("trade"));
+        tracker.on_trade(TradeContext::new(500_000, 2, Side::Bid, 2).expect("trade"));
+        tracker.on_trade(TradeContext::new(500_000, 3, Side::Ask, 3).expect("trade"));
+        tracker.on_trade(TradeContext::new(500_000, 3, Side::Bid, 4).expect("trade"));
+
+        assert_eq!(tracker.snapshot().vpin_bps(), 1_666);
+    }
+
+    #[test]
     fn toxicity_analyzer_detects_adverse_burst_and_quote_fade() {
         let analyzer = ToxicityAnalyzer::new(ToxicityConfig::new(20, 3_000, 7_000, 6_000).unwrap());
         let input = ToxicityInput::new(

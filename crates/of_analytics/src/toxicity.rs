@@ -32,6 +32,9 @@ impl VpinSnapshot {
 }
 
 /// Fixed-capacity VPIN-style bucket tracker.
+///
+/// Trade quantities are split across bucket boundaries using integer volume
+/// units. Only the most recent `N` completed buckets are retained.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VpinTracker<const N: usize = 32> {
     bucket_volume: i64,
@@ -63,19 +66,25 @@ impl<const N: usize> VpinTracker<N> {
         })
     }
 
-    /// Records one trade.
+    /// Records one trade, splitting its quantity across every bucket it fills.
     pub fn on_trade(&mut self, trade: TradeContext) {
-        match trade.aggressor_side() {
-            Side::Ask => {
-                self.current_buy_volume = self.current_buy_volume.saturating_add(trade.qty())
-            }
-            Side::Bid => {
-                self.current_sell_volume = self.current_sell_volume.saturating_add(trade.qty())
-            }
-        }
-        if self.current_bucket_volume() >= self.bucket_volume {
+        let mut remaining = trade.qty();
+        let available = self.bucket_volume - self.current_bucket_volume();
+        let first_bucket_volume = remaining.min(available);
+        self.add_side_volume(trade.aggressor_side(), first_bucket_volume);
+        remaining -= first_bucket_volume;
+
+        if self.current_bucket_volume() == self.bucket_volume {
             self.close_bucket();
         }
+
+        let full_bucket_count = remaining / self.bucket_volume;
+        if full_bucket_count > 0 {
+            self.close_full_buckets(full_bucket_count);
+            remaining %= self.bucket_volume;
+        }
+
+        self.add_side_volume(trade.aggressor_side(), remaining);
     }
 
     /// Returns current snapshot.
@@ -114,13 +123,44 @@ impl<const N: usize> VpinTracker<N> {
         self.current_buy_volume + self.current_sell_volume
     }
 
+    fn add_side_volume(&mut self, side: Side, volume: i64) {
+        match side {
+            Side::Ask => self.current_buy_volume += volume,
+            Side::Bid => self.current_sell_volume += volume,
+        }
+    }
+
+    fn close_full_buckets(&mut self, count: i64) {
+        if count >= N as i64 {
+            self.bucket_imbalances.fill(self.bucket_volume);
+            self.bucket_count = N;
+
+            let rotation = (count % N as i64) as usize;
+            let slots_to_end = N - self.next_bucket;
+            self.next_bucket = if rotation >= slots_to_end {
+                rotation - slots_to_end
+            } else {
+                self.next_bucket + rotation
+            };
+            return;
+        }
+
+        for _ in 0..count as usize {
+            self.record_bucket_imbalance(self.bucket_volume);
+        }
+    }
+
     fn close_bucket(&mut self) {
-        self.bucket_imbalances[self.next_bucket] =
-            self.current_buy_volume.abs_diff(self.current_sell_volume) as i64;
-        self.next_bucket = (self.next_bucket + 1) % N;
-        self.bucket_count = self.bucket_count.saturating_add(1).min(N);
+        let imbalance = self.current_buy_volume.abs_diff(self.current_sell_volume) as i64;
+        self.record_bucket_imbalance(imbalance);
         self.current_buy_volume = 0;
         self.current_sell_volume = 0;
+    }
+
+    fn record_bucket_imbalance(&mut self, imbalance: i64) {
+        self.bucket_imbalances[self.next_bucket] = imbalance;
+        self.next_bucket = (self.next_bucket + 1) % N;
+        self.bucket_count = self.bucket_count.saturating_add(1).min(N);
     }
 }
 
