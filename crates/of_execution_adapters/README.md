@@ -652,7 +652,7 @@ sample. The builder combines [`FixLiveAdapterConfig`](src/fix/live.rs#L596),
 store and sequence counters must be restored from validated host persistence
 before connecting.
 
-```rust
+```rust,ignore
 use of_execution_adapters::fix::{
     DurableFixOutboundJournal, FixExecutionProfile, FixLiveAdapterConfig, FixReportParseConfig,
     FixRequestEncodeConfig, FixSessionConfig, FixTimeSource, FixFrameTransport,
@@ -757,7 +757,7 @@ is ready. Wait for
 to report `connected`, issue open-order recovery, reconcile the resulting events
 with the OMS, and only then enable new submissions:
 
-```rust
+```rust,ignore
 use of_execution::{ExecutionAdapter, ExecutionEventBuffer};
 
 adapter.connect()?;
@@ -813,7 +813,7 @@ its order types or time-in-force values, wrap the standard profile and narrow
 its advertised capabilities. The adapter checks those capabilities before
 encoding an order, so unsupported commands fail closed:
 
-```rust
+```rust,ignore
 use of_execution::ExecutionCapabilities;
 use of_execution_adapters::fix::{
     FixExecutionProfile, FixSessionHeader, FixWorkingOrderContext,

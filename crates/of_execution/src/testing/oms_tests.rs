@@ -9,7 +9,6 @@
 /// `wal_journal_fails_closed_on_corruption`, among related boundary cases. The file is grouped
 /// under `crates/of_execution/src/testing` beside `execution_tests`; the enclosing directory
 /// separates this responsibility from adjacent module concerns.
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -9,7 +9,6 @@
 /// `risk_policy_allows_child_inside_limits`, among related boundary cases. The file is grouped
 /// under `crates/of_execution_algos/src/testing`; the enclosing directory separates this
 /// responsibility from adjacent module concerns.
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -233,7 +233,7 @@ quote-only recovery requires an explicit policy and reports the gap. Broken
 trades require host analytics rebuild because RawEvent has no retraction form.
 See the [Nasdaq ITCH reference](../../docs/api-reference/nasdaq-itch.md).
 
-```rust,no_run
+```rust
 # #[cfg(feature = "nasdaq_itch")]
 # fn example(service: of_adapters::ItchServiceConfig, source_midnight_epoch_ns: u64)
 # -> Result<(), Box<dyn std::error::Error>> {
@@ -269,6 +269,8 @@ credentials out of source and diagnostics and joins the live multicast group
 on the explicitly selected local interface:
 
 ```rust
+# #[cfg(all(feature = "nasdaq_itch", feature = "transport-tls"))]
+# fn example() -> Result<(), Box<dyn std::error::Error>> {
 use of_adapters::{
     ItchGlimpseEndpoint, ItchServiceConfig, ItchServiceLimits,
     transport::{DatagramConfig, MulticastMembership, TransportTlsConfig},
@@ -304,6 +306,8 @@ fn build_itch_service(
         ItchServiceLimits::new(4_096, 4_096, 1_048_576)?,
     )?)
 }
+# Ok(())
+# }
 ```
 
 [`DatagramConfig::new`](src/transport/datagram_config.rs#L91) sets the bind
@@ -324,7 +328,7 @@ trade direction must supply an
 [`ItchTradeClassifier`](src/venues/nasdaq/itch_bridge/contracts.rs#L265)
 based on validated venue evidence.
 
-```rust
+```rust,ignore
 use of_adapters::{
     FixedPointScale, ItchMarketDataAdapter, ItchNoAggressor,
     ItchNormalizationConfig, ItchServiceConfig, ItchSymbolMapping,

@@ -7,7 +7,6 @@
 /// `state_machine_accepts_and_fills_order`, `state_machine_handles_cancel_reject_as_status`, among
 /// related boundary cases. The file is grouped under `crates/of_execution_core/src/testing`; the
 /// enclosing directory separates this responsibility from adjacent module concerns.
-
 #[cfg(test)]
 mod tests {
     use super::*;

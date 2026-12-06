@@ -8,7 +8,6 @@
 /// `computes_derived_session_metrics`, `computes_session_candle_snapshot`, among related boundary
 /// cases. The file is grouped under `crates/of_core/src/testing`; the enclosing directory separates
 /// this responsibility from adjacent module concerns.
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -807,6 +807,10 @@ mod tests {
                 socket.read().unwrap(),
                 Message::binary(b"subscribe".to_vec())
             );
+            assert_eq!(
+                socket.read().unwrap(),
+                Message::binary(b"received-market-data".to_vec())
+            );
             received_tx.send(()).unwrap();
         });
 
@@ -826,6 +830,12 @@ mod tests {
             }
         };
         assert_eq!(message, b"market-data");
+        client
+            .send(
+                "test",
+                WebSocketPayload::Binary(b"received-market-data".to_vec()),
+            )
+            .unwrap();
         received_rx
             .recv_timeout(Duration::from_secs(1))
             .expect("server should receive the queued subscription");

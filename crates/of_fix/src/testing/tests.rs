@@ -8,7 +8,6 @@
 /// `detects_checksum_mismatch`, `rejects_too_small_scratch`, among related boundary cases. The file
 /// is grouped under `crates/of_fix/src/testing`; the enclosing directory separates this
 /// responsibility from adjacent module concerns.
-
 #[cfg(test)]
 mod tests {
     use super::*;

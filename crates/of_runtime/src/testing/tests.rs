@@ -10,7 +10,6 @@
 /// `adapter_supervisor_resets_restart_budget_after_reconnect`, among related boundary cases. The
 /// file is grouped under `crates/of_runtime/src/testing` beside `subscription_audit_tests`; the
 /// enclosing directory separates this responsibility from adjacent module concerns.
-
 #[cfg(test)]
 mod tests {
     use std::fs;

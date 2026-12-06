@@ -16,18 +16,18 @@ class SyncBindingVersionsTests(unittest.TestCase):
         versions = sync_binding_versions.rust_crate_versions("0.5.0")
         self.assertEqual(versions["of_core"], "0.5.0")
         self.assertEqual(versions["of_ffi_c"], "0.5.0")
-        self.assertEqual(versions["of_analytics"], "0.1.0")
+        self.assertEqual(versions["of_analytics"], "0.2.0")
         self.assertEqual(versions["of_execution_core"], "0.2.0")
-        self.assertEqual(versions["of_execution"], "0.2.0")
+        self.assertEqual(versions["of_execution"], "0.2.1")
         self.assertEqual(versions["of_execution_algos"], "0.1.0")
-        self.assertEqual(versions["of_execution_adapters"], "0.2.0")
+        self.assertEqual(versions["of_execution_adapters"], "0.2.1")
         self.assertEqual(versions["of_fix"], "0.1.0")
-        self.assertEqual(versions["of_persist_parquet"], "0.1.0")
+        self.assertEqual(versions["of_persist_parquet"], "0.2.0")
 
     def test_internal_dependency_versions_match_target_crates(self) -> None:
         """Every crate/example path dependency matches its target version."""
         changed = sync_binding_versions.sync_rust_internal_dependency_versions(
-            "0.5.0", check=True
+            sync_binding_versions.read_versions()["rust"], check=True
         )
         self.assertEqual(changed, 0)
 

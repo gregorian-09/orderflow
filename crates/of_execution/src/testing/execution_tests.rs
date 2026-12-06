@@ -10,7 +10,6 @@
 /// `risk_rejects_duplicate_client_order_id`, among related boundary cases. The file is grouped
 /// under `crates/of_execution/src/testing` beside `oms_tests`; the enclosing directory separates
 /// this responsibility from adjacent module concerns.
-
 #[cfg(test)]
 mod tests {
     use super::*;

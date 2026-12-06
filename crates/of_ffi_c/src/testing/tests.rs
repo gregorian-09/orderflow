@@ -9,7 +9,6 @@
 /// `session_candle_snapshot_matches_golden_payload`, among related boundary cases. The file is
 /// grouped under `crates/of_ffi_c/src/testing`; the enclosing directory separates this
 /// responsibility from adjacent module concerns.
-
 #[cfg(test)]
 mod tests {
     use super::*;

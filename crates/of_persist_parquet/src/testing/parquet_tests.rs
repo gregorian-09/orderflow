@@ -9,7 +9,6 @@
 /// `single_and_segmented_wal_export_paths_replay_filters`, among related boundary cases. The file
 /// is grouped under `crates/of_persist_parquet/src/testing`; the enclosing directory separates this
 /// responsibility from adjacent module concerns.
-
 #[cfg(test)]
 mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
