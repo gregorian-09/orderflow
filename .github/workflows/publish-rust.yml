@@ -38,9 +38,10 @@ jobs:
             grep -qx "README.md" <<<"$package_files"
           done
 
-          # The dependency root can receive Cargo's complete archive check now.
-          # Downstream 0.5/0.1 packages receive the same check during ordered
-          # publication after each new internal dependency reaches crates.io.
+          # Dependency roots can receive Cargo's complete archive check here.
+          # Downstream crates receive the same check during ordered publication
+          # after each internal dependency reaches crates.io.
+          cargo package -p of_readiness --allow-dirty
           cargo package -p of_core --allow-dirty
 
       - name: Require approved release tag
