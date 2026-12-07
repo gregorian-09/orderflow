@@ -402,31 +402,14 @@ impl CmeMdpMbpRecoveryCoordinator {
             });
         }
 
-        let Some(snapshot) = self.snapshot else {
+        if self.snapshot.is_none() {
             return Ok(CmeMdpMbpRecoveryDecision::Buffered {
                 packet_sequence,
                 rpt_seq,
             });
-        };
-        if packet_sequence < snapshot.last_msg_seq_num_processed {
-            return Ok(CmeMdpMbpRecoveryDecision::Discarded {
-                packet_sequence,
-                snapshot_sequence: snapshot.last_msg_seq_num_processed,
-            });
         }
-        if packet_sequence == snapshot.last_msg_seq_num_processed {
-            if transact_time_ns == snapshot.transact_time_ns {
-                return Ok(CmeMdpMbpRecoveryDecision::Discarded {
-                    packet_sequence,
-                    snapshot_sequence: snapshot.last_msg_seq_num_processed,
-                });
-            }
-            self.state = CmeMdpMbpRecoveryState::RecoveryRequired;
-            self.snapshot = None;
-            return Ok(CmeMdpMbpRecoveryDecision::SnapshotNeedsNextCycle {
-                snapshot_time_ns: snapshot.transact_time_ns,
-                incremental_time_ns: transact_time_ns,
-            });
+        if let Some(decision) = self.snapshot_overlap_decision(packet_sequence, transact_time_ns) {
+            return Ok(decision);
         }
         Ok(CmeMdpMbpRecoveryDecision::Buffered {
             packet_sequence,
@@ -450,28 +433,10 @@ impl CmeMdpMbpRecoveryCoordinator {
         if self.state != CmeMdpMbpRecoveryState::Ready {
             return Err(self.invalid(CmeMdpMbpRecoveryOperation::ObserveReplayIncremental));
         }
-        let snapshot = self
-            .snapshot
+        self.snapshot
             .ok_or(CmeMdpMbpRecoveryError::SnapshotMissing)?;
-        if packet_sequence < snapshot.last_msg_seq_num_processed {
-            return Ok(CmeMdpMbpRecoveryDecision::Discarded {
-                packet_sequence,
-                snapshot_sequence: snapshot.last_msg_seq_num_processed,
-            });
-        }
-        if packet_sequence == snapshot.last_msg_seq_num_processed {
-            if transact_time_ns == snapshot.transact_time_ns {
-                return Ok(CmeMdpMbpRecoveryDecision::Discarded {
-                    packet_sequence,
-                    snapshot_sequence: snapshot.last_msg_seq_num_processed,
-                });
-            }
-            self.state = CmeMdpMbpRecoveryState::RecoveryRequired;
-            self.snapshot = None;
-            return Ok(CmeMdpMbpRecoveryDecision::SnapshotNeedsNextCycle {
-                snapshot_time_ns: snapshot.transact_time_ns,
-                incremental_time_ns: transact_time_ns,
-            });
+        if let Some(decision) = self.snapshot_overlap_decision(packet_sequence, transact_time_ns) {
+            return Ok(decision);
         }
         Ok(CmeMdpMbpRecoveryDecision::Applied {
             packet_sequence,
@@ -608,6 +573,36 @@ impl CmeMdpMbpRecoveryCoordinator {
             state: self.state,
             operation,
         }
+    }
+
+    fn snapshot_overlap_decision(
+        &mut self,
+        packet_sequence: u32,
+        transact_time_ns: u64,
+    ) -> Option<CmeMdpMbpRecoveryDecision> {
+        let snapshot = self.snapshot?;
+        if packet_sequence < snapshot.last_msg_seq_num_processed {
+            return Some(CmeMdpMbpRecoveryDecision::Discarded {
+                packet_sequence,
+                snapshot_sequence: snapshot.last_msg_seq_num_processed,
+            });
+        }
+        if packet_sequence > snapshot.last_msg_seq_num_processed {
+            return None;
+        }
+        if transact_time_ns == snapshot.transact_time_ns {
+            return Some(CmeMdpMbpRecoveryDecision::Discarded {
+                packet_sequence,
+                snapshot_sequence: snapshot.last_msg_seq_num_processed,
+            });
+        }
+
+        self.state = CmeMdpMbpRecoveryState::RecoveryRequired;
+        self.snapshot = None;
+        Some(CmeMdpMbpRecoveryDecision::SnapshotNeedsNextCycle {
+            snapshot_time_ns: snapshot.transact_time_ns,
+            incremental_time_ns: transact_time_ns,
+        })
     }
 }
 

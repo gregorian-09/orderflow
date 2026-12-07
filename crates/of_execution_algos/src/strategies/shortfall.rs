@@ -280,36 +280,15 @@ impl ImplementationShortfallPlanner {
             .target_release_qty()
             .0
             .saturating_sub(progress.released_qty().0);
-        if due_qty <= 0 {
-            return Ok(None);
-        }
-        let leaves = parent
-            .total_qty()
-            .0
-            .saturating_sub(progress.released_qty().0);
-        let mut child_qty = due_qty.min(parent.max_clip().0).min(leaves);
-        let final_slice = progress.released_qty().0.saturating_add(child_qty)
-            >= parent.total_qty().0
-            || now_ns >= parent.end_ns();
-        if child_qty < parent.min_clip().0 && !final_slice {
-            return Ok(None);
-        }
-        if child_qty <= 0 {
-            return Ok(None);
-        }
-        child_qty = child_qty.min(
-            parent
-                .total_qty()
-                .0
-                .saturating_sub(progress.released_qty().0),
-        );
-        let request = parent.build_order_request(client_order_id, OrderQty(child_qty), ts_recv_ns);
-        Ok(Some(ChildOrderPlan::new(
-            child_id,
-            parent.id(),
-            request,
+        finish_child_slice(
+            parent,
+            progress,
             now_ns,
-        )?))
+            due_qty,
+            child_id,
+            client_order_id,
+            ts_recv_ns,
+        )
     }
 
     fn urgency_bps(&self, context: ImplementationShortfallContext, adverse_move_bps: u16) -> u16 {

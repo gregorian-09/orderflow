@@ -515,7 +515,33 @@ impl SignalValidationReportBuilder {
     }
 
     fn validate<S: SignalModule>(&mut self, signal: &mut S, events: &[AnalyticsSnapshot]) {
-        if events.is_empty() {
+        self.validate_with_events(signal, events.len(), |index| {
+            events.get(index).map(|event| (event, None))
+        });
+    }
+
+    fn validate_events<S: SignalModule>(
+        &mut self,
+        signal: &mut S,
+        events: &[SignalReplayEvent<'_>],
+    ) {
+        self.validate_with_events(signal, events.len(), |index| {
+            events
+                .get(index)
+                .map(|event| (event.analytics, event.ts_exchange_ns))
+        });
+    }
+
+    fn validate_with_events<'a, S, F>(
+        &mut self,
+        signal: &mut S,
+        event_count: usize,
+        mut event_at: F,
+    ) where
+        S: SignalModule,
+        F: FnMut(usize) -> Option<(&'a AnalyticsSnapshot, Option<u64>)>,
+    {
+        if event_count == 0 {
             self.report
                 .warnings
                 .push(SignalValidationWarning::EmptyInput);
@@ -525,8 +551,12 @@ impl SignalValidationReportBuilder {
         let horizon = self.report.config.normalized_horizon();
         let mut previous_ts = None;
 
-        for (event_index, event) in events.iter().enumerate() {
-            self.check_timestamp(event_index, None, &mut previous_ts);
+        for event_index in 0..event_count {
+            let Some((event, timestamp)) = event_at(event_index) else {
+                self.record_missing_markout(event_index, horizon);
+                continue;
+            };
+            self.check_timestamp(event_index, timestamp, &mut previous_ts);
 
             signal.on_analytics(event);
             let snapshot = signal.snapshot();
@@ -536,7 +566,7 @@ impl SignalValidationReportBuilder {
                 self.record_missing_markout(event_index, horizon);
                 continue;
             };
-            let Some(markout_event) = events.get(markout_event_index) else {
+            let Some((markout_event, _)) = event_at(markout_event_index) else {
                 self.record_missing_markout(event_index, horizon);
                 continue;
             };
@@ -546,50 +576,6 @@ impl SignalValidationReportBuilder {
                 markout_event_index,
                 event,
                 markout_event,
-                snapshot,
-            );
-            if self.report.config.store_samples {
-                self.report.samples.push(sample);
-            }
-        }
-    }
-
-    fn validate_events<S: SignalModule>(
-        &mut self,
-        signal: &mut S,
-        events: &[SignalReplayEvent<'_>],
-    ) {
-        if events.is_empty() {
-            self.report
-                .warnings
-                .push(SignalValidationWarning::EmptyInput);
-            return;
-        }
-
-        let horizon = self.report.config.normalized_horizon();
-        let mut previous_ts = None;
-
-        for (event_index, event) in events.iter().enumerate() {
-            self.check_timestamp(event_index, event.ts_exchange_ns, &mut previous_ts);
-
-            signal.on_analytics(event.analytics);
-            let snapshot = signal.snapshot();
-            self.record_snapshot_counts(&snapshot);
-
-            let Some(markout_event_index) = event_index.checked_add(horizon) else {
-                self.record_missing_markout(event_index, horizon);
-                continue;
-            };
-            let Some(markout_event) = events.get(markout_event_index) else {
-                self.record_missing_markout(event_index, horizon);
-                continue;
-            };
-
-            let sample = self.score_sample(
-                event_index,
-                markout_event_index,
-                event.analytics,
-                markout_event.analytics,
                 snapshot,
             );
             if self.report.config.store_samples {

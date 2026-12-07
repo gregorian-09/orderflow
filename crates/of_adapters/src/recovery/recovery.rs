@@ -328,34 +328,7 @@ impl RecoveryController {
             }
             RecoveryState::Live | RecoveryState::Replaying => {
                 let observation = self.tracker.observe(sequence);
-                match observation {
-                    SequenceObservation::First { .. } | SequenceObservation::Next { .. } => {
-                        if self.state == RecoveryState::Replaying {
-                            self.buffered_incrementals =
-                                self.buffered_incrementals.saturating_sub(1);
-                        }
-                        Ok(RecoveryDecision::Applied(observation))
-                    }
-                    SequenceObservation::Duplicate { last } => {
-                        Ok(RecoveryDecision::Duplicate { last })
-                    }
-                    SequenceObservation::Gap { expected, received } => {
-                        self.state = RecoveryState::GapDetected;
-                        let buffered = self.reserve_buffered_incremental(received)?;
-                        Ok(RecoveryDecision::Gap {
-                            expected,
-                            received,
-                            buffered,
-                        })
-                    }
-                    SequenceObservation::OutOfOrder { last, received } => {
-                        Ok(RecoveryDecision::OutOfOrder { last, received })
-                    }
-                    SequenceObservation::Exhausted { last, received } => {
-                        self.state = RecoveryState::Failed;
-                        Ok(RecoveryDecision::Exhausted { last, received })
-                    }
-                }
+                self.admit_live_observation(observation)
             }
             state => Err(RecoveryError::InvalidTransition {
                 state,
@@ -375,34 +348,7 @@ impl RecoveryController {
             }
             RecoveryState::Live | RecoveryState::Replaying => {
                 let observation = self.tracker.observe_range(first, last);
-                match observation {
-                    SequenceObservation::First { .. } | SequenceObservation::Next { .. } => {
-                        if self.state == RecoveryState::Replaying {
-                            self.buffered_incrementals =
-                                self.buffered_incrementals.saturating_sub(1);
-                        }
-                        Ok(RecoveryDecision::Applied(observation))
-                    }
-                    SequenceObservation::Duplicate { last } => {
-                        Ok(RecoveryDecision::Duplicate { last })
-                    }
-                    SequenceObservation::Gap { expected, received } => {
-                        self.state = RecoveryState::GapDetected;
-                        let buffered = self.reserve_buffered_incremental(received)?;
-                        Ok(RecoveryDecision::Gap {
-                            expected,
-                            received,
-                            buffered,
-                        })
-                    }
-                    SequenceObservation::OutOfOrder { last, received } => {
-                        Ok(RecoveryDecision::OutOfOrder { last, received })
-                    }
-                    SequenceObservation::Exhausted { last, received } => {
-                        self.state = RecoveryState::Failed;
-                        Ok(RecoveryDecision::Exhausted { last, received })
-                    }
-                }
+                self.admit_live_observation(observation)
             }
             state => Err(RecoveryError::InvalidTransition {
                 state,
@@ -428,6 +374,37 @@ impl RecoveryController {
     fn buffer_incremental(&mut self, sequence: u64) -> Result<RecoveryDecision, RecoveryError> {
         let buffered = self.reserve_buffered_incremental(sequence)?;
         Ok(RecoveryDecision::Buffered { sequence, buffered })
+    }
+
+    fn admit_live_observation(
+        &mut self,
+        observation: SequenceObservation,
+    ) -> Result<RecoveryDecision, RecoveryError> {
+        match observation {
+            SequenceObservation::First { .. } | SequenceObservation::Next { .. } => {
+                if self.state == RecoveryState::Replaying {
+                    self.buffered_incrementals = self.buffered_incrementals.saturating_sub(1);
+                }
+                Ok(RecoveryDecision::Applied(observation))
+            }
+            SequenceObservation::Duplicate { last } => Ok(RecoveryDecision::Duplicate { last }),
+            SequenceObservation::Gap { expected, received } => {
+                self.state = RecoveryState::GapDetected;
+                let buffered = self.reserve_buffered_incremental(received)?;
+                Ok(RecoveryDecision::Gap {
+                    expected,
+                    received,
+                    buffered,
+                })
+            }
+            SequenceObservation::OutOfOrder { last, received } => {
+                Ok(RecoveryDecision::OutOfOrder { last, received })
+            }
+            SequenceObservation::Exhausted { last, received } => {
+                self.state = RecoveryState::Failed;
+                Ok(RecoveryDecision::Exhausted { last, received })
+            }
+        }
     }
 
     fn reserve_buffered_incremental(&mut self, _sequence: u64) -> Result<usize, RecoveryError> {

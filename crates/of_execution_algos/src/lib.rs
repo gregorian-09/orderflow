@@ -39,6 +39,8 @@ mod portfolio;
 mod replay;
 #[path = "strategies/shortfall.rs"]
 mod shortfall;
+#[path = "strategies/slice_support.rs"]
+mod slice_support;
 #[path = "strategies/slicing.rs"]
 mod slicing;
 #[path = "strategies/sor.rs"]
@@ -55,6 +57,7 @@ pub use passive::*;
 pub use portfolio::*;
 pub use replay::*;
 pub use shortfall::*;
+pub(crate) use slice_support::finish_child_slice;
 pub use slicing::*;
 pub use sor::*;
 pub(crate) use support::*;
