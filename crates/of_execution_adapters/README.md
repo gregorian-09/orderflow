@@ -24,8 +24,8 @@ Current FIX surfaces:
 ## Package Version and Release Scope
 
 This crate declares version `0.2.1` in [`Cargo.toml`](Cargo.toml#L3). The
-Orderflow `0.6.0` release notes list `of_execution_adapters 0.2.1` as the
-candidate version; see the [release notes](../../RELEASE_NOTES.md) for the
+Orderflow `0.6.0` release includes `of_execution_adapters 0.2.1`; see the
+[release notes](../../RELEASE_NOTES.md) for the
 coordinated release scope. The API index below documents the current checkout.
 
 `of_execution_adapters 0.1.0` was published with Orderflow `0.4.0`. Version
@@ -47,9 +47,9 @@ types it imports directly, with versions aligned to its release:
 ```toml
 [dependencies]
 of_execution = "0.2.1"
-of_execution_core = "0.2.0"
+of_execution_core = "0.2.1"
 of_execution_adapters = { version = "0.2.1", features = ["fix"] }
-of_fix = "0.1.0"
+of_fix = "0.1.1"
 ```
 
 ## Design Goals

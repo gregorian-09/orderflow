@@ -704,7 +704,7 @@ dependencies = [
 
 [[package]]
 name = "of_execution_core"
-version = "0.2.0"
+version = "0.2.1"
 
 [[package]]
 name = "of_ffi_c"
@@ -723,7 +723,7 @@ dependencies = [
 
 [[package]]
 name = "of_fix"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "of_persist"

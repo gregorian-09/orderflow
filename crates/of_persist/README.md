@@ -99,9 +99,9 @@ to any exchange or transport implementation.
 - [`MarketDataBackpressureDecision`](src/storage/policy.rs#L380) - evaluated action and flags.
 - [`PersistError`](src/storage/common.rs#L11) / [`PersistResult<T>`](src/storage/common.rs#L39) - persistence error contract.
 
-## What's New in the 0.6.0 Candidate
+## What's New in 0.6.0
 
-The candidate adds bounded, read-only recovery reads for immutable WAL
+Version 0.6.0 adds bounded, read-only recovery reads for immutable WAL
 snapshots and checkpoint files. Callers set scan-byte, selected-record, and
 copied-payload limits; every WAL frame and sequence/checksum link is verified,
 including records outside the selection. These readers return validated
@@ -195,11 +195,11 @@ What changes for persistence users:
 
 Version policy:
 
-- `of_persist` is part of the coordinated `0.6.0` candidate;
-- `of_execution` retains its independent `0.2.1` candidate version.
+- `of_persist` is part of the coordinated `0.6.0` release;
+- `of_execution` retains its independent `0.2.1` version.
 
-See the [release notes](../../RELEASE_NOTES.md) for the candidate package
-matrix and status.
+See the [release notes](../../RELEASE_NOTES.md) for the package matrix and
+publication status.
 
 ## Public API Reference
 

@@ -73,7 +73,7 @@ path = "tests/lifecycle/shutdown_owned.rs"
 [dev-dependencies]
 tungstenite.workspace = true
 of_execution = { path = "../of_execution", version = "0.2.1" }
-of_execution_core = { path = "../of_execution_core", version = "0.2.0" }
+of_execution_core = { path = "../of_execution_core", version = "0.2.1" }
 
 [[test]]
 name = "consumer_gate"

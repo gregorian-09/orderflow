@@ -18,9 +18,9 @@ Strategies can read analytics from `of_runtime` and send orders through
 ## Package Version and Release Scope
 
 The package declares version `0.2.1` in [`Cargo.toml`](Cargo.toml#L3). The
-Orderflow `0.6.0` release notes list `of_execution 0.2.1` as the candidate
-version for this execution update; see the [release notes](../../RELEASE_NOTES.md)
-for the coordinated release scope. The API inventory below describes the
+Orderflow `0.6.0` release includes this version for the execution update; see
+the [release notes](../../RELEASE_NOTES.md) for the coordinated release scope.
+The API inventory below describes the
 current source checkout and links each item to its implementation.
 
 `of_execution 0.1.0` was published with Orderflow `0.4.0`. Version `0.2.0`

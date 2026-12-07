@@ -5,77 +5,70 @@
 # line and first or independent releases from smaller crate families.
 
 [release]
-coordinated_version = "0.6.0"
-tag = "v0.6.0"
+coordinated_version = "0.6.1"
+tag = "v0.6.1"
 
 # Every workspace package is listed explicitly. This makes omissions and
 # accidental version drift fail validation instead of relying on memory or a
 # second hand-maintained workflow list.
-# `publish = true` marks packages included in this candidate's upload set;
+# `publish = true` marks packages included in this release's upload set;
 # unchanged packages remain recorded with `publish = false`.
 [packages.of_core]
 version = "0.6.0"
 family = "platform"
-publish = true
-publish_order = 2
+publish = false
 
 [packages.of_readiness]
 version = "0.1.0"
 family = "platform"
-publish = true
-publish_order = 1
+publish = false
 
 [packages.of_analytics]
 version = "0.2.0"
 family = "analytics"
-publish = true
-publish_order = 3
+publish = false
 
 [packages.of_execution_core]
-version = "0.2.0"
+version = "0.2.1"
 family = "execution"
-publish = false
+publish = true
+publish_order = 1
 
 [packages.of_fix]
-version = "0.1.0"
+version = "0.1.1"
 family = "execution"
-publish = false
+publish = true
+publish_order = 2
 
 [packages.of_signals]
 version = "0.6.0"
 family = "platform"
-publish = true
-publish_order = 4
+publish = false
 
 [packages.of_persist]
 version = "0.6.0"
 family = "platform"
-publish = true
-publish_order = 5
+publish = false
 
 [packages.of_persist_parquet]
 version = "0.2.0"
 family = "persistence"
-publish = true
-publish_order = 6
+publish = false
 
 [packages.of_adapters]
 version = "0.6.0"
 family = "platform"
-publish = true
-publish_order = 7
+publish = false
 
 [packages.of_runtime]
 version = "0.6.0"
 family = "platform"
-publish = true
-publish_order = 10
+publish = false
 
 [packages.of_execution]
 version = "0.2.1"
 family = "execution"
-publish = true
-publish_order = 8
+publish = false
 
 [packages.of_execution_algos]
 version = "0.1.0"
@@ -85,14 +78,12 @@ publish = false
 [packages.of_execution_adapters]
 version = "0.2.1"
 family = "execution"
-publish = true
-publish_order = 9
+publish = false
 
 [packages.of_ffi_c]
 version = "0.6.0"
 family = "platform"
-publish = true
-publish_order = 11
+publish = false
 
 [packages.replay_cli]
 version = "0.6.0"

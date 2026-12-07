@@ -6,56 +6,71 @@ to the cumulative development history. Package versions can differ within one
 repository release; check the manifest and the package you use before
 upgrading.
 
-## Candidate release: `0.6.0` (unpublished)
+## Prepared release: `0.6.1` (`v0.6.1`)
 
-This is the reviewed scope for the coordinated candidate; it is not yet a
-published release. It includes CME market-data recovery and normalization,
-scoped runtime recovery and readiness, native checkpoint support, owned
-shutdown, and wire profile discovery. The detailed item-by-item history is in
-the [cumulative changelog](CHANGELOG.md).
+This narrow maintenance release updates the packaged READMEs for two
+independently versioned execution crates. It contains no Rust API or runtime
+behavior changes. The release is not tagged or published yet; `v0.6.0` remains
+the latest tagged release.
+
+| Package | Version | Change |
+| --- | ---: | --- |
+| `of_execution_core` | `0.2.1` | Refresh the package reference; no API or behavior change. |
+| `of_fix` | `0.1.1` | Refresh the package reference; no API or behavior change. |
+
+No other crate, binding, or native artifact is included in this upload set.
+
+## Orderflow `0.6.0` (`v0.6.0`)
+
+The coordinated `v0.6.0` release includes CME market-data recovery and
+normalization, scoped runtime recovery and readiness, native checkpoint
+support, owned shutdown, and wire-profile discovery. The detailed item-by-item
+history is in the [cumulative changelog](CHANGELOG.md).
 
 The base C ABI advances from `1.0` to `1.1` for the additive wire-profile
-discovery functions. The execution ABI remains `1.0` in this candidate.
+discovery functions. The execution ABI remains `1.0`.
 
-### Candidate package versions
+### Package versions and publication status
 
-| Package group | Candidate version | Packages |
+| Package group | Version | Packages and status |
 | --- | ---: | --- |
-| Platform | `0.6.0` | `of_core`, `of_runtime`, `of_persist`, `of_signals`, `of_adapters`, `of_ffi_c` |
-| New readiness crate | `0.1.0` | `of_readiness` |
-| Analytics, updated for the `of_core 0.6.0` line | `0.2.0` | `of_analytics` |
-| Parquet, updated for the `of_persist 0.6.0` line | `0.2.0` | `of_persist_parquet` |
-| Execution updates | `0.2.1` | `of_execution`, `of_execution_adapters` |
-| Native and language artifacts | `0.6.0` | C SDK, Python binding, Java binding |
+| Platform crates | `0.6.0` | `of_core`, `of_runtime`, `of_persist`, `of_signals`, `of_adapters`, and `of_ffi_c` are published on crates.io. |
+| Readiness | `0.1.0` | `of_readiness` is published on crates.io. |
+| Analytics | `0.2.0` | `of_analytics` is published on crates.io. |
+| Parquet | `0.2.0` | `of_persist_parquet` is published on crates.io. |
+| Execution updates | `0.2.1` | `of_execution` and `of_execution_adapters` are published on crates.io. |
+| Unchanged execution crates | `0.1.0` / `0.2.0` | `of_fix`, `of_execution_algos`, and `of_execution_core` were already published at these versions and are unchanged in this release. |
+| Python binding | `0.6.0` | `orderflow-gregorian09` is published on PyPI. |
+| Java binding | `0.6.0` | Maven Central publication is pending resolution of the repository authentication failure. |
+| Native binaries | `0.6.0` | Linux and Windows artifacts built; the macOS job was cancelled, so GitHub release assets have not been attached. |
 
-The candidate leaves `of_execution_core`, `of_fix`, and
-`of_execution_algos` at their current versions because their published
-dependency requirements do not need to change. The Rust workspace tools are
-not registry packages.
+The release leaves `of_execution_core`, `of_fix`, and `of_execution_algos` at
+their current versions because their published dependency requirements do not
+need to change. The Rust workspace tools are not registry packages.
 
 The Rust package compatibility checks against `v0.5.0` found no detected
 breaking API changes. `of_readiness` passed its first-publication review and
 `cargo package` verification; it has no previously published version to compare
 against. Workspace CI, documentation checks, binding validation, package
-inspection, and Linux/macOS/Windows native builds passed on the reviewed
-candidate base. The candidate remains untagged and unpublished. Run the release
-gates again against the final release commit, then obtain release-owner approval
-before creating `v0.6.0` or publishing packages.
+inspection, and the Rust and Python publication workflows passed for the
+release. Java publication remains blocked by Maven Central authentication.
+Linux and Windows native artifacts built, but the macOS job was cancelled and
+the GitHub release has not been created.
 
 ### Scope and validation boundary
 
 The CME channel-310 recovery and normalization components, including the
 host-driven runtime adapter path, are implemented and included in this
-candidate. Independent authorized schema-13 wire evidence was not available
+release. Independent authorized schema-13 wire evidence was not available
 for validation, and acquisition of a trusted implied-book baseline remains a
 host responsibility. Synthetic fixtures and local tests do not establish CME
-venue behavior or vendor certification. The candidate makes no such claim.
+venue behavior or vendor certification. The release makes no such claim.
 
-## Latest tagged release: `v0.5.0`
+## Previous tagged release: `v0.5.0`
 
-The repository's latest release tag is `v0.5.0`. The coordinated release
-contains additive work across market-data processing, analytics, persistence,
-execution, and language bindings. It builds on the published `0.4.0` line.
+The `v0.5.0` release contained additive work across market-data processing,
+analytics, persistence, execution, and language bindings. It built on the
+published `0.4.0` line.
 
 ### Highlights
 
@@ -121,6 +136,6 @@ for the detailed compatibility procedure.
 
 ## Unreleased changes
 
-Work added after the current `0.6.0` candidate scope belongs under `Unreleased`
-in [`CHANGELOG.md`](CHANGELOG.md). It is not part of this candidate unless it
-is deliberately added during preparation and its affected gates are rerun.
+Work added after the `0.6.0` release belongs under `Unreleased` in
+[`CHANGELOG.md`](CHANGELOG.md). It is not part of this release unless it is
+deliberately added during preparation and its affected gates are rerun.

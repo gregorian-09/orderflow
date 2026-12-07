@@ -25,16 +25,16 @@ entire public surface from one place.
 </dependency>
 ```
 
-## 0.6.0 Candidate (not yet published)
+## What's New in 0.6.0
 
-The candidate adds exact wire-profile discovery through the static
+Version 0.6.0 adds exact wire-profile discovery through the static
 [`OrderflowEngine.wireProfileInventory(nativePath)`](src/main/java/com/orderflow/bindings/OrderflowEngine.java#L101) and
 [`OrderflowEngine.wireProfile(profileId, nativePath)`](src/main/java/com/orderflow/bindings/OrderflowEngine.java#L124) methods. These queries
 report compiled availability and evidence without opening an engine or
-claiming live connectivity or provider certification. The candidate Java
-artifact and matching native `of_ffi_c` artifact are both version `0.6.0`.
-Install only after the release is published; see the repository
-[release notes](../../RELEASE_NOTES.md) for candidate status and compatibility
+claiming live connectivity or provider certification. The Java artifact and
+matching native `of_ffi_c` artifact are version `0.6.0`. Java publication is
+pending completion of the Maven Central authentication setup. See the repository
+[release notes](../../RELEASE_NOTES.md) for publication status and compatibility
 details.
 
 ### Exact wire profiles
@@ -101,11 +101,11 @@ Highlights:
 
 Version policy:
 
-- Java artifact: `0.5.0`
-- compatible native `of_ffi_c` library/header: `0.5.0`
-- `of_execution 0.2.0`, `of_execution_core 0.2.0`, and their independently
+- Java artifact: `0.6.0` (Maven Central publication pending authentication)
+- compatible native `of_ffi_c` library/header: `0.6.0`
+- `of_execution 0.2.1`, `of_execution_core 0.2.1`, and their independently
   versioned execution companions behind the native ABI (`of_execution_algos`
-  is `0.1.0`, `of_execution_adapters` is `0.2.0`, and `of_fix` remains `0.1.x`)
+  is `0.1.0`, `of_execution_adapters` is `0.2.1`, and `of_fix` is `0.1.1`)
 
 Keep the Java artifact and native runtime on the same release version. If you
 build custom native execution providers, pin `of_execution_core` and

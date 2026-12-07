@@ -20,15 +20,14 @@ The README is intentionally API-complete so the PyPI page can be used as a
 single reference, similar to high-signal package pages such as TA-Lib and
 FastAPI.
 
-## 0.6.0 Candidate (not yet published)
+## What's New in 0.6.0
 
-The candidate adds exact wire-profile discovery through the module-level
+Version 0.6.0 adds exact wire-profile discovery through the module-level
 [`wire_profile_inventory()`](orderflow/api.py#L228) and [`wire_profile(profile_id)`](orderflow/api.py#L244) functions. These
 queries report compiled availability and evidence without opening an engine or
-claiming live connectivity or provider certification. The candidate Python
-package and matching native `of_ffi_c` artifact are both version `0.6.0`.
-Install only after the release is published; see the repository
-[release notes](../../RELEASE_NOTES.md) for candidate status and compatibility
+claiming live connectivity or provider certification. The Python package and
+matching native `of_ffi_c` artifact are version `0.6.0`. See the repository
+[release notes](../../RELEASE_NOTES.md) for publication status and compatibility
 details.
 
 The exact descriptor lookup accepts a case-sensitive profile id and returns
@@ -89,11 +88,11 @@ Highlights:
 
 Version policy:
 
-- Python package: `0.5.0`
-- compatible native `of_ffi_c` library/header: `0.5.0`
-- `of_execution 0.2.0`, `of_execution_core 0.2.0`, and their independently
+- Python package: `0.6.0` (published on PyPI)
+- compatible native `of_ffi_c` library/header: `0.6.0`
+- `of_execution 0.2.1`, `of_execution_core 0.2.1`, and their independently
   versioned execution companions behind the native ABI (`of_execution_algos`
-  is `0.1.0`, `of_execution_adapters` is `0.2.0`, and `of_fix` remains `0.1.x`)
+  is `0.1.0`, `of_execution_adapters` is `0.2.1`, and `of_fix` is `0.1.1`)
 
 Install the Python package and native runtime at the same release version.
 Execution users should pin `of_execution_core` and `of_execution` to compatible

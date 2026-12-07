@@ -233,9 +233,9 @@ health/metrics JSON fields, public event layouts, Cargo defaults and C/binding
 APIs retain their contracts. These are measurements of runtime-owned stages;
 provider-internal decoder sub-stages need separate venue instrumentation.
 
-## What's New in the 0.6.0 Candidate
+## What's New in 0.6.0
 
-The `0.6.0` candidate adds scoped consumer readiness, complete native runtime
+The `0.6.0` release adds scoped consumer readiness, complete native runtime
 checkpoints, owned shutdown tasks, and provider recovery coordination. These
 features let hosts close signal admission during recovery, restore runtime state
 from validated storage evidence, and report unfinished shutdown work without
@@ -280,12 +280,12 @@ Runtime capabilities and integration:
 
 Version policy:
 
-- `of_runtime` is part of the coordinated `0.6.0` candidate;
-- `of_execution` retains its independent `0.2.1` candidate version;
+- `of_runtime` is part of the coordinated `0.6.0` release;
+- `of_execution` retains its independent `0.2.1` version;
 - keeping those versions separate preserves the non-breaking runtime API while
   allowing execution traits to mature independently.
 See the [release notes](../../RELEASE_NOTES.md) for the package matrix and
-candidate status.
+release status.
 
 ## Main Types
 

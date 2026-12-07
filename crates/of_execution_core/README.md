@@ -20,11 +20,19 @@ runtime. Higher-level crates build on it:
 - `of_ffi_c`, Python, and Java expose execution APIs through additive handles
   and classes.
 
+## What's New in 0.2.1
+
+Version `0.2.1` refreshes this package reference for the coordinated Orderflow
+`0.6.1` maintenance release. It contains no Rust API or behavior changes.
+
 ## What's New in 0.2.0
 
-`of_execution_core 0.1.0` was published with Orderflow `0.4.0`. The current
-`0.2.0` release adds the reusable execution WAL frame layer while preserving
+`of_execution_core 0.1.0` was published with Orderflow `0.4.0`. Version
+`0.2.0` added the reusable execution WAL frame layer while preserving
 the existing identifier, request, report, state-machine, and risk APIs.
+
+Version `0.2.0` was published with Orderflow `0.6.0`. See the
+[release notes](../../RELEASE_NOTES.md) for the coordinated package matrix.
 
 The new WAL surface provides bounded headers, record-kind classification,
 sequence and segment identifiers, explicit sync policy, borrowed record views,

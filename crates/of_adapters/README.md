@@ -6,14 +6,13 @@ sequencing and recovery components, transports, and venue bridges. The host
 chooses endpoints, credentials, clocks, provider policies, and when recovered
 data is ready for downstream use.
 
-## What's new in the 0.6.0 candidate
+## What's new in 0.6.0
 
-The `of_adapters 0.6.0` package is part of the coordinated Orderflow candidate,
-which remains untagged and unpublished. It adds market-data recovery and
-normalization capabilities while preserving the existing Rust API according
-to the current compatibility check. These are composable integration
-components; they do not provide turnkey venue connectivity or certify a
-deployment.
+The `of_adapters 0.6.0` package was released with the coordinated Orderflow
+`v0.6.0` release. It adds market-data recovery and normalization capabilities
+while preserving the existing Rust API according to the compatibility check.
+These are composable integration components; they do not provide turnkey venue
+connectivity or certify a deployment.
 
 - **CME channel 310:** schema-bound definition decoding, packet and
   instrument-level sequence admission, bounded MBP state, and snapshot/replay
@@ -35,7 +34,7 @@ deployment.
   [WebSocket policy](#range-based-rest-recovery-and-websocket-limits), and
   [fixture replay](#datagram-fixture-replay).
 
-See the [0.6.0 candidate release notes](../../RELEASE_NOTES.md) for package
+See the [0.6.0 release notes](../../RELEASE_NOTES.md) for package
 versions and release gates, and the [cumulative changelog](../../CHANGELOG.md)
 for the itemized 0.6.0 change history.
 
@@ -553,10 +552,10 @@ and [Winsock recvfrom contract](https://learn.microsoft.com/en-us/windows/win32/
 for the platform receive/truncation semantics used here. HTTP/HTTPS is the
 remaining T02 backend; this change alone does not complete that package.
 
-## 0.6.0 candidate adapter changes
+## 0.6.0 adapter changes
 
-This section describes the adapter changes included in the current release
-candidate. The [What's new summary](#whats-new-in-the-060-candidate) gives the
+This section describes the adapter changes included in the 0.6.0 release.
+The [What's new summary](#whats-new-in-060) gives the
 short version; the [cumulative changelog](../../CHANGELOG.md) records exact
 change history across all crates.
 
@@ -1054,9 +1053,9 @@ What changes for adapter authors:
   remains responsible for emitting [`MoldUdp64Request`](src/protocols/moldupd64.rs#L719) retransmissions and for
   deciding when recovery has made normalized state ready.
 
-### Candidate version policy
+### Package version policy
 
-- The `0.6.0` candidate manifest lists `of_adapters 0.6.0` and
+- The `0.6.0` release includes `of_adapters 0.6.0` and
   `of_execution_adapters 0.2.1`, alongside `of_execution 0.2.1` and
   `of_execution_core 0.2.0`; see the [release notes](../../RELEASE_NOTES.md)
   for publication status and package details.

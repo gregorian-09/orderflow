@@ -10,7 +10,7 @@
 market-data WAL records to Apache Parquet without adding Arrow, compression,
 or hashing dependencies to the hot persistence crate. See the
 [0.6.0 release notes](../../RELEASE_NOTES.md) for the coordinated release
-scope and candidate package version.
+scope and package version.
 
 The crate is intentionally a control-plane and research path. Do not call an
 export method from an adapter polling or execution hot thread.
@@ -51,7 +51,7 @@ maintenance worker, never on a feed or execution hot thread.
 
 ## Release Scope
 
-The `0.2.0` candidate updates this companion for the `of_persist 0.6.0` record
+Version `0.2.0` updates this companion for the `of_persist 0.6.0` record
 model. It adds filtered replay from segmented WALs alongside the single-file
 path, supports quality flags and optional derived analytics rows, and returns
 verification evidence for downstream retention decisions. The Parquet schema
@@ -219,7 +219,7 @@ removing its source data.
 
 ## Compatibility
 
-The `0.2.0` candidate depends on [`of_persist 0.6.0`](../of_persist/README.md)
+Version `0.2.0` depends on [`of_persist 0.6.0`](../of_persist/README.md)
 and does not modify its record model. Applications adopt the columnar path by
 adding this crate explicitly; existing APIs, serialized JSONL files, native ABI,
 Python binding, and Java binding remain valid.

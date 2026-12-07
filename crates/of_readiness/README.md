@@ -11,7 +11,7 @@ submission. [`ReadinessAuthority`](src/gate/authority.rs#L24) owns the
 control-plane decision. A cloned [`ReadinessScope`](src/gate/mod.rs#L45) can
 revoke admission and check consumers, but cannot declare itself ready.
 The crate's first publication is version [`0.1.0`](Cargo.toml#L3), introduced
-in the [`0.6.0` release candidate](../../RELEASE_NOTES.md).
+as part of the [`0.6.0` release](../../RELEASE_NOTES.md).
 
 This crate is integrated by [`of_runtime`](../of_runtime/README.md) and
 [`of_execution`](../of_execution/README.md). It does not connect to an exchange,

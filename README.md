@@ -60,7 +60,7 @@ For the latest published release, add `of_core` to a Rust package:
 
 ```toml
 [dependencies]
-of_core = "0.5.0"
+of_core = "0.6.0"
 ```
 
 The example creates a [`SymbolId`](./crates/of_core/src/domain/domain.rs#L15),
@@ -124,10 +124,10 @@ shows which crate owns each responsibility.
 
 ## Release status
 
-The latest tagged repository release is `v0.5.0`. Orderflow `0.6.0` remains an
-untagged, unpublished candidate. Package versions can differ within one
-repository release; check the [release notes](./RELEASE_NOTES.md) for the
-current package matrix, compatibility scope, and upgrade guidance.
+The latest tagged repository release is `v0.6.0`. Package versions can differ
+within one repository release; check the [release notes](./RELEASE_NOTES.md)
+for the package matrix, publication status, compatibility scope, and upgrade
+guidance.
 
 ## Build from source
 

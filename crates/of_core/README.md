@@ -14,7 +14,7 @@ the same normalized semantics.
 
 ## What's New in 0.6.0
 
-The 0.6.0 candidate keeps the established domain and session analytics
+The 0.6.0 release keeps the established domain and session analytics
 contracts additive while adding bounded state and deterministic replay
 boundaries:
 

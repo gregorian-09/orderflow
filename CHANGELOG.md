@@ -6,7 +6,13 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.6.0] - Unreleased
+## [0.6.1] - Unreleased
+### Changed
+
+- Prepared documentation-only package updates for `of_execution_core 0.2.1`
+  and `of_fix 0.1.1`. Their public APIs and runtime behavior are unchanged.
+
+## [0.6.0] - 2026-12-07
 ### Added
 
 - Added the first `of_readiness 0.1.0` crate for sharing scoped readiness

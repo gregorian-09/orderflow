@@ -9,7 +9,10 @@ Orderflow. The crate is intentionally separate from `of_execution` so users who
 only need a direct OMS do not compile algorithmic execution machinery.
 
 The crate follows an independent `0.1.x` compatibility line and integrates
-with `of_execution_core 0.2.x`. Future additive fixes can use `0.1.1` and later.
+with `of_execution_core 0.2.x`. Version `0.1.0` remains unchanged in Orderflow
+`0.6.0`; it was already published and is not part of this release's upload set.
+See the [release notes](../../RELEASE_NOTES.md) for the coordinated package
+matrix. Future additive fixes can use `0.1.1` and later.
 
 The first foundation focuses on deterministic parent/child order handling:
 

@@ -40,7 +40,7 @@ It is intentionally separated from ingestion/runtime plumbing so strategy logic 
   - [`SweepDetectionSignal`](src/models/builtin.rs#L502)
   - [`CompositeSignal`](src/models/builtin.rs#L610)
 
-## What's New in the 0.6.0 Candidate
+## What's New in 0.6.0
 
 Built-in threshold signals now support native checkpoints. The additive
 checkpoint implementation captures exact constructor parameters and signal
@@ -61,12 +61,12 @@ What changes for signal authors:
 
 Version policy:
 
-- `of_signals` is part of the coordinated `0.6.0` candidate;
+- `of_signals` is part of the coordinated `0.6.0` release;
 - execution crates retain independent package versions because they evolve on
   separate compatibility lines.
 
-See the [release notes](../../RELEASE_NOTES.md) for the candidate package
-matrix and status.
+See the [release notes](../../RELEASE_NOTES.md) for the package matrix and
+publication status.
 
 ## Metadata, Lifecycle, And Context APIs
 

@@ -27,13 +27,13 @@ shared library. `tools/generate_binding_signatures.py` then emits exact Python
 CI runs it with `--check`, so the header, inventory, exports, and generated
 declarations cannot drift silently.
 
-## What's New in 0.6.0 Candidate
+## What's New in 0.6.0
 
-The `0.6.0` release candidate advances the base C ABI version to `1.1` for
+The `0.6.0` release advances the base C ABI version to `1.1` for
 additive wire-profile inventory and exact-profile lookup. The execution ABI
 remains at `1.0`. Existing function signatures and `repr(C)` layouts remain
 unchanged; see the [release notes](../../RELEASE_NOTES.md) for the coordinated
-candidate scope.
+release scope.
 
 Wire-profile queries are available without an engine or network connection.
 They report exact protocol/transport profiles, conservative capabilities,
@@ -42,7 +42,7 @@ The optional `nasdaq_itch` feature enables the Nasdaq profile implementation;
 disabled profiles remain discoverable with `compiled: false`.
 
 Execution APIs remain additive and separate from the market-data engine API.
-The core C library is versioned `0.6.0` in the candidate, while execution
+The core C library crate is versioned `0.6.0` in this release, while execution
 support crates retain their own package versions and compatibility signals.
 
 ## Public ABI Reference
