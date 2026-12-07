@@ -8,17 +8,19 @@ upgrading.
 
 ## Prepared release: `0.6.1` (`v0.6.1`)
 
-This narrow maintenance release updates the packaged READMEs for two
-independently versioned execution crates. It contains no Rust API or runtime
-behavior changes. The release is not tagged or published yet; `v0.6.0` remains
-the latest tagged release.
+This maintenance release updates the packaged READMEs for three independently
+versioned execution crates and the Python binding. It contains no Rust API,
+Python API, or runtime behavior changes. The release is not tagged or
+published yet; `v0.6.0` remains the latest tagged release.
 
 | Package | Version | Change |
 | --- | ---: | --- |
 | `of_execution_core` | `0.2.1` | Refresh the package reference; no API or behavior change. |
 | `of_fix` | `0.1.1` | Refresh the package reference; no API or behavior change. |
+| `of_execution_algos` | `0.1.1` | Refresh the package reference; no API or behavior change. |
+| `orderflow-gregorian09` (Python) | `0.6.1` | Refresh the package reference; native `of_ffi_c` remains `0.6.0`. |
 
-No other crate, binding, or native artifact is included in this upload set.
+No other crate or Java package is included in this upload set.
 
 ## Orderflow `0.6.0` (`v0.6.0`)
 
@@ -41,7 +43,7 @@ discovery functions. The execution ABI remains `1.0`.
 | Execution updates | `0.2.1` | `of_execution` and `of_execution_adapters` are published on crates.io. |
 | Unchanged execution crates | `0.1.0` / `0.2.0` | `of_fix`, `of_execution_algos`, and `of_execution_core` were already published at these versions and are unchanged in this release. |
 | Python binding | `0.6.0` | `orderflow-gregorian09` is published on PyPI. |
-| Java binding | `0.6.0` | Maven Central publication is pending resolution of the repository authentication failure. |
+| Java binding | `0.6.0` | Sonatype accepted and validated the deployment; Maven Central publication is still in progress. |
 | Native binaries | `0.6.0` | Linux and Windows artifacts built; the macOS job was cancelled, so GitHub release assets have not been attached. |
 
 The release leaves `of_execution_core`, `of_fix`, and `of_execution_algos` at
@@ -53,7 +55,8 @@ breaking API changes. `of_readiness` passed its first-publication review and
 `cargo package` verification; it has no previously published version to compare
 against. Workspace CI, documentation checks, binding validation, package
 inspection, and the Rust and Python publication workflows passed for the
-release. Java publication remains blocked by Maven Central authentication.
+release. The Java deployment authenticated and passed validation; Maven Central
+publication is still in progress, so public availability is not confirmed.
 Linux and Windows native artifacts built, but the macOS job was cancelled and
 the GitHub release has not been created.
 

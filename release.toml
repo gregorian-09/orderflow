@@ -71,9 +71,10 @@ family = "execution"
 publish = false
 
 [packages.of_execution_algos]
-version = "0.1.0"
+version = "0.1.1"
 family = "execution"
-publish = false
+publish = true
+publish_order = 3
 
 [packages.of_execution_adapters]
 version = "0.2.1"
@@ -99,7 +100,7 @@ publish = false
 # consumed by the binding synchronizer. These values are checked against this
 # manifest so the two sources cannot silently diverge.
 [bindings]
-python = "0.6.0"
+python = "0.6.1"
 java = "0.6.0"
 rust = "0.6.0"
 

@@ -9,8 +9,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ## [0.6.1] - Unreleased
 ### Changed
 
-- Prepared documentation-only package updates for `of_execution_core 0.2.1`
-  and `of_fix 0.1.1`. Their public APIs and runtime behavior are unchanged.
+- Updated package references and versions for `of_execution_core 0.2.1`,
+  `of_fix 0.1.1`, and `of_execution_algos 0.1.1`. These Rust package updates
+  contain no API or runtime behavior changes.
+- Updated the Python package reference and version to `0.6.1`; its Python API
+  and runtime behavior are unchanged, and it remains compatible with native
+  `of_ffi_c 0.6.0`.
 
 ## [0.6.0] - 2026-12-07
 ### Added

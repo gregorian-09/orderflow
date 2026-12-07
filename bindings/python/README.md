@@ -20,6 +20,14 @@ The README is intentionally API-complete so the PyPI page can be used as a
 single reference, similar to high-signal package pages such as TA-Lib and
 FastAPI.
 
+## What's New in 0.6.1
+
+Version 0.6.1 refreshes the package reference for the coordinated Orderflow
+release. It contains no Python API or runtime behavior changes. The compatible
+native `of_ffi_c` library remains at version `0.6.0`. See the repository
+[release notes](../../RELEASE_NOTES.md) for the package matrix and publication
+status.
+
 ## What's New in 0.6.0
 
 Version 0.6.0 adds exact wire-profile discovery through the module-level
@@ -88,16 +96,17 @@ Highlights:
 
 Version policy:
 
-- Python package: `0.6.0` (published on PyPI)
+- Python package: `0.6.1` (coordinated release version)
 - compatible native `of_ffi_c` library/header: `0.6.0`
 - `of_execution 0.2.1`, `of_execution_core 0.2.1`, and their independently
   versioned execution companions behind the native ABI (`of_execution_algos`
-  is `0.1.0`, `of_execution_adapters` is `0.2.1`, and `of_fix` is `0.1.1`)
+  is `0.1.1`, `of_execution_adapters` is `0.2.1`, and `of_fix` is `0.1.1`)
 
-Install the Python package and native runtime at the same release version.
-Execution users should pin `of_execution_core` and `of_execution` to compatible
-`0.2.x` versions, and use the matching `0.1.x` algorithm/adapter companion
-releases when they build custom native providers.
+Install the Python package with a native runtime that provides the required C
+ABI and symbols; the `0.6.1` Python package is compatible with the `0.6.0`
+native library. Execution users should pin `of_execution_core` and
+`of_execution` to compatible `0.2.x` versions, and use matching `0.1.x`
+algorithm/adapter companion releases when they build custom native providers.
 
 ### Execution quick start
 

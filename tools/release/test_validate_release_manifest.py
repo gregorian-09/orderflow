@@ -32,17 +32,9 @@ class ValidateReleaseManifestTests(unittest.TestCase):
         self.assertEqual(
             validate_release_manifest.published_package_names(self.manifest),
             [
-                "of_readiness",
-                "of_core",
-                "of_analytics",
-                "of_signals",
-                "of_persist",
-                "of_persist_parquet",
-                "of_adapters",
-                "of_execution",
-                "of_execution_adapters",
-                "of_runtime",
-                "of_ffi_c",
+                "of_execution_core",
+                "of_fix",
+                "of_execution_algos",
             ],
         )
 
@@ -75,7 +67,7 @@ class ValidateReleaseManifestTests(unittest.TestCase):
     def test_duplicate_publication_order_is_reported(self) -> None:
         """Two crates cannot silently compete for one publication slot."""
         manifest = copy.deepcopy(self.manifest)
-        manifest["packages"]["of_signals"]["publish_order"] = 1
+        manifest["packages"]["of_fix"]["publish_order"] = 1
         errors = validate_release_manifest.validate_manifest(
             manifest, self.metadata, self.bindings
         )
