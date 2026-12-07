@@ -31,7 +31,7 @@ Documentation = "https://github.com/gregorian-09/orderflow/tree/main/docs"
 Repository = "https://github.com/gregorian-09/orderflow"
 Issues = "https://github.com/gregorian-09/orderflow/issues"
 Changelog = "https://github.com/gregorian-09/orderflow/blob/main/CHANGELOG.md"
-API = "https://github.com/gregorian-09/orderflow/tree/main/docs/api"
+API = "https://github.com/gregorian-09/orderflow/tree/main/docs/api-reference"
 Handbook = "https://github.com/gregorian-09/orderflow/tree/main/docs/concepts"
 
 [tool.setuptools]

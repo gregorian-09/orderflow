@@ -488,6 +488,10 @@ and this project follows [Semantic Versioning](https://semver.org/).
   transport backpressure, limits control sends per poll, and records request
   correlation only after transport admission.
 
+### Security
+- Raised the optional Tokio dependency floor to `1.53.3` and updated the lockfile
+  to `1.54.1` to address `RUSTSEC-2026-0386` in Tokio's `AsyncFd` constructors.
+
 ## [0.5.0] - 2026-08-14
 ### Added
 - Added `of_execution 0.2.0` as the additive OMS expansion after the published
