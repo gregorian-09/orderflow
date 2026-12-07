@@ -503,6 +503,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ### Security
 - Raised the optional Tokio dependency floor to `1.53.3` and updated the lockfile
   to `1.54.1` to address `RUSTSEC-2026-0386` in Tokio's `AsyncFd` constructors.
+- Updated the workspace lockfile to `serde_json 1.0.157` to address
+  `RUSTSEC-2026-0649` and `RUSTSEC-2026-0650`.
 
 ## [0.5.0] - 2026-08-14
 ### Added
