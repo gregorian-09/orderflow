@@ -840,8 +840,10 @@ decoder. The fixed-entry method leaves the caller's cursor unchanged on error.
 Existing `decode` methods retain their `uint16` count behavior, including the
 legacy fixed-entry cursor position on failure. The CME MBP view exposes the
 same explicit selection while retaining separate validation of following MBO
-groups. These primitives do not authenticate a CME artifact or complete M12
-match-event publication.
+groups. These primitives do not authenticate a CME artifact. The channel-310
+profile and match-event publisher compose them into the implemented event
+workflow, but independent authorized schema-13 wire evidence remains
+unavailable; local fixtures do not establish venue behavior or certification.
 
 ### CME match-event publication and schema binding
 
@@ -897,9 +899,12 @@ books covering the entire anchor packet at or beyond every decoded UDP header,
 including malformed-message packets. The anchor packet must end between events;
 a mid-packet event would lose its later suffix. A known open anchor cannot be
 reused. Supplying a packet anchor alone cannot establish an event boundary.
-Recovery-service orchestration, authentic schema binding and normalized runtime
-events remain M09/M11/M14 responsibilities. M12 still needs broader channel-310
-outright/implied semantics and independent deployment-schema wire evidence.
+The host supplies feed connectivity, authorized recovery snapshots, and the
+exact deployment-schema binding. [`CmeMdpRuntimeAdapter`](src/venues/cme/cme_runtime_adapter.rs#L152)
+composes channel-310 admission, recovery, and normalized runtime events for the
+implemented futures path. Independent authorized schema-13 wire evidence is
+still unavailable, and acquisition of a trusted implied-book baseline remains
+host-owned. Synthetic tests do not establish venue behavior or certification.
 
 The additive [`CmeMdpChannel310BookProfile`](src/venues/cme/cme_mdp_profile.rs#L166) binds the first CME profile to
 the current official channel-310 contract: CME MDP Premium, CME Globex

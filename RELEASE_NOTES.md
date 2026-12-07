@@ -6,13 +6,13 @@ to the cumulative development history. Package versions can differ within one
 repository release; check the manifest and the package you use before
 upgrading.
 
-## Candidate release: `0.6.0` (in preparation)
+## Candidate release: `0.6.0` (unpublished)
 
-This is a draft release scope, not a published release. The coordinated
-candidate includes CME market-data recovery and normalization, scoped runtime
-recovery and readiness, native checkpoint support, owned shutdown, and wire
-profile discovery. The detailed item-by-item history is in the
-[cumulative changelog](CHANGELOG.md).
+This is the reviewed scope for the coordinated candidate; it is not yet a
+published release. It includes CME market-data recovery and normalization,
+scoped runtime recovery and readiness, native checkpoint support, owned
+shutdown, and wire profile discovery. The detailed item-by-item history is in
+the [cumulative changelog](CHANGELOG.md).
 
 The base C ABI advances from `1.0` to `1.1` for the additive wire-profile
 discovery functions. The execution ABI remains `1.0` in this candidate.
@@ -33,11 +33,23 @@ The candidate leaves `of_execution_core`, `of_fix`, and
 dependency requirements do not need to change. The Rust workspace tools are
 not registry packages.
 
-The existing Rust package compatibility checks against `v0.5.0` found no
-detected breaking API changes. `of_readiness` is new since that baseline and
-needs its first-publication review. C ABI and binding release gates, full
-workspace verification, package inspection, and release-owner approval are
-still required before creating a release candidate tag or publishing.
+The Rust package compatibility checks against `v0.5.0` found no detected
+breaking API changes. `of_readiness` passed its first-publication review and
+`cargo package` verification; it has no previously published version to compare
+against. Workspace CI, documentation checks, binding validation, package
+inspection, and Linux/macOS/Windows native builds passed on the reviewed
+candidate base. The candidate remains untagged and unpublished. Run the release
+gates again against the final release commit, then obtain release-owner approval
+before creating `v0.6.0` or publishing packages.
+
+### Scope and validation boundary
+
+The CME channel-310 recovery and normalization components, including the
+host-driven runtime adapter path, are implemented and included in this
+candidate. Independent authorized schema-13 wire evidence was not available
+for validation, and acquisition of a trusted implied-book baseline remains a
+host responsibility. Synthetic fixtures and local tests do not establish CME
+venue behavior or vendor certification. The candidate makes no such claim.
 
 ## Latest tagged release: `v0.5.0`
 

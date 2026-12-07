@@ -26,8 +26,10 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - Connected schema-13 template-46 MBO rows to ReferenceID-linked MBP rows and
   added opt-in event-aligned MBO snapshots to the CME match-event publisher.
   Failed packets preserve the prior published MBP/MBO pair; MBO tracking retains
-  at most 128 orders per instrument. Broader channel-310 semantics and independent
-  wire evidence remain open.
+  at most 128 orders per instrument. Channel-310 semantics implemented by this
+  candidate are summarized in the subsequent entries. Independent authorized
+  schema-13 wire evidence remains unavailable; synthetic data is not venue
+  validation.
 
 - Added an additive CME MBP iterator that classifies `E`/`F` implied rows and
   applies them to a separate two-level recovery-session book. Implied rows share
@@ -93,14 +95,16 @@ and this project follows [Semantic Versioning](https://semver.org/).
   receipt age. Native coverage, canonical stock identity, metadata barriers and
   independent host permission precede consumer publication. Resource failures and
   parent fences stay closed; stale signals are never restamped. Defaults and
-  existing APIs are unchanged. CME integration remains unfinished R11 work.
+  existing APIs are unchanged. CME source recovery is provided by the later
+  channel-310 runtime integration recorded below.
 
 - Added optional Nasdaq source-level readiness bindings. Detected channel gaps,
   metadata updates and shared failures revoke all bound consumers before replay
   or cleanup. Contiguous nonmetadata input preserves admission; source close,
   reconnect, drop and classifier unwind close it. Fixed bindings reject new
   unbound subscriptions. Default features and public signatures are unchanged;
-  the Nasdaq native recovery coordinator remains unfinished R11 work.
+  the Nasdaq native recovery coordinator is recorded in the completed recovery
+  integration below.
 
 - Added opt-in Binance source-level readiness bindings, installed automatically
   by the scoped recovery driver. Detected symbol gaps/failures revoke the target
@@ -112,21 +116,23 @@ and this project follows [Semantic Versioning](https://semver.org/).
   Reordered original receipts preserve component age; replay and duplicates cannot
   refresh old evidence. Ready snapshots expose exact exclusive age expiry and
   barriers expose actual metadata revision. Existing single-clock admission is
-  unchanged. This supports the remaining R11 coordinator integration.
+  unchanged. The completed Nasdaq source recovery coordinator uses these separate
+  clocks.
 
 - Added opt-in Nasdaq accepted recovery evidence: owner/revision-bound baseline
   and final quote images, canonical baseline-prefix counts and fixed-size accepted
   application payloads carrying exact sequence/receipt/lane provenance. Atomic
   publication and independent capacity bounds prevent a failed replay from
   exposing partial metadata or trade evidence. Default buffers are unchanged;
-  Nasdaq recovery orchestration remains R11 work.
+  these records are consumed by the completed Nasdaq recovery orchestration below.
 
 - Added an opt-in owned Binance runtime recovery driver. Actual REST/stream
   generations close affected instruments before bounded native reconstruction;
   owner-bound projected book images seed explicitly acknowledged analytics resets.
   Trusted metadata and permission publish independent per-scope barriers, followed
   by fresh signal evaluation. Peer scopes continue, while same-generation resource
-  faults stay closed. Nasdaq/CME recovery integration remains R11 work.
+  faults stay closed. Nasdaq and CME source recovery integration is recorded
+  in the completed entries below.
   The driver explicitly enables strict typed trade fields and actual per-symbol
   IDs: duplicates cannot inflate volume, invalid trades fail their scope and
   missing trade IDs trigger recovery without restarting an existing deadline.
@@ -135,8 +141,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - Added explicit scoped book-snapshot recovery with acknowledged trade-history
   reset, fresh native analytics/models and bounded post-snapshot WAL replay.
   Preparation preserves live state; publication retains scope/input fences and
-  requires fresh admission evidence and signals. Automatic source recovery (R11)
-  remains partial.
+  requires fresh admission evidence and signals. Provider-specific automatic
+  source recovery is composed by the provider integrations recorded below.
 
 - Added opt-in scoped runtime resource isolation below shared normalized adapters.
   Static source/partition/instrument reservations, compact bounded queues,
@@ -155,8 +161,9 @@ and this project follows [Semantic Versioning](https://semver.org/).
   barrier; bounded readers verify complete immutable segment chains and storage
   seals. Restoration revokes admission stamps and requires fresh scoped evidence.
   Existing APIs, native state schemas, ungated defaults and C exports remain
-  compatible. Custom/composite model restoration is unsupported; live scoped
-  recovery orchestration, resource isolation and shutdown remain R11/R15/R12.
+  compatible. Custom/composite model restoration is unsupported; scoped recovery,
+  resource isolation and owned shutdown are provided by the completed runtime
+  integrations recorded in this changelog.
 
 - Added opt-in pattern replay updates with recorded book timestamps, deterministic
   bounded eviction and stable profile reductions. Guarded updates reserve storage
@@ -191,7 +198,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
   cancellation remains available. Existing APIs, layouts and ungated defaults are
   preserved. Hosts still validate actual profile owners and drive recovery.
 
-- Completed R19 runtime source telemetry with fixed-stage queue, receive/ingest,
+- Completed runtime source telemetry with fixed-stage queue, receive/ingest,
   processing, transport-recovery and market-data-recovery histograms; independent
   per-source readiness, occupancy, loss and original-start recovery diagnostics;
   and numeric-slot Prometheus exposition. Compatible receive clocks are opt-in.
@@ -205,17 +212,20 @@ and this project follows [Semantic Versioning](https://semver.org/).
   only after the entire packet validates. Gaps, conflicting latest copies,
   malformed rows/tails, limits, original-deadline expiry and decoder panics close
   readiness while preserving published books. Restart requires a newer generation
-  and a trusted complete-event baseline covering observed packet headers. Exact
-  production-schema/decoder binding remains open under M11/M12/M14; synthetic
-  workflow tests do not constitute venue certification.
+  and a trusted complete-event baseline covering observed packet headers. The
+  adapter composes this publisher with the channel-310 profile; independent
+  authorized schema-13 wire evidence remains unavailable, and synthetic workflow
+  tests do not constitute venue certification.
 
 - Added explicit schema-selected `uint8`/`uint16` SBE group count widths for
   fixed, nested/variable-tail and CME MBP decoding. The new fixed-group method
   preserves the input cursor on failure; existing decoders retain their wire
-  and error-cursor contracts. This is an M12 prerequisite, not completed CME
-  match-event grouping or an authenticated deployment-schema binding.
+  and error-cursor contracts. The completed match-event publisher composes these
+  primitives with schema-selected template bindings. Independent authorized
+  schema-13 wire evidence remains unavailable; these primitives do not
+  authenticate a deployment artifact.
 
-- Added the opt-in `ItchMarketDataAdapter` canonical runtime bridge (N15), with
+- Added the opt-in `ItchMarketDataAdapter` canonical runtime bridge, with
   explicit stock-locate/core-ID maps, checked integer scales and session-day
   epoch conversion, aggregate ranked quotes, ordered E/C/P/Q trade evidence,
   explicit application-side classification, and two-phase service/output
@@ -224,7 +234,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
   fail closed unless explicit quote-recovery policy permits the latter.
   Added runtime `nasdaq-itch` feature forwarding and native Engine composition.
 
-- Added `ItchRecoveryService` (N14), owning configured MoldUDP64 live/recovery
+- Added `ItchRecoveryService`, owning configured MoldUDP64 live/recovery
   sockets and a SoupBinTCP GLIMPSE client with bounded retention/reordering,
   retransmission scheduling, snapshot fallback/retries, original recovery
   deadlines, cancellation, verified optional TLS, and atomic book publication.
@@ -234,9 +244,9 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - Added atomic Nasdaq GLIMPSE snapshot plus complete retained replay using
   caller-owned preallocated scratch. Late replay failures preserve the original
   book, readiness, sequence, and queue; successful commits publish only the
-  complete live result. Existing stepwise replay remains available. This is an
-  N14 prerequisite; network recovery-service orchestration remains incomplete.
-- Completed W04 with an opt-in Binance REST snapshot/bootstrap and live gap-recovery
+  complete live result. Existing stepwise replay remains available and is used
+  by the configured Nasdaq recovery service described above.
+- Added an opt-in Binance REST snapshot/bootstrap and live gap-recovery
   adapter: one bounded HTTP/HTTPS worker, owned capture, first-range stale guards,
   automatic retry/replay, generation revocation and symbol-scoped failure/readiness.
   Bounded live batches stage before publication, preventing lost un-emitted rank
@@ -246,9 +256,10 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - Added bounded atomic Binance snapshot-plus-replay installation. Full candidate
   validation and final output admission precede publication; a missing bridge
   publishes nothing, and late replay/queue failures preserve prior book, readiness
-  and events for retry. The opt-in W04 service now composes this prerequisite.
+  and events for retry. The opt-in Binance recovery service now composes this
+  prerequisite.
   Existing supplied-snapshot behavior is preserved.
-- Added a typed composable adapter SDK (T01), joining reusable TCP/TLS or UDP
+- Added a typed composable adapter SDK, joining reusable TCP/TLS or UDP
   transports and independent venue processor state into the existing runtime
   adapter contract. Checked preallocated command/event sinks, bounded subscriptions,
   explicit cancellation/deadlines and atomic local publication fail closed on
@@ -262,7 +273,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
   rejection. HTTPS rejects close-delimited content because portable native TLS
   cannot prove authenticated EOF. Plain HTTP supports close-delimited responses.
   No automatic redirects, retries, proxy lookup or decompression are performed.
-  This completes the reusable backend boundary of T02; venue services stay separate.
+  This completes the reusable HTTP backend boundary; venue services stay separate.
 - Added reusable UDP/multicast sockets under `of_adapters::transport`, with
   validated bounded IPv4/IPv6 memberships and outgoing interfaces, pre-bind address
   reuse, explicit nonblocking lifecycle and consumed-oversize outcomes. Candidate
@@ -272,9 +283,9 @@ and this project follows [Semantic Versioning](https://semver.org/).
   with explicit `transport-tls` opt-in, resolved endpoints, shared monotonic
   deadlines/cancellation, stable owned partial-send buffers, preserved receive
   output on non-data outcomes, half-close handling and redacted diagnostics.
-  This delivers the stream portion of T02.
+  This delivers the reusable stream transport boundary.
 - Added owned bounded CME post-gap packet retention and atomic multi-instrument
-  snapshot/replay (M10). Complete packets preserve first/observed A/B provenance;
+  snapshot/replay. Complete packets preserve first/observed A/B provenance;
   overflow and conflicting retained copies fail closed without losing prior data.
   Candidate books, channel progress and byte release commit only after accepted
   complete application. Different snapshot anchors, quiet instruments, bounded
@@ -287,22 +298,22 @@ and this project follows [Semantic Versioning](https://semver.org/).
   and sessions. Quiet instruments can reach channel-scoped snapshot/replay
   boundaries without fabricated `RptSeq`, event time or book changes. Existing
   instrument evidence still governs same-packet timestamp validation. This is
-  a prerequisite for M10 multi-instrument packet retention, which remains open.
-- Added coordinated generation-scoped Nasdaq metadata state (N13), composing
+  composed by the completed multi-instrument packet-retention path.
+- Added coordinated generation-scoped Nasdaq metadata state, composing
   directory, trading-action, Reg SHO, System Event and MWCB observations with
   receive-time provenance, required/optional and unknown policies, and checked
   per-locate metadata-ready barriers. Gaps, conflicting repeats, lifecycle
   boundaries and directory remaps require coordinated rebuild. Malformed/stale
   input preserves state; duplicates never refresh freshness. Existing codecs,
   standalone tables and default feature behavior remain compatible.
-- Added bounded staged subscription batches for Rust hosts (R16), with explicit
+- Added bounded staged subscription batches for Rust hosts, with explicit
   stop/continue policies and one ordered outcome per command. Validation and
   audit admission precede adapter calls; stale/foreign plans fail before effects.
   Reports distinguish uncertain adapter failures, applied commands with audit
   failure, and unattempted commands. Existing single-command APIs share the
   execution helper and now correctly escape symbols in audit JSON.
 - Added staged Rust runtime configuration reload for live audit rotation/redaction
-  and JSONL byte/age retention (R18). Validation and engine/revision-bound plans
+  and JSONL byte/age retention. Validation and engine/revision-bound plans
   reject restart-required changes, stale/foreign plans and missing backends.
   Audit admission failure preserves in-memory configuration, policies and market
   state; later writes/appends use committed settings without reconnect/reset.
@@ -310,7 +321,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
   bounded control-plane contract. Existing APIs/config schemas remain unchanged.
 - Added engine-independent Python `wire_profile_inventory` / `wire_profile` and
   Java `OrderflowEngine.wireProfileInventory` / `wireProfile` facades, completing
-  I01 exact-profile discovery across Rust/C/Python/Java. Invalid IDs are rejected
+  exact-profile discovery across Rust/C/Python/Java. Invalid IDs are rejected
   before native loading, outputs are freed after decoding, and Java queries use
   explicit UTF-8 without changing default loading. Native-library smoke tests
   verify cross-language JSON parity and enabled/disabled Nasdaq builds.
@@ -324,7 +335,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
   replay. A distinct `OFWSEVT` signature separates session traces from message-only
   captures; lifecycle tags 16/17/18 complement unchanged data/control tags 1–5.
   Truncation/reopen/rewind, validation-before-output, short-I/O failures and native
-  file-to-reconnect-policy traces cover the complete bounded T03 fixture workflow.
+  file-to-reconnect-policy traces cover the complete bounded WebSocket fixture
+  workflow.
 - Added allocation-free timed WebSocket session-event replay, preserving existing
   message kinds alongside Connected, Disconnected and ConnectFailed observations.
   Connected payloads must be empty; diagnostics are bounded UTF-8. Repeated and
