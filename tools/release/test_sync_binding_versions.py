@@ -14,8 +14,12 @@ class SyncBindingVersionsTests(unittest.TestCase):
     def test_effective_crate_versions_follow_each_manifest(self) -> None:
         """Workspace inheritance and explicit crate versions remain distinct."""
         versions = sync_binding_versions.rust_crate_versions("0.5.0")
-        self.assertEqual(versions["of_core"], "0.5.0")
-        self.assertEqual(versions["of_ffi_c"], "0.5.0")
+        self.assertEqual(versions["of_core"], "0.6.1")
+        self.assertEqual(versions["of_adapters"], "0.6.1")
+        self.assertEqual(versions["of_persist"], "0.6.1")
+        self.assertEqual(versions["of_signals"], "0.6.1")
+        self.assertEqual(versions["of_runtime"], "0.6.1")
+        self.assertEqual(versions["of_ffi_c"], "0.6.1")
         self.assertEqual(versions["of_analytics"], "0.2.0")
         self.assertEqual(versions["of_execution_core"], "0.2.1")
         self.assertEqual(versions["of_execution"], "0.2.1")
