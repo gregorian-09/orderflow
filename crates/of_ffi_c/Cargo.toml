@@ -1,6 +1,6 @@
 [package]
 name = "of_ffi_c"
-version.workspace = true
+version = "0.6.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -29,14 +29,14 @@ nasdaq_itch = ["of_adapters/nasdaq_itch"]
 all-features = true
 
 [dependencies]
-of_core = { path = "../of_core", version = "0.6.0" }
-of_runtime = { path = "../of_runtime", version = "0.6.0" }
-of_persist = { path = "../of_persist", version = "0.6.0" }
+of_core = { path = "../of_core", version = "0.6.1" }
+of_runtime = { path = "../of_runtime", version = "0.6.1" }
+of_persist = { path = "../of_persist", version = "0.6.1" }
 of_execution = { path = "../of_execution", version = "0.2.1" }
 of_execution_core = { path = "../of_execution_core", version = "0.2.1" }
 of_execution_algos = { path = "../of_execution_algos", version = "0.1.1" }
-of_adapters = { path = "../of_adapters", version = "0.6.0" }
-of_signals = { path = "../of_signals", version = "0.6.0" }
+of_adapters = { path = "../of_adapters", version = "0.6.1" }
+of_signals = { path = "../of_signals", version = "0.6.1" }
 
 [dev-dependencies]
 serde_json = { workspace = true }

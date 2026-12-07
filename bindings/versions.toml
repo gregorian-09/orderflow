@@ -1,4 +1,4 @@
 [bindings]
 python = "0.6.1"
-java = "0.6.0"
+java = "0.6.1"
 rust = "0.6.0"

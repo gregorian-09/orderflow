@@ -32,9 +32,15 @@ class ValidateReleaseManifestTests(unittest.TestCase):
         self.assertEqual(
             validate_release_manifest.published_package_names(self.manifest),
             [
+                "of_core",
                 "of_execution_core",
                 "of_fix",
+                "of_adapters",
+                "of_persist",
+                "of_signals",
+                "of_runtime",
                 "of_execution_algos",
+                "of_ffi_c",
             ],
         )
 

@@ -53,4 +53,4 @@ all = [
 ]
 
 [dependencies]
-of_core = { path = "../of_core", version = "0.6.0" }
+of_core = { path = "../of_core", version = "0.6.1" }

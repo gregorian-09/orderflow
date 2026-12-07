@@ -60,7 +60,7 @@ For the latest published release, add `of_core` to a Rust package:
 
 ```toml
 [dependencies]
-of_core = "0.6.0"
+of_core = "0.6.1"
 ```
 
 The example creates a [`SymbolId`](./crates/of_core/src/domain/domain.rs#L15),

@@ -650,7 +650,7 @@ dependencies = [
 
 [[package]]
 name = "of_adapters"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "native-tls",
  "of_core",
@@ -670,7 +670,7 @@ dependencies = [
 
 [[package]]
 name = "of_core"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "tickbar",
 ]
@@ -708,7 +708,7 @@ version = "0.2.1"
 
 [[package]]
 name = "of_ffi_c"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "of_adapters",
  "of_core",
@@ -727,7 +727,7 @@ version = "0.1.1"
 
 [[package]]
 name = "of_persist"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "of_core",
  "serde",
@@ -752,7 +752,7 @@ version = "0.1.0"
 
 [[package]]
 name = "of_runtime"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "of_adapters",
  "of_core",
@@ -771,7 +771,7 @@ dependencies = [
 
 [[package]]
 name = "of_signals"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "of_core",
 ]

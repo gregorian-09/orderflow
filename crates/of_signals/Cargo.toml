@@ -1,6 +1,6 @@
 [package]
 name = "of_signals"
-version.workspace = true
+version = "0.6.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -18,7 +18,7 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
-of_core = { path = "../of_core", version = "0.6.0" }
+of_core = { path = "../of_core", version = "0.6.1" }
 
 [[test]]
 name = "builtin_checkpoint"

@@ -8,19 +8,21 @@ upgrading.
 
 ## Orderflow `0.6.1` (`v0.6.1`)
 
-This maintenance release updates package references for three independently
-versioned execution crates and the Python binding. It contains no Rust API,
-Python API, or runtime behavior changes.
+This coordinated release publishes the platform crates that were omitted from
+the first upload, along with the Java binding. It also includes three
+independently versioned execution crates, the Python binding, and the C SDK
+archives. These are package-version and publication updates; they contain no
+Rust API, Java API, Python API, or runtime behavior changes.
 
 | Package | Version | Publication and scope |
 | --- | ---: | --- |
+| `of_core`, `of_runtime`, `of_persist`, `of_signals`, `of_adapters`, `of_ffi_c` | `0.6.1` | Published on crates.io; compatible patch releases of the platform family. |
 | `of_execution_core` | `0.2.1` | Published on crates.io; package reference update only. |
 | `of_fix` | `0.1.1` | Published on crates.io; package reference update only. |
 | `of_execution_algos` | `0.1.1` | Published on crates.io; package reference update only. |
-| `orderflow-gregorian09` (Python) | `0.6.1` | Published on PyPI; the compatible native `of_ffi_c` library remains `0.6.0`. |
+| `orderflow-gregorian09` (Python) | `0.6.1` | Published on PyPI; compatible with `of_ffi_c 0.6.1`. |
+| `orderflow-java-binding` (Java) | `0.6.1` | Published on Maven Central; package version update only. |
 | C SDK archives | `0.6.1` | Linux x86_64, macOS arm64, and Windows x86_64 assets attached to the GitHub release. |
-
-No Java package was published in this release.
 
 ## Orderflow `0.6.0` (`v0.6.0`)
 

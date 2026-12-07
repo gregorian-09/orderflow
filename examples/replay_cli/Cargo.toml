@@ -7,4 +7,4 @@ license.workspace = true
 publish = false
 
 [dependencies]
-of_persist = { path = "../../crates/of_persist", version = "0.6.0" }
+of_persist = { path = "../../crates/of_persist", version = "0.6.1" }

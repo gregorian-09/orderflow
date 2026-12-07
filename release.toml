@@ -14,9 +14,10 @@ tag = "v0.6.1"
 # `publish = true` marks packages included in this release's upload set;
 # unchanged packages remain recorded with `publish = false`.
 [packages.of_core]
-version = "0.6.0"
+version = "0.6.1"
 family = "platform"
-publish = false
+publish = true
+publish_order = 1
 
 [packages.of_readiness]
 version = "0.1.0"
@@ -32,23 +33,25 @@ publish = false
 version = "0.2.1"
 family = "execution"
 publish = true
-publish_order = 1
+publish_order = 2
 
 [packages.of_fix]
 version = "0.1.1"
 family = "execution"
 publish = true
-publish_order = 2
+publish_order = 3
 
 [packages.of_signals]
-version = "0.6.0"
+version = "0.6.1"
 family = "platform"
-publish = false
+publish = true
+publish_order = 6
 
 [packages.of_persist]
-version = "0.6.0"
+version = "0.6.1"
 family = "platform"
-publish = false
+publish = true
+publish_order = 5
 
 [packages.of_persist_parquet]
 version = "0.2.0"
@@ -56,14 +59,16 @@ family = "persistence"
 publish = false
 
 [packages.of_adapters]
-version = "0.6.0"
+version = "0.6.1"
 family = "platform"
-publish = false
+publish = true
+publish_order = 4
 
 [packages.of_runtime]
-version = "0.6.0"
+version = "0.6.1"
 family = "platform"
-publish = false
+publish = true
+publish_order = 7
 
 [packages.of_execution]
 version = "0.2.1"
@@ -74,7 +79,7 @@ publish = false
 version = "0.1.1"
 family = "execution"
 publish = true
-publish_order = 3
+publish_order = 8
 
 [packages.of_execution_adapters]
 version = "0.2.1"
@@ -82,9 +87,10 @@ family = "execution"
 publish = false
 
 [packages.of_ffi_c]
-version = "0.6.0"
+version = "0.6.1"
 family = "platform"
-publish = false
+publish = true
+publish_order = 9
 
 [packages.replay_cli]
 version = "0.6.0"
@@ -101,8 +107,8 @@ publish = false
 # manifest so the two sources cannot silently diverge.
 [bindings]
 python = "0.6.1"
-java = "0.6.0"
+java = "0.6.1"
 rust = "0.6.0"
 
 [artifacts]
-c_sdk = "0.6.0"
+c_sdk = "0.6.1"
