@@ -10,8 +10,9 @@ Orderflow. The crate exists so heavier analytics can evolve outside
 [`AnalyticsAccumulator`](../of_core/src/analytics/accumulator.rs#L22), runtime, C ABI, Python, or
 Java APIs.
 
-`of_analytics` is version `0.2.0` in the broader Orderflow `0.6.0` development
-line. It is a new public Rust surface with its own pre-1.0 compatibility boundary.
+`of_analytics` is version `0.2.0` in the coordinated Orderflow `0.6.0`
+candidate. It is a new public Rust surface with its own pre-1.0 compatibility
+boundary.
 
 The first foundation is dependency-light:
 

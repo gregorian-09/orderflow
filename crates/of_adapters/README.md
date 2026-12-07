@@ -8,11 +8,12 @@ data is ready for downstream use.
 
 ## What's new in the 0.6.0 candidate
 
-The `0.6.0` release is being prepared and is not published yet. The candidate
-adds market-data recovery and normalization capabilities while preserving the
-existing Rust API according to the current compatibility check. These are
-composable integration components; they do not provide turnkey venue
-connectivity or certify a deployment.
+The `of_adapters 0.6.0` package is part of the coordinated Orderflow candidate,
+which remains untagged and unpublished. It adds market-data recovery and
+normalization capabilities while preserving the existing Rust API according
+to the current compatibility check. These are composable integration
+components; they do not provide turnkey venue connectivity or certify a
+deployment.
 
 - **CME channel 310:** schema-bound definition decoding, packet and
   instrument-level sequence admission, bounded MBP state, and snapshot/replay
@@ -36,7 +37,7 @@ connectivity or certify a deployment.
 
 See the [0.6.0 candidate release notes](../../RELEASE_NOTES.md) for package
 versions and release gates, and the [cumulative changelog](../../CHANGELOG.md)
-for the itemized 0.6.0 change history. The candidate is still in preparation.
+for the itemized 0.6.0 change history.
 
 ## How to use this reference
 
@@ -1050,9 +1051,10 @@ What changes for adapter authors:
 
 ### Candidate version policy
 
-- `of_adapters` is prepared as `0.6.0` with the established platform family;
-- `of_execution_adapters` is prepared as `0.2.1`, alongside
-  `of_execution 0.2.1` and `of_execution_core 0.2.0`.
+- The `0.6.0` candidate manifest lists `of_adapters 0.6.0` and
+  `of_execution_adapters 0.2.1`, alongside `of_execution 0.2.1` and
+  `of_execution_core 0.2.0`; see the [release notes](../../RELEASE_NOTES.md)
+  for publication status and package details.
 
 ## Public API Inventory
 
