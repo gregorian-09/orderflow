@@ -124,10 +124,10 @@ shows which crate owns each responsibility.
 
 ## Release status
 
-The latest tagged repository release is `v0.6.0`; Orderflow `0.6.1` is being
-prepared. Package versions can differ within one repository release; check the
-[release notes](./RELEASE_NOTES.md) for the package matrix, publication status,
-compatibility scope, and upgrade guidance.
+The latest tagged repository release is `v0.6.1`. Package versions can differ
+within one repository release; check the [release notes](./RELEASE_NOTES.md)
+for the package matrix, publication status, compatibility scope, and upgrade
+guidance.
 
 ## Build from source
 

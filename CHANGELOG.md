@@ -6,7 +6,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.6.1] - Unreleased
+## [0.6.1] - 2026-12-07
 ### Changed
 
 - Updated package references and versions for `of_execution_core 0.2.1`,
@@ -15,6 +15,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - Updated the Python package reference and version to `0.6.1`; its Python API
   and runtime behavior are unchanged, and it remains compatible with native
   `of_ffi_c 0.6.0`.
+- Extended the committed CME ESM6 JSONL fixture with two trade rows.
 
 ## [0.6.0] - 2026-12-07
 ### Added
