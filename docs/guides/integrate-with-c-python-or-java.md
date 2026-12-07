@@ -37,7 +37,7 @@ Example Git registry configuration for `vcpkg-configuration.json`:
     {
       "kind": "git",
       "repository": "https://github.com/gregorian-09/orderflow-vcpkg-registry.git",
-      "baseline": "82c338f9a665990e5bdbf38e86b33e7c6410db97",
+      "baseline": "51e062443379790c969c761f60c5570702e28419",
       "packages": ["orderflow-c"]
     }
   ]
