@@ -2,10 +2,10 @@
 
 > Generated from `crates/of_adapters/Cargo.toml`, `rust-surface.md`, and `rust-values.md`.
 
-**Version:** `0.6.0`<br>
+**Version:** `0.6.1`<br>
 **Description:** Provider adapters and market-data abstraction for the Orderflow engine<br>
 **Source:** [`crates/of_adapters/src`](https://github.com/gregorian-09/orderflow/tree/main/crates/of_adapters/src)<br>
-**Generated Rustdoc:** [open `of_adapters` Rustdoc](https://docs.rs/of_adapters/0.6.0/of_adapters/)
+**Generated Rustdoc:** [open `of_adapters` Rustdoc](https://docs.rs/of_adapters/0.6.1/of_adapters/)
 
 This page is the crate-level index. The source links and generated
 Rustdoc are authoritative for exact signatures, conditional compilation,
@@ -503,7 +503,7 @@ multiline declarations, and implementation-specific detail.
 | `fn` | `complete_replay` | Completes replay after every caller-retained incremental was reapplied | [`crates/of_adapters/src/recovery/recovery.rs:284`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/recovery/recovery.rs#L284) | `present` |
 | `fn` | `discard_replayed` | Marks one caller-retained incremental as discarded during replay | [`crates/of_adapters/src/recovery/recovery.rs:306`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/recovery/recovery.rs#L306) | `present` |
 | `fn` | `observe_incremental` | Observes one incremental and either applies, buffers, or flags it | [`crates/of_adapters/src/recovery/recovery.rs:321`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/recovery/recovery.rs#L321) | `present` |
-| `fn` | `reset` | Clears recovery state and returns to the initial snapshot barrier | [`crates/of_adapters/src/recovery/recovery.rs:422`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/recovery/recovery.rs#L422) | `present` |
+| `fn` | `reset` | Clears recovery state and returns to the initial snapshot barrier | [`crates/of_adapters/src/recovery/recovery.rs:368`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/recovery/recovery.rs#L368) | `present` |
 | `enum` | `RecoveryDeadlineError` | Failure configuring or checking a recovery deadline | [`crates/of_adapters/src/recovery/recovery_deadline.rs:16`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/recovery/recovery_deadline.rs#L16) | `present` |
 | `struct` | `RecoveryDeadline` | Fixed monotonic time budget for one recovery generation | [`crates/of_adapters/src/recovery/recovery_deadline.rs:68`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/recovery/recovery_deadline.rs#L68) | `present` |
 | `fn` | `new` | Starts a deadline with a fixed positive duration budget | [`crates/of_adapters/src/recovery/recovery_deadline.rs:81`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/recovery/recovery_deadline.rs#L81) | `present` |
@@ -1144,11 +1144,11 @@ multiline declarations, and implementation-specific detail.
 | `fn` | `mark_live` | Installs the initial live boundary for an instrument | [`crates/of_adapters/src/venues/cme/cme_recovery.rs:334`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_recovery.rs#L334) | `present` |
 | `fn` | `mark_recovery_required` | Marks the instrument fail-closed after a packet or instrument gap | [`crates/of_adapters/src/venues/cme/cme_recovery.rs:352`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_recovery.rs#L352) | `present` |
 | `fn` | `observe_incremental` | Observes one already packet-arbitrated instrument update | [`crates/of_adapters/src/venues/cme/cme_recovery.rs:373`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_recovery.rs#L373) | `present` |
-| `fn` | `observe_replay_incremental` | Classifies one caller-retained incremental during snapshot replay | [`crates/of_adapters/src/venues/cme/cme_recovery.rs:444`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_recovery.rs#L444) | `present` |
-| `fn` | `observe_snapshot` | Offers one decoded market-recovery snapshot boundary | [`crates/of_adapters/src/venues/cme/cme_recovery.rs:487`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_recovery.rs#L487) | `present` |
-| `fn` | `complete_snapshot_installation` | Confirms that the caller atomically installed the accepted snapshot | [`crates/of_adapters/src/venues/cme/cme_recovery.rs:543`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_recovery.rs#L543) | `present` |
-| `fn` | `complete_recovery` | Completes external replay and returns the instrument to live state | [`crates/of_adapters/src/venues/cme/cme_recovery.rs:564`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_recovery.rs#L564) | `present` |
-| `fn` | `reset` | Clears all boundaries and starts a new instrument lifecycle | [`crates/of_adapters/src/venues/cme/cme_recovery.rs:597`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_recovery.rs#L597) | `present` |
+| `fn` | `observe_replay_incremental` | Classifies one caller-retained incremental during snapshot replay | [`crates/of_adapters/src/venues/cme/cme_recovery.rs:427`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_recovery.rs#L427) | `present` |
+| `fn` | `observe_snapshot` | Offers one decoded market-recovery snapshot boundary | [`crates/of_adapters/src/venues/cme/cme_recovery.rs:452`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_recovery.rs#L452) | `present` |
+| `fn` | `complete_snapshot_installation` | Confirms that the caller atomically installed the accepted snapshot | [`crates/of_adapters/src/venues/cme/cme_recovery.rs:508`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_recovery.rs#L508) | `present` |
+| `fn` | `complete_recovery` | Completes external replay and returns the instrument to live state | [`crates/of_adapters/src/venues/cme/cme_recovery.rs:529`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_recovery.rs#L529) | `present` |
+| `fn` | `reset` | Clears all boundaries and starts a new instrument lifecycle | [`crates/of_adapters/src/venues/cme/cme_recovery.rs:562`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_recovery.rs#L562) | `present` |
 | `enum` | `CmeMdpMbpRecoverySessionError` | Failure returned by the composed CME MBP recovery session | [`crates/of_adapters/src/venues/cme/cme_recovery_session.rs:20`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_recovery_session.rs#L20) | `present` |
 | `enum` | `CmeMdpMbpRecoverySessionDecision` | Result of processing one incremental through a recovery session | [`crates/of_adapters/src/venues/cme/cme_recovery_session.rs:69`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_recovery_session.rs#L69) | `present` |
 | `fn` | `is_applied` | Returns whether this decision committed a book mutation | [`crates/of_adapters/src/venues/cme/cme_recovery_session.rs:85`](https://github.com/gregorian-09/orderflow/blob/main/crates/of_adapters/src/venues/cme/cme_recovery_session.rs#L85) | `present` |

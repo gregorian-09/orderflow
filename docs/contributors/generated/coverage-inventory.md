@@ -18,20 +18,20 @@ Coverage states are:
 
 | Package | Version | Source authority | Existing reference | Initial state |
 | --- | --- | --- | --- | --- |
-| `of_core` | `0.6.0` | `crates/of_core/src` | `docs/api-reference/core-domain-values.md` | `inventory` |
+| `of_core` | `0.6.1` | `crates/of_core/src` | `docs/api-reference/core-domain-values.md` | `inventory` |
 | `of_readiness` | `0.1.0` | `crates/of_readiness/src` | `-` | `inventory` |
 | `of_analytics` | `0.2.0` | `crates/of_analytics/src` | `docs/api-reference/market-and-execution-quality.md` | `inventory` |
-| `of_execution_core` | `0.2.0` | `crates/of_execution_core/src` | `docs/api-reference/execution-order-contracts.md` | `inventory` |
-| `of_fix` | `0.1.0` | `crates/of_fix/src` | `docs/api-reference/fix-codec-and-session.md` | `inventory` |
-| `of_execution_algos` | `0.1.0` | `crates/of_execution_algos/src` | `docs/api-reference/execution-algorithm-contracts.md` | `inventory` |
+| `of_execution_core` | `0.2.1` | `crates/of_execution_core/src` | `docs/api-reference/execution-order-contracts.md` | `inventory` |
+| `of_fix` | `0.1.1` | `crates/of_fix/src` | `docs/api-reference/fix-codec-and-session.md` | `inventory` |
+| `of_execution_algos` | `0.1.1` | `crates/of_execution_algos/src` | `docs/api-reference/execution-algorithm-contracts.md` | `inventory` |
 | `of_execution` | `0.2.1` | `crates/of_execution/src` | `docs/api-reference/execution-engine-and-routes.md` | `inventory` |
 | `of_execution_adapters` | `0.2.1` | `crates/of_execution_adapters/src` | `docs/api-reference/fix-execution-adapter.md` | `inventory` |
-| `of_adapters` | `0.6.0` | `crates/of_adapters/src` | `docs/api-reference/market-data-adapter-contract.md` | `inventory` |
-| `of_signals` | `0.6.0` | `crates/of_signals/src` | `docs/api-reference/signal-contracts-and-builtins.md` | `inventory` |
-| `of_persist` | `0.6.0` | `crates/of_persist/src` | `docs/api-reference/rolling-jsonl-store.md` | `inventory` |
+| `of_adapters` | `0.6.1` | `crates/of_adapters/src` | `docs/api-reference/market-data-adapter-contract.md` | `inventory` |
+| `of_signals` | `0.6.1` | `crates/of_signals/src` | `docs/api-reference/signal-contracts-and-builtins.md` | `inventory` |
+| `of_persist` | `0.6.1` | `crates/of_persist/src` | `docs/api-reference/rolling-jsonl-store.md` | `inventory` |
 | `of_persist_parquet` | `0.2.0` | `crates/of_persist_parquet/src` | `docs/api-reference/parquet-cold-export.md` | `inventory` |
-| `of_runtime` | `0.6.0` | `crates/of_runtime/src` | `docs/api-reference/runtime-engine.md` | `inventory` |
-| `of_ffi_c` | `0.6.0` | `crates/of_ffi_c/src` | `docs/api-reference/c-abi-runtime.md` | `inventory` |
+| `of_runtime` | `0.6.1` | `crates/of_runtime/src` | `docs/api-reference/runtime-engine.md` | `inventory` |
+| `of_ffi_c` | `0.6.1` | `crates/of_ffi_c/src` | `docs/api-reference/c-abi-runtime.md` | `inventory` |
 | `replay_cli` | `0.6.0` | `examples/replay_cli/src` | `-` | `inventory` |
 | `perf_harness` | `0.6.0` | `examples/perf_harness/src` | `-` | `inventory` |
 

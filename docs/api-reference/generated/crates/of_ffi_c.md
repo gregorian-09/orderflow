@@ -2,10 +2,10 @@
 
 > Generated from `crates/of_ffi_c/Cargo.toml`, `rust-surface.md`, and `rust-values.md`.
 
-**Version:** `0.6.0`<br>
+**Version:** `0.6.1`<br>
 **Description:** C ABI facade for the Orderflow runtime<br>
 **Source:** [`crates/of_ffi_c/src`](https://github.com/gregorian-09/orderflow/tree/main/crates/of_ffi_c/src)<br>
-**Generated Rustdoc:** [open `of_ffi_c` Rustdoc](https://docs.rs/of_ffi_c/0.6.0/of_ffi_c/)
+**Generated Rustdoc:** [open `of_ffi_c` Rustdoc](https://docs.rs/of_ffi_c/0.6.1/of_ffi_c/)
 
 This page is the crate-level index. The source links and generated
 Rustdoc are authoritative for exact signatures, conditional compilation,

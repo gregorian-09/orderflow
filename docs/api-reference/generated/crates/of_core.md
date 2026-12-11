@@ -2,10 +2,10 @@
 
 > Generated from `crates/of_core/Cargo.toml`, `rust-surface.md`, and `rust-values.md`.
 
-**Version:** `0.6.0`<br>
+**Version:** `0.6.1`<br>
 **Description:** Core domain models and analytics primitives for the Orderflow engine<br>
 **Source:** [`crates/of_core/src`](https://github.com/gregorian-09/orderflow/tree/main/crates/of_core/src)<br>
-**Generated Rustdoc:** [open `of_core` Rustdoc](https://docs.rs/of_core/0.6.0/of_core/)
+**Generated Rustdoc:** [open `of_core` Rustdoc](https://docs.rs/of_core/0.6.1/of_core/)
 
 This page is the crate-level index. The source links and generated
 Rustdoc are authoritative for exact signatures, conditional compilation,
